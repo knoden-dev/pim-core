@@ -1,0 +1,30 @@
+package com.knoden.pim.events.messages;
+
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * A Remote-mode client with no ContextHandler beans of its own (see events.module.ModuleDescriptor)
+ * can't build the real domain EventMessage for an arbitrary loaded pimi - that requires business-
+ * module code it deliberately doesn't have on its classpath. This carries the raw action instead
+ * (moduleId + whatever ContextHandler#buildXxxMessage would have taken as input); the receiving
+ * engine looks up the real ContextHandler for that moduleId and builds/dispatches the actual
+ * message itself, exactly as if the action had been submitted locally. Mirrors the parameter shape
+ * of each ContextHandler build method 1:1, just prefixed with moduleId - no correlationId needed,
+ * since the eventual narration/response already flows back through the existing conversationId-
+ * keyed UiMessage.Response plumbing, not through anything this message itself carries.
+ */
+public sealed interface ActionRelayMessage extends ClientRequest
+        permits ActionRelayMessage.Save, ActionRelayMessage.FormSave, ActionRelayMessage.Submit,
+        ActionRelayMessage.Clear, ActionRelayMessage.Close {
+
+    record Save(String moduleId, String payload) implements ActionRelayMessage {}
+
+    record FormSave(String moduleId, Map<String, String> fieldValues) implements ActionRelayMessage {}
+
+    record Submit(String moduleId, UUID conversationId, String payload) implements ActionRelayMessage {}
+
+    record Clear(String moduleId, UUID conversationId) implements ActionRelayMessage {}
+
+    record Close(String moduleId, UUID conversationId) implements ActionRelayMessage {}
+}

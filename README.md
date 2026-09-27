@@ -1,6 +1,7 @@
 # PIM core
 
-The shared headless engine every PIM edition builds on, published as versioned artifacts. It has no
+The shared headless engine every PIM edition builds on, published as versioned artifacts, plus the
+optional app layer (`pim-events-apps`) that editions with apps and a UI add on top. It has no
 UI, no apps, and no server edge (REST/STOMP, accounts, audit): those belong to the editions that
 consume it, such as PIM Gov.
 
@@ -9,6 +10,7 @@ consume it, such as PIM Gov.
 | `pim-profile` | Who a unit of work acts for; tenant scoping, propagated across the event bus |
 | `pim-events-wire` | The messages that cross the client/server boundary, the client allow-list (`ClientRequest`), their JSON codec |
 | `pim-events-core` | Event-bus kernel (`BaseEventService`) and server-side messages; re-exports `pim-events-wire` |
+| `pim-events-apps` | **Optional app layer** for editions with apps and a UI: context handlers, `PimModule`, module descriptors, form fields, form views and output-area HTML helpers, rich `AppUiMessage` replies (HTML, cards, views, forms, files), module directory / action relay / usage / color messages, local-only operator commands, and `AppWireCodec` (the wire codec plus forms). The headless edition doesn't depend on it |
 | `pim-security` | Credentials (PBKDF2/BCrypt, lockout), crypto, optional key store |
 | `pim-storage-core` | Tenant-scoped persistence: key/value data and AI conversation records |
 | `pim-ai-core` | Conversation orchestration, the two core AISL skills, prompts, RAG retrieval, pgvector memory |

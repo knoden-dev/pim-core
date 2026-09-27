@@ -5,10 +5,16 @@
 
 ## What this repo is
 - The **shared headless engine**: `profile`, `events-wire`, `events-core`, `security`,
-  `storage-core`, `ai-core`, published as `com.knoden.pim.core:pim-<module>`. Editions (PIM Gov,
+  `storage-core`, `ai-core`, plus the optional app layer `events-apps`, published as `com.knoden.pim.core:pim-<module>`. Editions (PIM Gov,
   later PIM itself and client builds) consume released versions; they never copy this code.
-- **Kernel only.** No UI, no apps, no pimis, no server edge (REST, STOMP, accounts, audit, TLS):
-  those live in the editions. A capability belongs here only if every edition needs it.
+- **Kernel plus one optional app layer.** No UI, no apps, no pimis, no server edge (REST, STOMP,
+  accounts, audit, TLS): those live in the editions. The kernel modules hold only what every
+  edition needs. `events-apps` holds only the contracts that apps and a UI share (context
+  handlers, forms, views, rich replies); the headless edition never depends on it, and nothing in
+  the kernel may depend on it.
+- **The kernel stays HTML-free by type.** HTML, form and view replies are `AppUiMessage`s in
+  `events-apps`; never add an HTML-carrying type to `events-wire`/`events-core`'s `UiMessage`, and
+  never admit the `events.form` package in the kernel codec (`AppWireCodec` does that).
 - PIM, PimSupport and aisl-framework are never modified from here. Changes from PIM are ported
   deliberately and logged in `UPSTREAM.md`. The AISL framework comes from `aisl-core` releases.
 - Releases come only from a `v<major>.<minor>.<patch>` tag through CI; never publish from a

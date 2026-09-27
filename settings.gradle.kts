@@ -70,6 +70,7 @@ rootProject.name = "pim-core"
 include("profile")
 include("events-wire")
 include("events-core")
+include("events-apps")
 include("security")
 include("storage-core")
 include("ai-core")

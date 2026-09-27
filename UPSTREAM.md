@@ -47,6 +47,19 @@ The AISL framework comes from gitlab.com/knoden/aisl-core as published artifacts
 | `ai-core` | The context-less system prompt only mentions web search when a web search tool is wired | Without the tool, the model told users "I couldn't get a search through" when no search had been tried |
 | `ai-core`, `storage-core` | Fixed two javadoc defects: a link to a method that no longer exists, a raw `Map<String, String>` read as HTML | Javadoc doclint runs as errors now that these modules publish javadoc jars |
 
+## `events-apps` (added in 0.2.0)
+
+Ported from PIM `e0afb800`'s `events` module: the 22 types PIM's `ui` and `client-api` need beyond
+the kernel (computed as the transitive closure of their imports), plus `SlashCommandOwner`. The
+app-specific types (Journal, Mail, Plan, Task, ... messages and data) stay with their apps.
+
+| Change | Why |
+| --- | --- |
+| The rich replies `HtmlResponse`, `HtmlNotification`, `CardUpdate`, `ViewContent`, `FormView`, `OpenFile` are `AppUiMessage` records (`AppUiMessage extends UiMessage`), not members of `UiMessage` | The kernel's `UiMessage` stays plain-text only, so the headless API can't carry HTML by type |
+| `SystemMessage.SystemCommandRequest` is not a `ClientRequest` | **Security fix** (upstream bug below): operator commands travel only inside one process (Local mode), never from a remote client |
+| The form support of upstream's `client-api` codec is `AppWireCodec`, built on the kernel codec through a new `EventMessageWireCodec.builder(base, additionalPackages...)` | One definition of the type allow-list; the kernel codec still refuses the `events.form` package (tested) |
+| `AppWireCodecTest`: the Task/Plan sample payloads are replaced with this layer's own types, plus a test that the kernel codec refuses form fields | The Task and Plan apps aren't here |
+
 ## Upstream bugs fixed here
 
 Present in PIM at `5579971a`. The last column is where PIM Gov fixed it: entries in these six modules ship in this library; `server`/`not ported` entries are PIM Gov's server edge and stay there. All but the last are still open in PIM (it is not modified from here).

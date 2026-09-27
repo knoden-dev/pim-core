@@ -28,14 +28,25 @@ public final class EventMessageWireCodec {
     }
 
     public static JsonMapper build(JsonMapper base) {
-        PolymorphicTypeValidator typeValidator = BasicPolymorphicTypeValidator.builder()
+        return builder(base).build();
+    }
+
+    /**
+     * The codec's builder, for a layer that carries more types on the wire: {@code
+     * additionalPackages} (e.g. {@code "com.knoden.pim.events.form."}) are admitted alongside the
+     * events packages, and the caller adds its own mix-ins. The headless kernel never calls this.
+     */
+    public static JsonMapper.Builder builder(JsonMapper base, String... additionalPackages) {
+        BasicPolymorphicTypeValidator.Builder allowed = BasicPolymorphicTypeValidator.builder()
                 .allowIfBaseType(EventMessage.class)
                 .allowIfSubType("com.knoden.pim.events.messages.")
-                .allowIfSubType("com.knoden.pim.events.data.")
-                .build();
+                .allowIfSubType("com.knoden.pim.events.data.");
+        for (String prefix : additionalPackages) {
+            allowed.allowIfSubType(prefix);
+        }
+        PolymorphicTypeValidator typeValidator = allowed.build();
         return base.rebuild()
                 .addMixIn(EventMessage.class, EventMessageTypeInfoMixin.class)
-                .polymorphicTypeValidator(typeValidator)
-                .build();
+                .polymorphicTypeValidator(typeValidator);
     }
 }
