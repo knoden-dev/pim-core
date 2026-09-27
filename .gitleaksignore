@@ -1,0 +1,6 @@
+# Reviewed gitleaks findings that are not secrets. Each line suppresses exactly one finding
+# (commit:file:rule:line); anything else, including a new real secret, still fails secret_scan.
+# Add an entry only after reviewing the value, with the reason on the line above it.
+
+# Test fixture: a deliberately wrong decryption key ("wrong-key-456") in a unit test.
+17161c44389d3366ab3a46e22aa74c5b9f3ab7a1:security/src/test/java/com/knoden/pim/security/crypto/DefaultCryptoServiceTest.java:generic-api-key:110
