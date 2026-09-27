@@ -12,9 +12,15 @@ val aislVersion = providers.gradleProperty("aislVersion").get()
 // Build-time only: the AISL compiler (from aisl-core) turns the skills in src/main/aisl into the
 // skill classes @EnableAislSkills registers. Never on the application's runtime class path.
 val aislCompiler = configurations.create("aislCompiler")
+val aislDtoCompiler = configurations.create("aislDtoCompiler")
 
 dependencies {
     aislCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
+    aislDtoCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
+    // The AISL runtime: skill classes and the generated DTOs (which implement its
+    // SkillRefinementResponse and carry @NotNull on required schema fields).
+    api("com.knoden.aisl:aisl-runtime:$aislVersion")
+    api("jakarta.validation:jakarta.validation-api")
 
     api(project(":events-core"))
     implementation(project(":profile"))
@@ -58,5 +64,26 @@ val compileAislSkills = tasks.register<JavaExec>("compileAislSkills") {
 sourceSets {
     main {
         output.dir(mapOf("builtBy" to compileAislSkills), compiledSkills)
+    }
+}
+
+// Java records generated from the skills' output_schema blocks (e.g. ConversationResponse), so the
+// .aisl file stays the single source of truth for both the model's JSON contract and the Java type.
+// Generated here, next to the skills that use them, not in events-core.
+val generatedDtos = layout.buildDirectory.dir("generated/aisl-dto/java")
+
+val generateAislDtos = tasks.register<JavaExec>("generateAislDtos") {
+    group = "aisl"
+    description = "Generates Java DTO records from .aisl output_schema blocks."
+    classpath = aislDtoCompiler
+    mainClass.set("com.knoden.aisl.compiler.AislDtoCompiler")
+    args(aislSources.asFile.absolutePath, generatedDtos.get().asFile.absolutePath)
+    inputs.dir(aislSources)
+    outputs.dir(generatedDtos)
+}
+
+sourceSets {
+    main {
+        java.srcDir(generateAislDtos)
     }
 }

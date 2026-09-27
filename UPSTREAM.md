@@ -47,6 +47,13 @@ The AISL framework comes from gitlab.com/knoden/aisl-core as published artifacts
 | `ai-core` | The context-less system prompt only mentions web search when a web search tool is wired | Without the tool, the model told users "I couldn't get a search through" when no search had been tried |
 | `ai-core`, `storage-core` | Fixed two javadoc defects: a link to a method that no longer exists, a raw `Map<String, String>` read as HTML | Javadoc doclint runs as errors now that these modules publish javadoc jars |
 
+## 0.4.0: the event bus without the AI stack
+
+| Change | Why |
+| --- | --- |
+| The skills' generated DTO records (`ConversationResponse`) are generated in `ai-core`, the only module that uses them; `events-core` no longer depends on `aisl-runtime` or the validation API | `events-core` pulled Spring AI, the Ollama client, Netty and Reactor into everything that only needs the event bus - the desktop UI above all (114 jars, 104 MB for a thin client). Now only `ai-core` carries them |
+| `apps-runtime` declares `slf4j-api`, `storage-core` the validation API | They had relied on them arriving through `events-core` |
+
 ## `events-apps` (added in 0.2.0)
 
 Ported from PIM `e0afb800`'s `events` module: the 22 types PIM's `ui` and `client-api` need beyond
