@@ -11,6 +11,7 @@ consume it, such as PIM Gov.
 | `pim-events-wire` | The messages that cross the client/server boundary, the client allow-list (`ClientRequest`), their JSON codec |
 | `pim-events-core` | Event-bus kernel (`BaseEventService`) and server-side messages; re-exports `pim-events-wire` |
 | `pim-events-apps` | **Optional app layer** for editions with apps and a UI: context handlers, `PimModule`, module descriptors, form fields, form views and output-area HTML helpers, rich `AppUiMessage` replies (HTML, cards, views, forms, files), module directory / action relay / usage / color messages, local-only operator commands, and `AppWireCodec` (the wire codec plus forms). The headless edition doesn't depend on it |
+| `pim-apps-runtime` | **Optional**, the engine side of the app layer: the live module directory (from `PimModule` beans), the Messengers that answer a client's module directory request and relay its module actions, and `ClientSessionBroadcaster` (a server supplies the real one, `@Primary`). Import `AppsRuntimeConfiguration` |
 | `pim-security` | Credentials (PBKDF2/BCrypt, lockout), crypto, optional key store |
 | `pim-storage-core` | Tenant-scoped persistence: key/value data and AI conversation records |
 | `pim-ai-core` | Conversation orchestration, the two core AISL skills, prompts, RAG retrieval, pgvector memory |

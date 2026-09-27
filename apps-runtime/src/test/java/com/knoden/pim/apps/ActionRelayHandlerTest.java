@@ -1,0 +1,77 @@
+package com.knoden.pim.apps;
+
+import com.knoden.pim.events.messages.ActionRelayMessage;
+import com.knoden.pim.events.messages.AiMessage;
+import com.knoden.pim.events.messages.EventMessage;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.env.Environment;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ActionRelayHandlerTest {
+
+    @Mock private ApplicationEventPublisher publisher;
+    @Mock private Environment environment;
+    @Mock private LiveModuleDirectory liveModuleDirectory;
+
+    private ActionRelayHandler handler;
+
+    @BeforeEach
+    void setUp() {
+        handler = new ActionRelayHandler(publisher, environment, liveModuleDirectory);
+    }
+
+    @Test
+    void onFormSave_looksUpTheRealHandlerAndDispatchesWhatItBuilds() {
+        when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
+        ClientContextHandler realHandler = mock(ClientContextHandler.class);
+        Map<String, String> fieldValues = Map.of("name", "Jane Relay");
+        // Any message the handler builds; upstream used the Contacts app's own, which isn't here.
+        EventMessage built = new AiMessage.Save(UUID.randomUUID());
+        when(liveModuleDirectory.get("contacts")).thenReturn(realHandler);
+        when(realHandler.buildFormSaveMessage(fieldValues)).thenReturn(built);
+
+        handler.onFormSave(new ActionRelayMessage.FormSave("contacts", fieldValues));
+
+        verify(publisher).publishEvent(built);
+    }
+
+    @Test
+    void onSubmit_looksUpTheRealHandlerAndDispatchesWhatItBuilds() {
+        when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
+        ClientContextHandler realHandler = mock(ClientContextHandler.class);
+        UUID conversationId = UUID.randomUUID();
+        EventMessage built = mock(EventMessage.class);
+        when(liveModuleDirectory.get("task")).thenReturn(realHandler);
+        when(realHandler.buildSubmitMessage(conversationId, "buy milk")).thenReturn(built);
+
+        handler.onSubmit(new ActionRelayMessage.Submit("task", conversationId, "buy milk"));
+
+        verify(publisher).publishEvent(built);
+    }
+
+    @Test
+    void onFormSave_whenInactive_doesNothing() {
+        when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(false);
+
+        handler.onFormSave(new ActionRelayMessage.FormSave("contacts", Map.of()));
+
+        verify(liveModuleDirectory, never()).get(anyString());
+        verify(publisher, never()).publishEvent(org.mockito.ArgumentMatchers.any());
+    }
+}

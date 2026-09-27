@@ -10,8 +10,9 @@
 - **Kernel plus one optional app layer.** No UI, no apps, no pimis, no server edge (REST, STOMP,
   accounts, audit, TLS): those live in the editions. The kernel modules hold only what every
   edition needs. `events-apps` holds only the contracts that apps and a UI share (context
-  handlers, forms, views, rich replies); the headless edition never depends on it, and nothing in
-  the kernel may depend on it.
+  handlers, forms, views, rich replies), and `apps-runtime` the engine side that serves them
+  (module directory, action relay); the headless edition never depends on either, and nothing in
+  the kernel may depend on them. Neither may depend on JavaFX or any UI toolkit.
 - **The kernel stays HTML-free by type.** HTML, form and view replies are `AppUiMessage`s in
   `events-apps`; never add an HTML-carrying type to `events-wire`/`events-core`'s `UiMessage`, and
   never admit the `events.form` package in the kernel codec (`AppWireCodec` does that).

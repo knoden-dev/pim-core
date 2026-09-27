@@ -1,0 +1,151 @@
+package com.knoden.pim.apps;
+
+import com.knoden.pim.events.ContextHandler;
+import com.knoden.pim.events.form.FormField;
+import com.knoden.pim.events.PimModule;
+import com.knoden.pim.events.messages.EventMessage;
+import com.knoden.pim.events.module.MenuOption;
+import com.knoden.pim.events.module.ModuleDescriptor;
+import org.springframework.stereotype.Component;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Live counterpart to {@code ModuleRegistry} (pim-ui)'s static, hand-maintained mirror - built directly
+ * from whatever real {@link PimModule} beans exist in this process's own Spring context, rather
+ * than a client-safe copy of their {@link ContextHandler}s. Only meaningful where those beans
+ * actually exist: the full desktop app, once {@code WorkspaceClasspathEnvironmentPostProcessor}
+ * has put every loaded pimi's classes on the classpath before component scanning runs. Under the
+ * thin remote client ({@code client-launcher}), no business-module beans are ever present - Spring
+ * still injects the (empty) {@code List<PimModule>} without error, so {@link #hasAny()} is simply
+ * {@code false} there, no {@code @ConditionalOnProperty} needed to tell the two cases apart.
+ * <p>
+ * {@code ContextHandler.getOptions()} carries plain option labels; a label only gets a non-null
+ * {@link MenuOption} command if the handler's {@code getOptionCommands()} maps it to one (e.g.
+ * Calendar's "View Day" -&gt; "/show day") - otherwise a click still submits the label as typed
+ * free text, {@link MenuOption}'s documented behavior for a {@code null} command. A pimi module
+ * whose static {@code ModuleRegistry} (pim-ui) entry wires a literal command (e.g. Mail's
+ * `/stats`/`/save`/etc. quick-actions) that it hasn't also exposed via {@code getOptionCommands()}
+ * still works typed manually, it just doesn't auto-fill from this directory.
+ */
+@Component
+public class LiveModuleDirectory {
+
+    /** "ai" always sorts first (the nav bar's far-left slot - see ModernHudView's index-0-selected
+     * default), everything else alphabetically after it - same ordering guarantee as
+     * {@code ModuleRegistry} (pim-ui)'s own {@code NAV_ORDER}, kept in sync by hand since it's one line in
+     * each of two otherwise-unrelated classes. Plain PimModule beans have no natural order of
+     * their own (Spring's injection order isn't a promise), so without this all() would silently
+     * hash-order the nav bar and, worse, pick a non-"ai" context as the default-selected one. */
+    private static final Comparator<String> NAV_ORDER =
+            Comparator.comparing((String id) -> !"ai".equals(id)).thenComparing(Comparator.naturalOrder());
+
+    private final Map<String, PimModule> modulesById;
+
+    public LiveModuleDirectory(List<PimModule> modules) {
+        this.modulesById = modules.stream()
+                .collect(Collectors.toMap(PimModule::getModuleId, Function.identity(), (a, b) -> a,
+                        () -> new TreeMap<>(NAV_ORDER)));
+    }
+
+    public boolean hasAny() {
+        return !modulesById.isEmpty();
+    }
+
+    public List<ModuleDescriptor> all() {
+        return modulesById.values().stream().map(this::describe).toList();
+    }
+
+    public ClientContextHandler get(String moduleId) {
+        PimModule module = modulesById.get(moduleId);
+        if (module == null) {
+            throw new IllegalArgumentException("No handler found for context: " + moduleId);
+        }
+        return adapt(module.getContextHandler(), describe(module));
+    }
+
+    private ModuleDescriptor describe(PimModule module) {
+        ContextHandler handler = module.getContextHandler();
+        Set<String> formTriggerLabels = Set.copyOf(handler.getFormTriggerOptions());
+        Map<String, String> optionCommands = handler.getOptionCommands();
+        Map<String, List<String>> optionSubmenus = handler.getOptionSubmenus();
+        List<MenuOption> options = handler.getOptions().stream()
+                .map(option -> {
+                    List<MenuOption> children = optionSubmenus.getOrDefault(option, List.of()).stream()
+                            .map(child -> new MenuOption(child, optionCommands.get(child), formTriggerLabels.contains(child)))
+                            .toList();
+                    return new MenuOption(option, optionCommands.get(option), formTriggerLabels.contains(option), children);
+                })
+                .toList();
+        return new ModuleDescriptor(module.getModuleId(), handler.getPanelTitle(), options,
+                handler.hasConversationManager(), handler.hasMarkdownRenderer(),
+                handler.hasStructuredForm(), handler.getFormFields(), handler.autoSaveOnAppExit(),
+                handler.onOpenCommand());
+    }
+
+    private ClientContextHandler adapt(ContextHandler handler, ModuleDescriptor descriptor) {
+        return new ClientContextHandler() {
+            @Override
+            public ModuleDescriptor descriptor() {
+                return descriptor;
+            }
+
+            @Override
+            public EventMessage buildSaveMessage(String payload) {
+                return handler.buildSaveMessage(payload);
+            }
+
+            @Override
+            public EventMessage buildSaveMessage(UUID conversationId, String payload) {
+                return handler.buildSaveMessage(conversationId, payload);
+            }
+
+            @Override
+            public boolean hasStructuredForm() {
+                return handler.hasStructuredForm();
+            }
+
+            @Override
+            public List<FormField> getFormFields() {
+                return handler.getFormFields();
+            }
+
+            @Override
+            public EventMessage buildFormSaveMessage(Map<String, String> fieldValues) {
+                return handler.buildFormSaveMessage(fieldValues);
+            }
+
+            @Override
+            public EventMessage buildFormSubmitMessage(UUID conversationId, Map<String, String> fieldValues) {
+                return handler.buildFormSubmitMessage(conversationId, fieldValues);
+            }
+
+            @Override
+            public EventMessage buildSubmitMessage(UUID conversationId, String payload) {
+                return handler.buildSubmitMessage(conversationId, payload);
+            }
+
+            @Override
+            public EventMessage buildClearMessage(UUID conversationId) {
+                return handler.buildClearMessage(conversationId);
+            }
+
+            @Override
+            public EventMessage buildCloseMessage(UUID conversationId) {
+                return handler.buildCloseMessage(conversationId);
+            }
+
+            @Override
+            public boolean autoSaveOnAppExit() {
+                return handler.autoSaveOnAppExit();
+            }
+        };
+    }
+}

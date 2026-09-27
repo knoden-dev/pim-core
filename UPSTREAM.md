@@ -60,6 +60,18 @@ app-specific types (Journal, Mail, Plan, Task, ... messages and data) stay with 
 | The form support of upstream's `client-api` codec is `AppWireCodec`, built on the kernel codec through a new `EventMessageWireCodec.builder(base, additionalPackages...)` | One definition of the type allow-list; the kernel codec still refuses the `events.form` package (tested) |
 | `AppWireCodecTest`: the Task/Plan sample payloads are replaced with this layer's own types, plus a test that the kernel codec refuses form fields | The Task and Plan apps aren't here |
 
+## `apps-runtime` (added in 0.3.0)
+
+Moved from pim-ui 0.1.0 (itself from PIM `e0afb800`'s `ui`), so a server can serve the app layer
+without the desktop UI: `ModuleDirectoryRequestHandler`, `ActionRelayHandler`,
+`LiveModuleDirectory`, `ClientContextHandler`, `ClientSessionBroadcaster` (+ Base, NoOp), with
+PIM's `ActionRelayHandlerTest` and `ModuleDirectoryRequestHandlerTest`.
+
+| Change | Why |
+| --- | --- |
+| Package `com.knoden.pim.apps` (was `com.knoden.pim.ui` / `.ui.client`); `AppsRuntimeConfiguration` scans it | Not UI code. Note: the two Messengers' module id (last package segment) is now `apps`, so their switch is `pim.apps.active` (default on) |
+| Javadoc links to pim-ui's `ModuleRegistry` became `{@code}` mentions | That class stays in pim-ui |
+
 ## Upstream bugs fixed here
 
 Present in PIM at `5579971a`. The last column is where PIM Gov fixed it: entries in these six modules ship in this library; `server`/`not ported` entries are PIM Gov's server edge and stay there. All but the last are still open in PIM (it is not modified from here).
