@@ -1,0 +1,71 @@
+# Project Rules: PIM core (shared engine library)
+
+> **Note for AI agents:** read this before every task. Every PIM edition builds on this library,
+> including the government edition, so its rules apply here in full.
+
+## What this repo is
+- The **shared headless engine**: `profile`, `events-wire`, `events-core`, `security`,
+  `storage-core`, `ai-core`, published as `com.knoden.pim.core:pim-<module>`. Editions (PIM Gov,
+  later PIM itself and client builds) consume released versions; they never copy this code.
+- **Kernel only.** No UI, no apps, no pimis, no server edge (REST, STOMP, accounts, audit, TLS):
+  those live in the editions. A capability belongs here only if every edition needs it.
+- PIM, PimSupport and aisl-framework are never modified from here. Changes from PIM are ported
+  deliberately and logged in `UPSTREAM.md`. The AISL framework comes from `aisl-core` releases.
+- Releases come only from a `v<major>.<minor>.<patch>` tag through CI; never publish from a
+  workstation, never republish a version. A breaking API change is a new minor version (0.x) or
+  major version (1.x+); say so in the tag message.
+
+## Government security rules (non-negotiable)
+- **No outbound network by default.** No feature may call the internet unless an operator
+  configures it. Local Ollama on the same host or network is the only default AI backend. Web
+  search, MCP, cloud AI, cloud storage and model auto-download stay out of core.
+- **Every artifact comes from one place.** Maven Central / Plugin Portal by default, or the
+  internal mirror named by `PIM_MAVEN_MIRROR`. Knoden's own libraries (`com.knoden.aisl`) come
+  only from their GitLab package registry, scoped with `exclusiveContent` so nothing else can
+  resolve from there; use released versions only, and bump `aislVersion` deliberately. Never add `mavenLocal()`, jitpack, snapshot or
+  milestone repositories, SNAPSHOT dependencies, `includeBuild` of a sibling checkout, or a
+  toolchain auto-download resolver.
+- **Every dependency change updates the pins.** After adding or bumping a dependency or plugin,
+  regenerate `gradle.lockfile`s (`--write-locks`) and `gradle/verification-metadata.xml`
+  (`--write-verification-metadata sha256`) from an **empty** `GRADLE_USER_HOME`; a warm cache
+  silently omits entries. Include `:ui:resolveJavafxPlatforms` in that run so every desktop
+  platform's JavaFX jars are pinned, not just the build host's. Prove it with a second build on another empty cache.
+- **The build stays clean.** `-Xlint:all -Werror` for Java and `--warning-mode fail` for Gradle.
+  Fix warnings; don't suppress them without a comment explaining why.
+- **No IDE dependency.** Everything builds, tests and runs from a plain command line. No IDE files
+  in the repo.
+- **Secure defaults.** Bind to loopback unless configured; never leak stack traces, exception
+  names or server identity in responses; TLS on any non-loopback listener.
+- **Least exposure at the edge.** A client may only send message types explicitly marked as
+  client-sendable (the `ClientRequest` allow-list pattern); REST endpoints get the same treatment.
+- **No fallback identity, no shared buckets.** Work with no authenticated profile must fail, never
+  act as a default user. Any in-memory state keyed by a client-supplied id (conversation ids in
+  particular) must also be keyed by the profile (`ScopedConversationId`), or one user can reach
+  another's data by reusing the id.
+- **Schema changes only through migrations.** Add a new `db/migration/V<n>__*.sql`; never edit an
+  applied one, never let Hibernate change the schema (`ddl-auto: validate`). Grant the application
+  role only what it needs, in the migration.
+- **Verify on a real server.** Web-layer test slices (MockMvc) don't run the servlet error dispatch
+  or real TLS; security behavior must also be checked against a running server.
+- **Security-relevant actions are audited.** Logins, account and permission changes, refused
+  requests and administrative actions go through `AuditService`, in the same transaction as the
+  change where there is one. A denial is audited even though the request fails. Never write
+  secrets or conversation content into an audit entry.
+- **Crypto must be FIPS-capable.** Don't add a new crypto primitive or provider without checking
+  it can run on a FIPS 140-3 validated provider.
+- **No secrets in the repo**, including test fixtures. CI runs gitleaks on every pipeline.
+- **Every CI job is a gate.** Never mark a security job `allow_failure`.
+
+## Architecture rules (carried over from PIM)
+- **Modularity:** no direct dependencies between peer domain modules; cross-domain communication
+  goes through the Spring `ApplicationEvent` bus. `events`, `security` and `profile` are the shared
+  kernel below the domain tier. The composition roots (`server-core` and the launchers) may depend on everything.
+- **Worker vs. Messenger:** each app has exactly one `Default[App]EventService` that owns its
+  `@EventListener`s and calls the bus-unaware Worker services that hold the business logic.
+- **Interface → Base → Default** for services and event services. Prefer polymorphism over enums,
+  flags and switch statements.
+- **Events are immutable `record`s** in the events module. Commands get a follow-up event;
+  broadcasts don't. No generic ACK/NACK.
+- **AI:** exclusively Spring AI, local Ollama by default. Domain modules never depend on Spring AI
+  and never use `@Tool`; AI tools are contributed as `ToolCallbackProvider` beans from outside the
+  AI core.

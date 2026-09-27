@@ -1,0 +1,139 @@
+package com.knoden.pim.security;
+
+import com.knoden.pim.security.crypto.CryptoService;
+import org.jspecify.annotations.Nullable;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.security.KeyStore;
+
+@Configuration
+public class SecurityConfiguration {
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfiguration.class);
+    private static final String KEYSTORE_TYPE = "PKCS12";
+
+    @Bean
+    @Primary
+    public SecurityMode securityMode(
+            @Value("${pim.security.enabled:false}") boolean securityEnabled,
+            @Qualifier("secureMode") SecurityMode secureMode,
+            @Qualifier("nonSecureMode") SecurityMode nonSecureMode) {
+
+        SecurityMode selectedMode = securityEnabled ? secureMode : nonSecureMode;
+        log.info("Security mode: {}", securityEnabled ? "SECURE" : "NON-SECURE");
+        return selectedMode;
+    }
+
+    /**
+     * Derives the keystore password once, so it's computed a single time at startup rather than
+     * independently by both this configuration's {@code keyStore} bean and {@code DefaultKeyService}'s
+     * constructor (a real, confirmed duplicate finding from code review, 2026-09-04: SecureMode's
+     * derivation is a deliberately expensive 210,000-iteration PBKDF2 pass, so computing it twice
+     * doubled an already-intentional multi-hundred-millisecond startup cost for no benefit - the
+     * result is a pure function of masterPassword/securityMode, safe to share as a bean).
+     */
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "pim.security.keystore.enabled", havingValue = "true", matchIfMissing = true)
+    public byte[] keyStorePasswordBytes(
+            SecurityMode securityMode,
+            CryptoService cryptoService,
+            @Value("${pim.security.master-password:${PIM_MASTER_PASSWORD:}}") @Nullable String masterPassword) {
+        return securityMode.getKeyStorePassword(masterPassword, cryptoService);
+    }
+
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "pim.security.keystore.enabled", havingValue = "true", matchIfMissing = true)
+    public KeyStore keyStore(
+            // Bound directly as a Path (not String) so Spring's PathEditor parses the "file:" URI
+            // scheme correctly via Paths.get(URI) - binding this as a String and hand-rolling the
+            // parsing previously left the "file:" prefix intact, so Paths.get(String) treated it
+            // as a literal relative path segment and silently created a "./file:/home/.../keystore.p12"
+            // directory tree under the process's working directory instead of ~/.pim/keystore.p12.
+            @Value("${pim.security.keystore.path:file:${user.home}/.pim/keystore.p12}") Path keystoreFilePath,
+            byte[] keyStorePasswordBytes) {
+
+        if (keystoreFilePath == null) {
+            throw new IllegalArgumentException("Keystore path must be specified");
+        }
+
+        try {
+            // The SAME password DefaultKeyService uses to re-persist this file - previously this
+            // bean opened the file with a separate, static config value while DefaultKeyService
+            // re-saved it via SecurityMode's derivation, so in secure mode the file became
+            // unreadable the moment anything triggered a save.
+            char[] password = new String(keyStorePasswordBytes, StandardCharsets.UTF_8).toCharArray();
+            log.debug("Password length: {}", password.length);
+
+            KeyStore keyStore = KeyStore.getInstance(KEYSTORE_TYPE);
+            createKeystoreDirectory(keystoreFilePath);
+
+            if (Files.exists(keystoreFilePath)) {
+                log.debug("Loading existing keystore from: {}", keystoreFilePath);
+                try (FileInputStream fis = new FileInputStream(keystoreFilePath.toFile())) {
+                    keyStore.load(fis, password);
+                } catch (Exception e) {
+                    // Let's log the exact error
+                    log.error("Failed to load keystore: {}", e.getMessage());
+                    throw e;
+                }
+            } else {
+                log.debug("Creating new keystore at: {}", keystoreFilePath);
+                keyStore.load(null, password);
+                try (FileOutputStream fos = new FileOutputStream(keystoreFilePath.toFile())) {
+                    keyStore.store(fos, password);
+                    log.debug("Successfully stored new keystore");
+                }
+                Files.setPosixFilePermissions(keystoreFilePath,
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            }
+
+            return keyStore;
+
+        } catch (Exception e) {
+            log.error("Failed to setup keystore with error: {}", e.getMessage(), e);
+            throw new IllegalStateException("Failed to setup keystore", e);
+        }
+    }
+
+    private void createKeystoreDirectory(Path keystorePath) throws Exception {
+        Path directory = keystorePath.getParent();
+        if (!Files.exists(directory)) {
+            Files.createDirectories(directory);
+            Files.setPosixFilePermissions(directory,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            log.info("Created secure keystore directory: {}", directory);
+        }
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder(@Value("${pim.security.password-hash:bcrypt}") String algorithm) {
+        // Stored hashes carry their algorithm as a {prefix}; new ones use the configured algorithm.
+        // "pbkdf2" (PBKDF2-HMAC-SHA256, 310,000 iterations) is FIPS 140-3 approved; BCrypt is not.
+        // Hashes without a prefix are upstream PIM's plain BCrypt and still verify; a successful
+        // login re-hashes them with the configured algorithm (see BaseCredentialService).
+        Map<String, PasswordEncoder> encoders = Map.of(
+                "bcrypt", new BCryptPasswordEncoder(12),
+                "pbkdf2", Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8());
+        if (!encoders.containsKey(algorithm)) {
+            throw new IllegalStateException("pim.security.password-hash must be one of " + encoders.keySet());
+        }
+        DelegatingPasswordEncoder encoder = new DelegatingPasswordEncoder(algorithm, encoders);
+        encoder.setDefaultPasswordEncoderForMatches(encoders.get("bcrypt"));
+        return encoder;
+    }
+}

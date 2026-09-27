@@ -1,0 +1,59 @@
+# PIM core
+
+The shared headless engine every PIM edition builds on, published as versioned artifacts. It has no
+UI, no apps, and no server edge (REST/STOMP, accounts, audit): those belong to the editions that
+consume it, such as PIM Gov.
+
+| Artifact (`com.knoden.pim.core`) | Role |
+| --- | --- |
+| `pim-profile` | Who a unit of work acts for; tenant scoping, propagated across the event bus |
+| `pim-events-wire` | The messages that cross the client/server boundary, the client allow-list (`ClientRequest`), their JSON codec |
+| `pim-events-core` | Event-bus kernel (`BaseEventService`) and server-side messages; re-exports `pim-events-wire` |
+| `pim-security` | Credentials (PBKDF2/BCrypt, lockout), crypto, optional key store |
+| `pim-storage-core` | Tenant-scoped persistence: key/value data and AI conversation records |
+| `pim-ai-core` | Conversation orchestration, the two core AISL skills, prompts, RAG retrieval, pgvector memory |
+
+It carries PIM Gov's hardening and its fixes for bugs still open in PIM: conversations keyed by
+(profile, id) so one user can't reach another's by reusing an id, no `@Lob` content outside the
+tenant row, no fallback identity, no client-sendable operator commands. See `UPSTREAM.md`.
+
+**License:** not yet decided (derived from PIM, which is AGPL-3.0; a commercial license depends on
+the pending IP assignment). Until then the repo and its artifacts are private.
+
+## Using it
+
+The artifacts are in this project's private GitLab package registry, and depend on
+`com.knoden.aisl:aisl-runtime` from `knoden/aisl-core`'s. Resolve each Knoden group only from its
+own registry, and everything else only from Maven Central:
+
+```kotlin
+// settings.gradle.kts
+exclusiveContent {
+    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/<pim-core id>/packages/maven") /* + token */ } }
+    filter { includeGroup("com.knoden.pim.core") }
+}
+exclusiveContent {
+    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/86960067/packages/maven") /* + token */ } }
+    filter { includeGroup("com.knoden.aisl") }
+}
+mavenCentral()
+```
+
+CI reads them with its job token (the consuming project must be on both registries' job-token
+allowlists); a workstation uses a `read_api` token in `PIM_GITLAB_TOKEN` (see PIM Gov's
+`settings.gradle.kts` for the full block). An air-gapped mirror must proxy both registries.
+
+## Build and release
+
+Requires JDK 25 installed locally and `PIM_GITLAB_TOKEN` (to fetch aisl-core).
+
+```bash
+./gradlew build cyclonedxBom
+```
+
+A release is a tag: push `v0.1.0` and CI builds, runs every gate, then publishes version `0.1.0`
+of every module. A `SNAPSHOT` build refuses to publish; jars are reproducible.
+
+Supply-chain controls as in PIM Gov: dependency locking, SHA-256 verification of every artifact,
+CycloneDX SBOM, `-Xlint:all -Werror`, javadoc doclint as errors, `--warning-mode fail`, gitleaks,
+OSV-Scanner, and OWASP dependency-check once `NVD_API_KEY` is set.

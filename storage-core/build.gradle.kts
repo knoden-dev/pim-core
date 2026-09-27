@@ -1,0 +1,28 @@
+// Generic, tenant-scoped persistence for the headless edition: the StorageData key/value store and
+// AI conversation records. Per-app entities (journal, comm, records, household, usage) and the
+// Markdown/PDF writers only apps use are deliberately absent, as are IPFS and cloud storage, which
+// would reach outside the network.
+plugins {
+    `java-library`
+}
+
+dependencies {
+    api(project(":events-core"))
+    implementation(project(":profile"))
+    implementation(project(":security"))
+    api("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework:spring-tx")
+    implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
+    // PostgreSQL is the only production database. H2 is test-only and never ships.
+    runtimeOnly("org.postgresql:postgresql")
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor("org.projectlombok:lombok")
+
+    testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.boot:spring-boot-data-jpa-test")
+    testImplementation("org.mockito:mockito-junit-jupiter")
+    testRuntimeOnly("com.h2database:h2")
+    testCompileOnly("org.projectlombok:lombok")
+    testAnnotationProcessor("org.projectlombok:lombok")
+}

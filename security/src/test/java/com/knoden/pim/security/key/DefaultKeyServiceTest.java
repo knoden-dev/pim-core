@@ -1,0 +1,123 @@
+package com.knoden.pim.security.key;
+
+import com.knoden.pim.security.SecurityMode;
+import com.knoden.pim.security.crypto.CryptoService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import java.io.ByteArrayInputStream;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
+import java.util.Base64;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Unit tests for DefaultKeyService using Spring Boot Test.
+ */
+//@SpringBootTest
+class DefaultKeyServiceTest {
+
+    private static final String TEST_ALIAS = "test-alias";
+    private static final String TEST_SECRET = "test-secret-value";
+    private static final char[] TEST_PASSWORD = "password123".toCharArray();
+
+    private DefaultKeyService keyService;
+    private KeyStore keyStore;
+    private CryptoService cryptoService;
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        // Initialize KeyStore with consistent password
+        keyStore = KeyStore.getInstance("PKCS12");
+        byte[] keystorePassword = "test-keystore-password".getBytes();
+        keyStore.load(null, new String(keystorePassword).toCharArray());
+
+        // Mock CryptoService with proper behavior
+        cryptoService = mock(CryptoService.class);
+        when(cryptoService.generateSalt()).thenReturn("test-salt");
+        // Use Base64 encoding to simulate real encryption/decryption
+        when(cryptoService.encryptText(anyString(), anyString())).thenAnswer(inv -> {
+            String input = inv.getArgument(0);
+            return Base64.getEncoder().encodeToString(input.getBytes());
+        });
+        when(cryptoService.decryptText(anyString(), anyString())).thenAnswer(inv -> {
+            String input = inv.getArgument(0);
+            return new String(Base64.getDecoder().decode(input));
+        });
+
+        // Mock SecurityMode with consistent password handling
+        SecurityMode securityMode = mock(SecurityMode.class);
+        when(securityMode.getKeyStorePassword(anyString(), any()))
+                .thenReturn(keystorePassword);
+
+        // Initialize KeyService with temporary path
+        Path keystorePath = tempDir.resolve("test-keystore.p12");
+        keyService = new DefaultKeyService(
+                keyStore,
+                cryptoService,
+                securityMode,
+                keystorePath,
+                keystorePassword
+        );
+    }
+
+    @Test
+    void storeAndRetrieveSecret_shouldWorkCorrectly() throws Exception {
+        // Given
+        String testSecret = "TestSecret123";
+
+        // When
+        keyService.storeSecret(TEST_ALIAS, testSecret);
+        String retrievedSecret = keyService.getSecret(TEST_ALIAS);
+
+        // Then
+        assertNotNull(retrievedSecret, "Retrieved secret should not be null");
+        assertEquals(testSecret, retrievedSecret, "Retrieved secret should match the original");
+        verify(cryptoService).generateSalt();
+        verify(cryptoService, atLeastOnce()).encryptText(anyString(), anyString());
+    }
+
+    @Test
+    void getCertificate_shouldReturnCertificate() throws Exception {
+        // Given
+        String certString =
+        "-----BEGIN CERTIFICATE-----\n" +
+        "MIIBuTCCASKgAwIBAgIQNdNhtuV5GbNHYZsf+LvM0zANBgkqhkiG9w0BAQUFADAbMRkwFwYDVQQDExBFZGlkZXYgU21va2VUZXN0MB4XDTA4MTExMjE5NTEzNVoXDTM5MTIzMTIzNTk1OVowGzEZMBcGA1UEAxMQRWRpZGV2IFNtb2tlVGVzdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAm6zGzqxejwswWTNLcSsa7P8xqODspX9VQBuq5W1RoTgQ0LNR64+7ywLjH8+wrb/lB6QV7s2SFUiWDeduVesvMJkWtZ5zzQyl3iUaCBpT4S5AaO3/wkYQSKdI108pXH7Aue0e/ZOwgEEX1N6OaPQn7AmAB4uq1h+ffw+rRKNHqnsCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCZmj+pgRsN6HpoICawK3XXNAmicgfQkailX9akIjD3xSCwEQx4nG6tZjTz30u4NoSffW7pch58SxuZQDqW5NsJcQNqNgo/dMoqqpXdi2/0BYEcJ8pjsngrFm+fM2BnyGpXH7aWuKsWjVFGlWlF+yi8I35Q8wFJt2Z/XGA7WWDjvw==\n-----END CERTIFICATE-----";
+/*
+
+        "-----BEGIN CERTIFICATE-----\n"+
+        "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr2BZ8R0e4u6JlwPoGgHv\n"+
+        "u8Cp6DfRZ5D5XKvPp3QG0u9JtLGH5b6Vo4Uro88fp3d0GmB+obCuU8U2l8EwgjUn\n"+
+        "NkNz2ZBwHUIFJ8Nlc2gbq8FdFOh+DRNYwTxLnh3PPr8RWVxFdsYbFb9EQO/kfgAm\n"+
+        "9hh5D51PFOe93XG9z6bNiFjvAoGvBlfQtxODJhQZTz9XjZ9Y8lFuFhEeV5z0YeTc\n"+
+        "x/D5MqRMiR6VDw6Ap5pFk9xrKZG/MHQ1Sp8i/zDPzTH3gUMJkX44q3+RGJjLl0pL\n"+
+        "gGy8riG9e3nRjVV6Y8D6IM+r6F8dZ9QQuyJjTHwL9CqMLJ15A7vq2QPhvHreEYKI\n"+
+        "5wIDAQAB\n"+
+        "-----END CERTIFICATE-----";
+
+
+     */
+        CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
+        Certificate certificate = certFactory.generateCertificate(
+                new ByteArrayInputStream(certString.getBytes())
+        );
+        keyStore.setCertificateEntry(TEST_ALIAS, certificate);
+
+        // When
+        Certificate retrievedCert = keyService.getCertificate(TEST_ALIAS);
+
+        // Then
+        assertNotNull(retrievedCert, "Certificate should not be null");
+        assertEquals(certificate, retrievedCert, "Retrieved certificate should match the original");
+    }
+
+}

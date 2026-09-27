@@ -1,0 +1,166 @@
+package com.knoden.pim.ai;
+
+import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.events.messages.AiMessage;
+import com.knoden.pim.events.messages.StorageMessage;
+import com.knoden.pim.events.messages.UiMessage;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.env.Environment;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * The headless edition's conversation flows through DefaultAiEventService. The per-app flows
+ * upstream PIM also tests here belong to later editions.
+ */
+@ExtendWith(MockitoExtension.class)
+class AiEventFlowIntegrationTest {
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private Environment environment;
+
+    @Mock
+    private AiService aiService;
+
+    private ConversationSkillGate conversationSkillGate;
+    private DefaultAiEventService aiEventService;
+    private final UUID conversationId = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
+        // The constructor reads pim.ai.conversation.persona via the 1-arg overload; null = unset.
+        lenient().when(environment.getProperty(anyString())).thenReturn(null);
+
+        conversationSkillGate = new ConversationSkillGate(() -> "alice");
+        aiEventService = new DefaultAiEventService(eventPublisher, environment, aiService, conversationSkillGate);
+    }
+
+    @Test
+    void submitRoutesStraightToOrchestration() {
+        String input = "seaford delaware";
+        String aiResponse = "Seaford is a city in Sussex County, Delaware.";
+        when(aiService.processQuery(conversationId, input, null)).thenReturn(aiResponse);
+
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, input));
+
+        verify(aiService).processQuery(conversationId, input, null);
+        UiMessage.Response response = capturedResponse();
+        assertThat(response.conversationId()).isEqualTo(conversationId);
+        assertThat(response.text()).isEqualTo(aiResponse);
+    }
+
+    @Test
+    void submitFailureRepliesWithoutLeakingDetails() {
+        when(aiService.processQuery(conversationId, "hello", null))
+                .thenThrow(new IllegalStateException("connection refused: ollama:11434"));
+
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "hello"));
+
+        assertThat(capturedResponse().text())
+                .isEqualTo("Sorry, I ran into a problem with that — could you try again?")
+                .doesNotContain("ollama");
+    }
+
+    @Test
+    void personaCommandIsHandledLocallyWithNoModelRoundTrip() {
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona a historian"));
+
+        verifyNoInteractions(aiService);
+        assertThat(capturedResponse().text()).isEqualTo("Persona set to \"a historian\" for this conversation.");
+        assertThat(conversationSkillGate.resolvePersona(conversationId)).contains("a historian");
+    }
+
+    @Test
+    void configuredDefaultPersonaAppliesWhenNoCommandIssued() {
+        when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
+        ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate);
+        when(aiService.processQuery(conversationId, "Hello", null)).thenReturn("Let's dig into that...");
+
+        service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "Hello"));
+
+        assertThat(gate.resolvePersona(conversationId)).contains("a gardener");
+    }
+
+    @Test
+    void personaCommandOverridesConfiguredDefault() {
+        when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
+        ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate);
+
+        service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona a historian"));
+
+        assertThat(gate.resolvePersona(conversationId)).contains("a historian");
+    }
+
+    @Test
+    void clearEndsTheSessionAndResetsPersona() {
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona a historian"));
+        aiEventService.onAiMessageClear(new AiMessage.Clear(conversationId));
+
+        verify(aiService).clearSession(conversationId);
+        assertThat(conversationSkillGate.resolvePersona(conversationId)).isEmpty();
+    }
+
+    @Test
+    void closeEndsTheSession() {
+        aiEventService.onAiMessageClose(new AiMessage.Close(conversationId));
+
+        verify(aiService).closeSession(conversationId);
+    }
+
+    @Test
+    void saveCommitsToVectorStoreAndStorage() {
+        when(aiService.extractConversationHistory(conversationId)).thenReturn("[]");
+
+        aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
+
+        verify(aiService).persistMemoryProfile(conversationId);
+        verify(eventPublisher).publishEvent(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat", "[]"));
+    }
+
+    @Test
+    void summarizeRepliesWithTheSummary() {
+        when(aiService.generateSummary(conversationId)).thenReturn("Mock Summary");
+
+        aiEventService.onAiMessageSummarize(new AiMessage.Summarize(conversationId));
+
+        UiMessage.Response response = capturedResponse();
+        assertThat(response.conversationId()).isEqualTo(conversationId);
+        assertThat(response.text()).isEqualTo("Mock Summary");
+    }
+
+    @Test
+    void inactiveServiceIgnoresSubmit() {
+        when(environment.getProperty("pim.ai.active", Boolean.class, true)).thenReturn(false);
+
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "hello"));
+
+        verifyNoInteractions(aiService);
+    }
+
+    private UiMessage.Response capturedResponse() {
+        ArgumentCaptor<UiMessage.Response> captor = ArgumentCaptor.forClass(UiMessage.Response.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        return captor.getValue();
+    }
+}

@@ -1,0 +1,69 @@
+# Upstream
+
+Imported without history from **PIM Gov** (gitlab.com/knoden/pim-gov) at `3889be6` (2026-09-27): its
+`profile`, `events-wire`, `events-core`, `security`, `storage-core` and `ai-core` modules, which
+PIM Gov had itself taken from PIM (gitlab.com/knoden/pim) at `5579971a`, trimmed to the headless
+kernel and hardened. PIM's only change to these modules since then (`80e1a80c`, the memory-recall
+fix) is already included. PIM, PimSupport and aisl-framework are not modified from here.
+
+The AISL framework comes from gitlab.com/knoden/aisl-core as published artifacts
+(`com.knoden.aisl:*:0.3.0`); this repo owns only the two skills it uses (`ai-core/src/main/aisl`).
+
+## Divergences from PIM (inherited from PIM Gov)
+
+| Module | Change | Why |
+| --- | --- | --- |
+| `ai-core` | The two skills (`ConversationSkill`, `FactFinderSkill`) live in `ai-core/src/main/aisl` and are compiled there with the published `aisl-compiler`; `events-core` generates their DTO records from the same files | aisl-core ships no skills; the edition that uses a skill owns it |
+| `events-core` | Only the kernel from upstream `events`: `EventService`, `BaseEventService`, `SlashCommandOwner`, and the AI, System, Storage, ClientSession and UI messages; `AiChatEventData`, `CredentialEventData`, `StorageEventData` | Context handlers, modules, forms, views and per-app records/messages are app support, not core |
+| `events-core` | `UiMessage` keeps only the plain-text `Response`, `Notification` and `Activity` | The HTML reply types (`HtmlResponse`, `HtmlNotification`, `CardUpdate`, `ViewContent`, `FormView`, `OpenFile`) are UI-edition rendering; leaving them out removes HTML injection from the headless API |
+| `events-core` | Removed two unused imports from `EventService` (`AiMessage`, `JournalMessage`) | `JournalMessage` is an app type absent from the core |
+| `storage-core` | Only generic `StorageData` persistence, AI conversation records, tenant scoping and `ConversationMarkdownGenerator` | Per-app entities, usage ranking, household, and the Markdown/PDF writers are used only by apps; IPFS and cloud storage make outbound calls |
+| `storage-core` | `DefaultStorageEventService` no longer handles `UsageMessage` (nav-bar usage ranking) | UI-edition concern |
+| `storage-core` | Dropped `ProfileDataMigrationRunner` | Migrates legacy pre-profile data; a new product has none |
+| `storage-core` | Removed an unused `@EnableRetry` and the spring-retry dependency | Nothing upstream uses `@Retryable`; one less dependency to review |
+| `storage-core` | PostgreSQL is the only runtime database; H2 is test-only | Keep the embedded database and its console out of production artifacts |
+| `ai-core` | Only orchestration, conversation store, skills, prompts, RAG retrieval and pgvector memory | App tool services and skills, archive services, MCP, web search, Ollama bootstrap (model download), quota (commercial tiers + Knoden cloud gateway), actuator (returns with server hardening), and the legacy memory migration are out |
+| `ai-core` | `DefaultAiEventService` rewritten down to the six `AiMessage` handlers and `/persona`; no `PimModule`/`ContextHandler` | Upstream wires ~30 app services into one constructor; later editions contribute their own Messengers |
+| `ai-core` | `AiToolConfiguration` not imported | The core ships no domain tools; editions add `ToolCallbackProvider` beans |
+| `ai-core` | Removed the ETL/document-ingestion pipeline and the PDF reader dependency | Unused upstream; PDF parsing is a common CVE source |
+| `ai-core` | pgvector only; H2 vector store and H2 profile beans removed | Postgres-only runtime |
+| `ai-core` | `@EnableAislSkills` no longer scans `com.knoden.pim.pimi` | No pimis in the headless edition |
+| `ai-core` | `DiaryRefinementResponse` → `ConversationResponse`, `DiaryMessage` (data) → `ConversationTurn` (new in `events-core`) | The Diary app isn't in the core |
+| `ai-core` | Fixed lint: raw `ChatOptions.Builder`, record-component doc comments → `@param`; documented `this-escape` suppression in `BasePromptRegistry` | `-Xlint:all -Werror` |
+| `ai-core` | `spring-boot-starter-validation` declared explicitly | Upstream got it implicitly from the root build; `AislSkillAdapter` needs a validation provider at runtime |
+| `ai-core` | Conversation store and persona gate keyed by (profile, conversation id) via `ScopedConversationId` | **Security fix.** Upstream keys by the client-chosen id alone; live-verified that a second profile using the same id read the first profile's conversation |
+| `ai-core` | `pim.ai.vector.initialize-schema` switch; when off, the stores validate the tables exist instead of creating them | Creating them needs database-level CREATE, which a least-privilege role shouldn't have; the server's Flyway migrations create them |
+| `storage-core` | Removed `@Lob` from `ConversationRecord`'s text fields and `StorageData.data` | **Bug fix.** On Postgres `@Lob` stored the content as a large object with only its OID in the row: outside the tenant-tagged row and orphaned on delete |
+| `profile` | `ProfileContextPropagatingTaskDecorator` restores the running thread's previous profile instead of clearing it | A bounded pool with caller-runs may run a task on the publishing thread, whose context must survive |
+| `profile` | `CurrentProfile.boundProfileId()`; `TenantScope.UNBOUND_TENANT_ID` and `isReservedTenantId` | The server has no fallback profile; a session with nobody authenticated gets a tenant no user owns |
+| `storage-core` | Tenant resolver uses the unbound tenant when no profile is bound, and refuses any reserved id | Same |
+| `events-core` | `SystemMessage`/`SlashCommandOwner` removed; `SystemCommandRequest` is no longer client-sendable | Upstream lets any connected user run `/reload` and `/restart-daemons`; operator functions need an admin role first |
+| `security` | Removed the per-credential "recovery key" written to the key store on create and deleted on delete | Nothing ever reads it: a write-only secret in a file protected by the non-secure mode's default password |
+| `security` | Key store beans behind `pim.security.keystore.enabled` (default true; the server sets false) | Nothing in the headless edition uses a key store, so the server reads and writes no key store file |
+| `security` | `CredentialService.resetPassword` (admin reset without the current password; clears lockout) | Account administration |
+| `security` | One `DelegatingPasswordEncoder` for hashing and verifying, `pim.security.password-hash` (bcrypt default, pbkdf2 in the server); plain BCrypt hashes re-hashed on login | Upstream hashed and verified with two separately built BCrypt encoders; PBKDF2 is FIPS 140-3 approved |
+| `events-wire` | New module: the client-facing messages (`EventMessage`, `ClientRequest`, `AiMessage`, `UiMessage`, `ClientSessionMessage`) and `EventMessageWireCodec`, moved out of `events-core` and `server-core`; `events-core` re-exports it | The desktop client needs the wire contract without `events-core`'s Spring AI, Netty and Ollama client |
+| `ai-core` | A saved conversation is embedded as a plain `User:`/`Assistant:` transcript instead of the JSON history, and memory retrieval's similarity threshold is 0.55 instead of 0.70 | **Bug fix.** Saved memories were never recalled: measured with nomic-embed-text, the JSON form scored 0.57 against the question it answers (below 0.70); as a transcript 0.72, and related phrasings 0.56-0.73 vs unrelated 0.35-0.52 |
+| `ai-core` | The context-less system prompt only mentions web search when a web search tool is wired | Without the tool, the model told users "I couldn't get a search through" when no search had been tried |
+| `ai-core`, `storage-core` | Fixed two javadoc defects: a link to a method that no longer exists, a raw `Map<String, String>` read as HTML | Javadoc doclint runs as errors now that these modules publish javadoc jars |
+
+## Upstream bugs fixed here
+
+Present in PIM at `5579971a`. The last column is where PIM Gov fixed it: entries in these six modules ship in this library; `server`/`not ported` entries are PIM Gov's server edge and stay there. All but the last are still open in PIM (it is not modified from here).
+
+| Severity | Where upstream | Bug | Fixed here in |
+| --- | --- | --- | --- |
+| High | `ai` `BaseConversationStore`, `ConversationSkillGate` | In-memory conversation state keyed by client-chosen id only. In Remote mode a second user who knows or reuses a conversation id reads its history (verified live), can save a copy into their own tenant, or clear it | `ai-core` `ScopedConversationId` |
+| High | `engine` `DefaultSystemOperationsService` via `SystemCommandRequest` | Any connected Remote user can run `/reload` and `/restart-daemons` | not ported (see above) |
+| Medium | `storage` `ConversationRecord`, `StorageData`, and any other `@Lob` field on Postgres | Content stored as Postgres large objects: outside the tenant-tagged row, never deleted with the row | `storage-core` entities |
+| Medium | `profile` `DefaultCurrentProfile` + server mode's required `PIM_PROFILE_ID` | Work with no bound profile silently runs as the configured fallback profile | `server` `ServerCurrentProfile` |
+| Medium | `security` `SecurityConfiguration` key store default `${user.home}/.pim/keystore.p12` | A server process reads (and on credential creation writes) the running user's desktop key store, protected by the non-secure mode's default password; the "recovery key" stored there is never read | `security` switch + removal |
+| Low | `storage` `StorageData` | Primary key is the storage key alone although rows are tenant-scoped: two profiles using the same key collide (an error, and a way to learn another profile uses a key) | not yet; nothing in the headless edition writes it |
+| Medium | `ai` `DefaultAiOrchestrationService.save` + the `QuestionAnswerAdvisor` in `chat` | "Save to memory" stores the conversation as JSON (roles, per-message timestamps), whose embedding scores below the advisor's 0.70 threshold even for the question it answers, so saved memories are never recalled in a later conversation (verified live) | `ai-core` transcript text + 0.55 threshold (also ported to PIM, `80e1a80c`) |
+
+## Port log
+
+Upstream fixes are ported deliberately, never merged wholesale.
+
+| Date | Upstream commit | What was ported | Notes |
+| --- | --- | --- | --- |

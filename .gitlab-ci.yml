@@ -1,0 +1,101 @@
+# Every job is a security gate: none of them may be allow_failure.
+#
+# Images are pinned by digest, not tag, so a re-pushed tag can't change what CI runs. On a
+# government runner, replace these with the internal registry's copies (same digests) and set
+# PIM_MAVEN_MIRROR so no job reaches the public internet.
+
+stages:
+  - verify
+  - build
+  - scan
+  - release
+
+variables:
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+  JDK_IMAGE: "eclipse-temurin:25-jdk@sha256:119a3d18f160a3e7655a66034d0f43beee31cd7b3b9142d57a5de29772011de6"
+
+.gradle_cache: &gradle_cache
+  key:
+    files:
+      - ai-core/gradle.lockfile
+      - storage-core/gradle.lockfile
+  paths:
+    - .gradle/caches
+    - .gradle/wrapper
+
+# The wrapper jar is the one binary in the repo; it must match Gradle's published checksum for
+# 9.6.1 (https://services.gradle.org/distributions/gradle-9.6.1-wrapper.jar.sha256).
+verify_wrapper:
+  stage: verify
+  image: $JDK_IMAGE
+  script:
+    - echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+
+secret_scan:
+  stage: verify
+  image:
+    name: "zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+    entrypoint: [""]
+  script:
+    - gitleaks git --redact --verbose .
+
+# Dependency verification (gradle/verification-metadata.xml) and locking (gradle.lockfile) are
+# enforced on every resolution, so this job also fails on any unpinned or altered artifact.
+build_and_test:
+  stage: build
+  image: $JDK_IMAGE
+  cache: *gradle_cache
+  script:
+    - ./gradlew build cyclonedxBom --warning-mode fail --console=plain
+  artifacts:
+    when: always
+    paths:
+      - build/reports/cyclonedx/bom.json
+      - "*/build/reports/tests/"
+    reports:
+      junit: "*/build/test-results/test/*.xml"
+    expire_in: 90 days
+
+# Fails the pipeline on ANY known vulnerability in a locked dependency, from the OSV database
+# (osv.dev: GitHub security advisories, NVD and others). Needs no API key. Every finding must be
+# fixed or explicitly accepted with a reason in osv-scanner.toml.
+osv_scan:
+  stage: scan
+  image:
+    name: "ghcr.io/google/osv-scanner:v2.6.0@sha256:afd838850ac1a0fcc15ff4a041dc9ba11123c3f0d2666217a5f0fcf9222b55fa"
+    entrypoint: [""]
+  script:
+    - /osv-scanner scan source $(for f in gradle.lockfile */gradle.lockfile; do printf -- '-L gradle.lockfile:%s ' "$f"; done)
+
+# A second, independent source: OWASP dependency-check against NVD directly.
+# Fails the pipeline on any dependency CVE scored CVSS >= 7.0 (see build.gradle.kts).
+# Needs the masked CI variable NVD_API_KEY, or NVD_DATAFEED_URL pointing at an internal mirror;
+# without either it doesn't run (osv_scan still gates every pipeline).
+dependency_scan:
+  stage: scan
+  rules:
+    - if: '$NVD_API_KEY || $NVD_DATAFEED_URL'
+  image: $JDK_IMAGE
+  cache:
+    key: dependency-check-nvd-db
+    paths:
+      - .gradle/dependency-check-data
+  script:
+    - ./gradlew dependencyCheckAggregate --console=plain -PnvdApiKey="${NVD_API_KEY}" -PnvdDatafeedUrl="${NVD_DATAFEED_URL}"
+  artifacts:
+    when: always
+    paths:
+      - build/reports/dependency-check-report.*
+    expire_in: 90 days
+
+# Publishes com.knoden.pim.core:pim-<module> for every module to this project's package registry, only
+# from a v<version> tag (v0.1.0 -> 0.1.0), and only after every gate above has passed. The version
+# comes from the tag, so a published version always matches a commit anyone can rebuild.
+release:
+  stage: release
+  image: $JDK_IMAGE
+  cache: *gradle_cache
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+  script:
+    - ./gradlew publish -PreleaseVersion="${CI_COMMIT_TAG#v}" --warning-mode fail --console=plain

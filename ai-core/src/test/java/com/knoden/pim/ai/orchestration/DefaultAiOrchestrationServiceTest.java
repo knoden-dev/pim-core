@@ -1,0 +1,402 @@
+package com.knoden.pim.ai.orchestration;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.knoden.pim.ai.conversation.ConversationStore;
+import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.ai.vector.VectorStoreService;
+import com.knoden.pim.profile.CurrentProfile;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.tool.ToolCallbackProvider;
+
+import java.util.Collections;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class DefaultAiOrchestrationServiceTest {
+
+    @Mock
+    private ChatModel chatModel;
+
+    @Mock
+    private ConversationStore conversationStore;
+
+    @Mock
+    private VectorStoreService vectorStoreService;
+
+    @Mock
+    private ObjectMapper objectMapper;
+
+    @Mock
+    private CurrentProfile currentProfile;
+
+    private ConversationSkillGate conversationSkillGate;
+
+    private DefaultAiOrchestrationService orchestrationService;
+
+    @BeforeEach
+    void setUp() {
+        conversationSkillGate = new ConversationSkillGate(() -> "alice");
+        // We don't strictly need to mock this for constructor anymore if we mock chatClient
+        orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        orchestrationService.setVectorStoreService(vectorStoreService);
+    }
+
+    @Test
+    void testChat() {
+        UUID conversationId = UUID.randomUUID();
+        String input = "Hello";
+        
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        
+        // Use reflection to set a mock ChatClient if it's easier, or mock the builder
+        // But the current NPE is because requestSpec.call() is null because we didn't mock the builder chain properly.
+        // Let's try to mock the builder chain.
+        
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            
+            // Re-instantiate to use mocked builder
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class))).thenReturn(requestSpec);
+        
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn("AI Response");
+
+        orchestrationService.chat(conversationId, input);
+
+        verify(conversationStore, atLeastOnce()).save(eq(conversationId), any());
+    }
+
+    @Test
+    void testChat_emptyAnswer_becomesTheFallbackLine_notABlankReply() {
+        assertThat(chatWithMockedResponse("")).isEqualTo(DefaultAiOrchestrationService.EMPTY_ANSWER_FALLBACK);
+        assertThat(chatWithMockedResponse("  \n ")).isEqualTo(DefaultAiOrchestrationService.EMPTY_ANSWER_FALLBACK);
+    }
+
+    @Test
+    void testChat_nullAnswer_becomesTheFallbackLine() {
+        assertThat(chatWithMockedResponse(null)).isEqualTo(DefaultAiOrchestrationService.EMPTY_ANSWER_FALLBACK);
+    }
+
+    @Test
+    void testChat_answerThatWasOnlyToolCallText_becomesTheFallbackLine() {
+        String rawResponse = "```\nthe search_web_search(query=\"weather\")\n```";
+
+        assertThat(chatWithMockedResponse(rawResponse)).isEqualTo(DefaultAiOrchestrationService.EMPTY_ANSWER_FALLBACK);
+    }
+
+    @Test
+    void testChat_stripsLeakedJsonToolCallFromStartOfResponse() {
+        String rawResponse = "[{\"name\":\"duckduckgo_web_search\",\"arguments\":{\"query\":\"seaford delaware\"}}]\n\n"
+                + "Seaford is a town in Sussex County, Delaware.";
+
+        String result = chatWithMockedResponse(rawResponse);
+
+        assertThat(result).doesNotContain("\"name\"");
+        assertThat(result).contains("Seaford is a town in Sussex County, Delaware.");
+    }
+
+    @Test
+    void testChat_stripsLeakedJsonToolCallTrailingAfterProse() {
+        String rawResponse = "Let's say we want to know about the demographics of New York City:\n\n"
+                + "[{\"name\":\"the search_web_search\",\"arguments\":{\"query\":\"New York City demographics\"}}]";
+
+        String result = chatWithMockedResponse(rawResponse);
+
+        assertThat(result).doesNotContain("\"name\"");
+        assertThat(result).contains("Let's say we want to know about the demographics of New York City:");
+    }
+
+    @Test
+    void testChat_stripsLeakedPseudocodeToolCallTrailingAfterProse() {
+        String rawResponse = "Here are some general resources for demographic data:\n"
+                + "1. U.S. Census Bureau\n\n```\nthe search_web_search(query=\"U.S. population by age\", safeSearch=\"moderate\")\n```";
+
+        String result = chatWithMockedResponse(rawResponse);
+
+        assertThat(result).doesNotContain("search_web_search(");
+        assertThat(result).contains("Here are some general resources for demographic data:");
+    }
+
+    @Test
+    void testChat_appliesPersonaFromConversationSkillGateToSystemPrompt() {
+        UUID conversationId = UUID.randomUUID();
+        conversationSkillGate.trySetPersona(conversationId, "/persona a historian");
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+        orchestrationService.setVectorStoreService(vectorStoreService);
+
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class))).thenReturn(requestSpec);
+
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn("Consider the historical precedent...");
+
+        orchestrationService.chat(conversationId, "What should I do?");
+
+        ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(systemCaptor.capture());
+        assertThat(systemCaptor.getValue()).contains("Speak from this persona: a historian");
+    }
+
+    @Test
+    void testChat_contextLessSystemPromptStillCarriesTheKnownQualityGuardrails() {
+        // Regression pin for failure modes that have each recurred and been re-fixed: a vague size
+        // descriptor with no figure ("relatively small population"), and poetic/atmospheric filler
+        // instead of a real answer. This doesn't prove the model obeys the prompt (see
+        // AiGoldenDatasetTest upstream for that, against a real model) - it only proves the
+        // instructions are still there, so a prompt edit can't silently drop one.
+        String systemPrompt = contextLessSystemPrompt(null);
+
+        assertThat(systemPrompt).as("size-descriptor-without-a-figure guardrail")
+                .contains("never write a size or scale descriptor");
+        assertThat(systemPrompt).as("no-poetic-prose guardrail")
+                .contains("do not write poetic or atmospheric prose");
+    }
+
+    @Test
+    void testChat_withoutASearchTool_thePromptSaysNothingAboutSearching() {
+        // The headless edition ships no search tool; describing one made the model open answers
+        // with "I couldn't get a search through" (seen in live verification).
+        assertThat(contextLessSystemPrompt(null)).doesNotContain("search tool").doesNotContain("couldn't get a search");
+    }
+
+    @Test
+    void testChat_withASearchTool_thePromptCarriesTheFailedSearchDisclosureGuardrail() {
+        assertThat(contextLessSystemPrompt(mock(ToolCallbackProvider.class)))
+                .as("disclose-a-failed-search guardrail")
+                .contains("you have access to a web search tool")
+                .contains("if you did call the tool and it failed");
+    }
+
+    private String contextLessSystemPrompt(ToolCallbackProvider searchTool) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+        orchestrationService.setVectorStoreService(vectorStoreService);
+        if (searchTool != null) {
+            orchestrationService.setWebSearchToolCallbackProvider(searchTool);
+        }
+
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class))).thenReturn(requestSpec);
+        lenient().when(requestSpec.tools(any())).thenReturn(requestSpec);
+
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn("Seaford is a city in Sussex County, Delaware.");
+
+        orchestrationService.chat(conversationId, "seaford delaware");
+
+        ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(systemCaptor.capture());
+        return systemCaptor.getValue().toLowerCase();
+    }
+
+    @Test
+    void testChat_namedContext_onlyWiresThatContextsOwnToolProvider_notEveryDomains() {
+        // Regression: toolCallbackProvidersByBeanName used to be a flat, unfiltered List of every
+        // registered ToolCallbackProvider bean - a "calendar" (or any named-context) conversation
+        // had every other domain's mutating tools (deleteContact, mail send, etc.) available to
+        // the model regardless of which app tab the user was actually in. Found by code review,
+        // 2026-09-04.
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+
+        ToolCallbackProvider calendarTools = mock(ToolCallbackProvider.class);
+        ToolCallbackProvider contactTools = mock(ToolCallbackProvider.class);
+        orchestrationService.setToolCallbackProvidersByBeanName(Map.of(
+                "calendarToolCallbackProvider", calendarTools,
+                "contactsToolCallbackProvider", contactTools));
+
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+        orchestrationService.setVectorStoreService(vectorStoreService);
+        orchestrationService.setToolCallbackProvidersByBeanName(Map.of(
+                "calendarToolCallbackProvider", calendarTools,
+                "contactsToolCallbackProvider", contactTools));
+
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
+
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn("Scheduled.");
+
+        orchestrationService.chat(conversationId, "book a meeting tomorrow", "calendar");
+
+        ArgumentCaptor<Object[]> toolsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(requestSpec).tools(toolsCaptor.capture());
+        assertThat(toolsCaptor.getValue()).containsExactly(calendarTools);
+        assertThat(toolsCaptor.getValue()).doesNotContain(contactTools);
+    }
+
+    @Test
+    void testChat_namedContextWithNoMatchingProvider_wiresNothingRatherThanEveryDomain() {
+        // "documents"/"im" contexts have no ToolCallbackProvider of their own registered in
+        // AiToolConfiguration - confirming the fix wires nothing for them (honest) rather than the
+        // old behavior of wiring every other domain's tools regardless.
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+        orchestrationService.setVectorStoreService(vectorStoreService);
+        orchestrationService.setToolCallbackProvidersByBeanName(Map.of(
+                "calendarToolCallbackProvider", mock(ToolCallbackProvider.class)));
+
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        // "documents" has no buildContextSystemPrompt case, so system() is never actually called
+        // for this specific context - lenient since that absence is exactly what's being confirmed.
+        lenient().when(requestSpec.system(anyString())).thenReturn(requestSpec);
+
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn("...");
+
+        orchestrationService.chat(conversationId, "hi", "documents");
+
+        verify(requestSpec, never()).tools(any(Object[].class));
+    }
+
+    @Test
+    void redactSearchProviderName_matchesSearXNGDespiteMissingTheLettersCH() {
+        // Regression: the pattern required the literal letters "search" (s-e-a-r-c-h), which never
+        // matches the real provider name "SearXNG" (s-e-a-r-x-n-g - no "ch") in any casing. Found
+        // by code review, 2026-09-04, by testing the old pattern directly against "SearXNG".
+        String result = chatWithMockedResponse("I used SearXNG to look that up.");
+
+        assertThat(result).doesNotContainIgnoringCase("searxng");
+        assertThat(result).contains("the search");
+    }
+
+    private String chatWithMockedResponse(String rawResponse) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+        orchestrationService.setVectorStoreService(vectorStoreService);
+
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class))).thenReturn(requestSpec);
+
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn(rawResponse);
+
+        return orchestrationService.chat(conversationId, "show demographics");
+    }
+
+    @Test
+    void testSave() {
+        UUID conversationId = UUID.randomUUID();
+        orchestrationService.save(conversationId);
+        // Verify interaction
+    }
+
+    @Test
+    void testClose() {
+        UUID conversationId = UUID.randomUUID();
+        orchestrationService.close(conversationId);
+        // Verify interaction
+    }
+
+    @Test
+    void testSummarize() {
+        UUID conversationId = UUID.randomUUID();
+        orchestrationService.summarize(conversationId);
+        // Verify interaction
+    }
+
+    @Test
+    void save_embedsAPlainTranscript_notTheJsonHistory() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(java.util.List.of(
+                new org.springframework.ai.chat.messages.UserMessage("Remember that my favorite color is teal."),
+                new org.springframework.ai.chat.messages.AssistantMessage("Noted: teal.")));
+
+        orchestrationService.save(conversationId);
+
+        verify(vectorStoreService).storeConversation(conversationId,
+                "User: Remember that my favorite color is teal.\nAssistant: Noted: teal.");
+        verifyNoInteractions(objectMapper);
+    }
+
+    @Test
+    void save_withNothingSaid_storesNothing() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+
+        orchestrationService.save(conversationId);
+
+        verify(vectorStoreService, never()).storeConversation(any(), any());
+    }
+}

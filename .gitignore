@@ -1,0 +1,10 @@
+.gradle/
+build/
+*.log
+# IDE files stay out of the repo: the build must work from a plain command line with any editor.
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
