@@ -36,6 +36,11 @@ secret_scan:
   image:
     name: "zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
     entrypoint: [""]
+  variables:
+    # The whole history, not GitLab's default 20-commit shallow clone: in a shallow clone the oldest
+    # commit looks as if it added every file, so older content would be scanned only as a snapshot
+    # and findings would be attributed to whichever commit sits at the depth boundary.
+    GIT_DEPTH: "0"
   script:
     - gitleaks git --redact --verbose .
 
