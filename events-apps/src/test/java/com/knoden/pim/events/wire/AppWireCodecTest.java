@@ -1,0 +1,91 @@
+package com.knoden.pim.events.wire;
+
+import com.knoden.pim.events.form.FormField;
+import com.knoden.pim.events.form.TextFormField;
+import com.knoden.pim.events.messages.ActionRelayMessage;
+import com.knoden.pim.events.messages.AppUiMessage;
+import com.knoden.pim.events.messages.EventMessage;
+import com.knoden.pim.events.messages.ModuleDirectoryMessage;
+import com.knoden.pim.events.module.MenuOption;
+import com.knoden.pim.events.module.ModuleDescriptor;
+import com.knoden.pim.events.messages.UiMessage;
+import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class AppWireCodecTest {
+
+    @Test
+    void deserializesConcreteEventMessageSubtypeViaTypeInfo() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+
+        ActionRelayMessage.Submit original = new ActionRelayMessage.Submit("contacts", UUID.randomUUID(), "hello");
+
+        String json = mapper.writeValueAsString(original);
+        EventMessage roundTripped = mapper.readValue(json, EventMessage.class);
+
+        assertInstanceOf(ActionRelayMessage.Submit.class, roundTripped);
+        assertEquals(original, roundTripped);
+    }
+
+    @Test
+    void deserializesARichReplyAsAUiMessage() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+
+        AppUiMessage.FormView original = new AppUiMessage.FormView(UUID.randomUUID(), "<form></form>", "Save");
+
+        UiMessage roundTripped = mapper.readValue(mapper.writeValueAsString(original), UiMessage.class);
+
+        assertEquals(original, roundTripped);
+    }
+
+    @Test
+    void theKernelCodecRefusesFormFields() {
+        ModuleDirectoryMessage.Response withForm = new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(
+                new ModuleDescriptor("contacts", "CONTACTS", List.of(), true, false, true,
+                        List.of(new TextFormField("name", "Name", true, false)), true, null)));
+        String json = AppWireCodec.build().writeValueAsString(withForm);
+
+        assertThrows(JacksonException.class, () -> EventMessageWireCodec.build().readValue(json, EventMessage.class));
+    }
+
+    @Test
+    void deserializesModuleDirectoryResponseWithNestedFormField() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+
+        ModuleDescriptor descriptor = new ModuleDescriptor("contacts", "CONTACTS",
+                List.of(new MenuOption("Add Contact", null, true)), true, false, true,
+                List.of(new TextFormField("name", "Name", true, false)), true, "/show contacts");
+        ModuleDirectoryMessage.Response original =
+                new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor));
+
+        String json = mapper.writeValueAsString(original);
+        EventMessage roundTripped = mapper.readValue(json, EventMessage.class);
+
+        // FormField's concrete leaves are plain classes (not records - see AbstractFormField's own
+        // Javadoc for why), so they use identity equals; asserted field-by-field here instead of via
+        // ModuleDirectoryMessage.Response's own record equals, which would otherwise always fail
+        // across a deserialize round trip regardless of whether the data actually matches.
+        assertInstanceOf(ModuleDirectoryMessage.Response.class, roundTripped);
+        ModuleDirectoryMessage.Response response = (ModuleDirectoryMessage.Response) roundTripped;
+        assertEquals(original.correlationId(), response.correlationId());
+        assertEquals(1, response.modules().size());
+        ModuleDescriptor roundTrippedDescriptor = response.modules().get(0);
+        assertEquals(descriptor.moduleId(), roundTrippedDescriptor.moduleId());
+        assertEquals(descriptor.options(), roundTrippedDescriptor.options());
+        assertEquals("/show contacts", roundTrippedDescriptor.onOpenCommand());
+        assertEquals(1, roundTrippedDescriptor.formFields().size());
+        FormField roundTrippedField = roundTrippedDescriptor.formFields().get(0);
+        assertInstanceOf(TextFormField.class, roundTrippedField);
+        assertEquals("name", roundTrippedField.key());
+        assertTrue(roundTrippedField.required());
+    }
+}

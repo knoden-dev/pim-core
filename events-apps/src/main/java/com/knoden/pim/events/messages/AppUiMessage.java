@@ -1,0 +1,77 @@
+package com.knoden.pim.events.messages;
+
+import java.util.UUID;
+
+/**
+ * The UI edition's rich replies: HTML, cards, views, forms and files for the output area. Ported from
+ * upstream PIM's {@code UiMessage}, where these sat beside the plain-text replies; they are a separate
+ * family here so the headless kernel's {@link UiMessage} can only ever carry plain text. Only editions
+ * that render HTML (and therefore depend on pim-events-apps) can emit or receive them.
+ * <p>
+ * Every {@code html} here is rendered as HTML by the UI, so whoever builds one is responsible for
+ * escaping anything untrusted in it (see {@code view.OutputAreaHtml}).
+ */
+public interface AppUiMessage extends UiMessage {
+
+    /**
+     * Any Module -> UI: a reply whose content is deliberately HTML, rendered as-is - Mail's email
+     * cards and RSS's article views. The producer owns its safety: every untrusted value spliced
+     * into {@code html} must already be escaped ({@code events.view.OutputAreaHtml#escape}), since
+     * the output area's WebView exposes the {@code window.pim} command bridge. Everything else is
+     * a plain-text {@link UiMessage.Response}. Same {@code isPimSpeaking} meaning as {@link UiMessage.Response}.
+     */
+    record HtmlResponse(UUID conversationId, String html, boolean isPimSpeaking) implements AppUiMessage {}
+
+    /** {@link UiMessage.Notification}'s HTML counterpart, rendered as-is - e.g. an Obra/Facilitator session
+     * card. Same producer-owns-escaping rule as {@link HtmlResponse}; a plain {@link UiMessage.Notification}
+     * (whose text is escaped by the UI, like {@link UiMessage.Response}) is the default. */
+    record HtmlNotification(String html) implements AppUiMessage {}
+
+    /**
+     * Any Module -> UI: update one already-rendered element in the output area in place, keyed by
+     * an {@code id} that element's own markup was rendered with, rather than appending a new turn
+     * the way {@link UiMessage.Activity}/{@link UiMessage.Notification} always do. Exists for content whose final
+     * piece can legitimately arrive after the element it belongs to was first shown (e.g. mail's
+     * AI summary racing the model's one-time cold load - see comm's
+     * BaseMailConversationService#openSessionAndPresent's own Javadoc) - CLAUDE.md's "Output Area
+     * vs Dialogs" section calls for extending the output area's content model for exactly this
+     * kind of non-blocking, updatable display need rather than defaulting every new requirement to
+     * narration.
+     */
+    record CardUpdate(String elementId, String html) implements AppUiMessage {}
+
+    /**
+     * Any Module -> UI: replace the whole output area with this HTML, rather than appending a
+     * turn ({@link UiMessage.Response}/{@link UiMessage.Notification}) or patching one element ({@link CardUpdate}).
+     * For a module rendering a full-surface, self-contained view of its own data - Calendar's
+     * month/week/year grids in particular - which is content to look at, not a line in a
+     * conversation, and which each navigation action re-renders in place rather than stacking.
+     * conversationId is matched against the active session the same way {@link UiMessage.Response} is, so a
+     * stale background render can't clobber a view the user has since switched away from.
+     */
+    record ViewContent(UUID conversationId, String html) implements AppUiMessage {}
+
+    /**
+     * Any Module -&gt; UI: show this form's HTML in the output area <b>and</b> make it the active
+     * input surface. While it's shown the persistent omni text box is disabled; the SUBMIT button
+     * (labelled {@code submitLabel}, e.g. "Log Work") collects the form's fields and CLEAR blanks
+     * them - "the form is the input, the buttons correspond to it". Distinct from
+     * {@link ViewContent}, which is a display-only view that leaves the omni box in charge.
+     * <p>
+     * Each field's control carries a {@code data-k="<fieldKey>"} attribute (see
+     * {@code events.view.FormViewRenderer}); the client reads those back on SUBMIT, validates them
+     * against the context's own {@code getFormFields()}, and re-issues a FormView with an error
+     * banner (values preserved) on failure, or hands a valid map to {@code buildFormSaveMessage}.
+     * conversationId is matched against the active session the same way {@link UiMessage.Response} is.
+     */
+    record FormView(UUID conversationId, String html, String submitLabel) implements AppUiMessage {}
+
+    /**
+     * Any Module -&gt; UI: open this local file with the operating system's default handler for
+     * its type (a PDF viewer, an image viewer, ...). Local mode only - the path names a file on
+     * the machine running the engine, so the client drops this over a Remote connection (the file
+     * is on the server, not the viewer's disk). Mirrors {@code MailMessage.HandoffResponse}, which
+     * hands a {@code mailto:} URI to the native mail client the same way.
+     */
+    record OpenFile(String path) implements AppUiMessage {}
+}

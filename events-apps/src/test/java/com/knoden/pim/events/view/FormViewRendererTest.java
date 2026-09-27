@@ -1,0 +1,99 @@
+package com.knoden.pim.events.view;
+
+import com.knoden.pim.events.form.DateFormField;
+import com.knoden.pim.events.form.FormField;
+import com.knoden.pim.events.form.MultilineTextFormField;
+import com.knoden.pim.events.form.SelectFormField;
+import com.knoden.pim.events.form.TextFormField;
+import com.knoden.pim.events.form.TimeFormField;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class FormViewRendererTest {
+
+    private static final List<FormField> FIELDS = List.of(
+            new TextFormField("description", "Description", true, false),
+            new DateFormField("date", "Date", true, false),
+            new TimeFormField("startTime", "Start time", true, false),
+            new SelectFormField("priority", "Priority", false, false, List.of("Low", "High")),
+            new MultilineTextFormField("note", "Note", false));
+
+    @Test
+    void render_EmitsOneControlPerFieldKeyedByKey_NoNewlinesNoInlineHandlersNoSubmitControl() {
+        String html = FormViewRenderer.render("Worklog", FIELDS, Map.of(), null);
+
+        assertThat(html).doesNotContain("\n");
+        assertThat(html).contains("data-k=\"description\"")
+                .contains("data-k=\"date\"")
+                .contains("data-k=\"startTime\"")
+                .contains("<select class=\"pf-in\" data-k=\"priority\"")
+                .contains("<textarea class=\"pf-in\" rows=\"3\" data-k=\"note\"");
+        // the form is just fields - the client's persistent SUBMIT button acts on it
+        assertThat(html).doesNotContain("pf-submit").doesNotContain("<button").doesNotContain("onclick")
+                .doesNotContain("<script");
+        assertThat(html).contains("Description<span class=\"pf-req\">*</span>");
+        assertThat(html).contains("Priority</label>");
+    }
+
+    @Test
+    void render_DateAndTimeArePlainTextBoxesWithFormatHints() {
+        String html = FormViewRenderer.render("Worklog", FIELDS, Map.of(), null);
+
+        assertThat(html).contains(
+                "<input class=\"pf-in\" type=\"text\" placeholder=\"YYYY-MM-DD\" autocomplete=\"off\" data-k=\"date\"");
+        assertThat(html).contains(
+                "<input class=\"pf-in\" type=\"text\" placeholder=\"HH:mm\" autocomplete=\"off\" data-k=\"startTime\"");
+    }
+
+    @Test
+    void render_TextFieldWithSuggestions_BecomesAnEditableCombobox_OneFieldOneDataKey() {
+        String html = FormViewRenderer.render("Worklog", FIELDS, Map.of(),
+                Map.of("description", List.of("Parser refactor", "Standup", "")), null);
+
+        // one field: the text box, plus a ▾ button and a hidden recent-values list
+        assertThat(html).contains("<div class=\"pf-combo\"><input class=\"pf-in\" type=\"text\" autocomplete=\"off\" data-k=\"description\" value=\"\">"
+                + "<button type=\"button\" class=\"pf-combo-btn\" tabindex=\"-1\">&#9662;</button>"
+                + "<div class=\"pf-combo-list\" hidden>"
+                + "<div class=\"pf-combo-opt\" data-v=\"Parser refactor\">Parser refactor</div>"
+                + "<div class=\"pf-combo-opt\" data-v=\"Standup\">Standup</div></div></div>");
+        // exactly one control carries data-k="description"
+        assertThat(html.split("data-k=\"description\"", -1)).hasSize(2);
+        // wired via a delegated listener, not an inline handler; no <datalist>
+        assertThat(html).contains("<script>").contains("addEventListener").doesNotContain("onclick").doesNotContain("<datalist");
+    }
+
+    @Test
+    void render_EmptySuggestionList_StaysAPlainTextBox_NoComboNoScript() {
+        String html = FormViewRenderer.render("Worklog", FIELDS, Map.of(),
+                Map.of("description", List.of()), null);
+        assertThat(html).doesNotContain("pf-combo").doesNotContain("<script");
+    }
+
+    @Test
+    void render_PrefillsValues_AndSelectsMatchingOption() {
+        String html = FormViewRenderer.render("Worklog", FIELDS,
+                Map.of("description", "Fixed the API", "date", "2026-08-31", "priority", "High"),
+                "Start time is required");
+
+        assertThat(html).contains("value=\"Fixed the API\"");
+        assertThat(html).contains("data-k=\"date\" value=\"2026-08-31\"");
+        assertThat(html).contains("<option value=\"High\" selected>High</option>");
+        assertThat(html).contains("<option value=\"Low\">Low</option>");
+        assertThat(html).contains("<div class=\"pf-error\">Start time is required</div>");
+    }
+
+    @Test
+    void render_EscapesFieldDerivedText() {
+        List<FormField> nasty = List.of(new TextFormField("x", "A <b> & \"q\"", false, false));
+
+        String html = FormViewRenderer.render("T", nasty, Map.of("x", "<script>alert(1)"), null);
+
+        assertThat(html).contains("A &lt;b&gt; &amp; &quot;q&quot;");
+        assertThat(html).contains("value=\"&lt;script&gt;alert(1)\"");
+        assertThat(html).doesNotContain("<script>alert(1)");
+    }
+}
