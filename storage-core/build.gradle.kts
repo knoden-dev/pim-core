@@ -12,6 +12,8 @@ dependencies {
     implementation(project(":security"))
     api("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework:spring-tx")
+    // @NotBlank/@NotNull on the storage contract.
+    implementation("jakarta.validation:jakarta.validation-api")
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
     // PostgreSQL is the only production database. H2 is test-only and never ships.
