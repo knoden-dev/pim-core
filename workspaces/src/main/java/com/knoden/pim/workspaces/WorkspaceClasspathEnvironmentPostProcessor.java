@@ -1,10 +1,10 @@
 package com.knoden.pim.workspaces;
 
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.logging.DeferredLogFactory;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 
@@ -57,7 +57,6 @@ import java.util.regex.Pattern;
  * Ported from upstream PIM's workspaces module; the trust check, the configured (not
  * home-folder) locations and the stricter id check are this library's.
  */
-@Slf4j
 public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPostProcessor {
 
     static final String LOADED_PROPERTY_SOURCE = "workspaceLoadResult";
@@ -65,6 +64,13 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
     /** Workspace and pimi ids name files, so they're kept to plain names: no separators, no dots. */
     private static final Pattern VALID_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$");
+
+    private final PimiLog log;
+
+    /** Spring Boot supplies the factory; see {@link PimiLog} for why the loader can't log directly. */
+    public WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory) {
+        this.log = new PimiLog(logFactory.getLog(WorkspaceClasspathEnvironmentPostProcessor.class));
+    }
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
@@ -103,8 +109,8 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         }
 
         Path pimisDir = Path.of(properties.getPimisDir());
-        TrustedPimiStager stager = new TrustedPimiStager(properties.getTrusted());
-        PimiPackageReader packageReader = new PimiPackageReader();
+        TrustedPimiStager stager = new TrustedPimiStager(properties.getTrusted(), log);
+        PimiPackageReader packageReader = new PimiPackageReader(log);
         List<PimiDescriptor> descriptors = new ArrayList<>();
         List<String> refused = new ArrayList<>();
         List<URL> urls = new ArrayList<>();
