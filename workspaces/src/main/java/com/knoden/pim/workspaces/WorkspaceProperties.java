@@ -2,7 +2,9 @@ package com.knoden.pim.workspaces;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,20 +20,25 @@ import java.util.Map;
  *     <li>{@code pimis-dir} - the shared pool every manifest's pimi ids resolve against; each
  *     {@code .pimi} lives there once (e.g. {@code <pimis-dir>/mail.pimi}), however many workspaces
  *     reference it.</li>
+ *     <li>{@code additional-pimis-dirs} - optional further pools, searched in order after
+ *     {@code pimis-dir}: e.g. the pimis an application ships with. The first folder holding
+ *     {@code <id>.pimi} supplies it, so a user's own build in {@code pimis-dir} wins. Every package
+ *     still has to pass the trust check, wherever it was found.</li>
  *     <li>{@code selection-file} - optional; the saved choice of workspace
  *     ({@link WorkspaceSelectionPreferences}).</li>
  *     <li>{@code trusted.<pimi id>} - the SHA-256 (hex) of the one {@code .pimi} build allowed to
  *     load under that id. A pimi without an entry, or whose file doesn't match, is refused.</li>
  * </ul>
  * Unlike upstream PIM there are no default folders (upstream used {@code ~/.pim/...}): nothing is
- * loaded until the application sets {@code dir} and {@code pimis-dir}, so a server never picks up
- * code from its service account's home folder by accident.
+ * loaded until the application sets {@code dir} and at least one pimi folder, so a server never
+ * picks up code from its service account's home folder by accident.
  */
 @ConfigurationProperties(prefix = "pim.workspaces")
 public class WorkspaceProperties {
     private boolean enabled = true;
     private String dir;
     private String pimisDir;
+    private List<String> additionalPimisDirs = new ArrayList<>();
     private String selectionFile;
     private Map<String, String> trusted = new LinkedHashMap<>();
 
@@ -57,6 +64,24 @@ public class WorkspaceProperties {
 
     public void setPimisDir(String pimisDir) {
         this.pimisDir = pimisDir;
+    }
+
+    public List<String> getAdditionalPimisDirs() {
+        return additionalPimisDirs;
+    }
+
+    public void setAdditionalPimisDirs(List<String> additionalPimisDirs) {
+        this.additionalPimisDirs = additionalPimisDirs;
+    }
+
+    /** {@code pimis-dir}, then {@code additional-pimis-dirs}, in search order; blank entries skipped. */
+    public List<String> pimiSearchPath() {
+        List<String> dirs = new ArrayList<>();
+        if (pimisDir != null && !pimisDir.isBlank()) {
+            dirs.add(pimisDir);
+        }
+        additionalPimisDirs.stream().filter(dir -> dir != null && !dir.isBlank()).forEach(dirs::add);
+        return dirs;
     }
 
     public String getSelectionFile() {

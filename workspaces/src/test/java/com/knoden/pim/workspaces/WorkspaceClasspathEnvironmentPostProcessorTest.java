@@ -68,6 +68,54 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         assertThat(result.refusedPimiIds()).containsExactly("diary");
     }
 
+    // An application's own pimis (e.g. the ones it ships with) in an additional folder.
+    @Test
+    void pimiOnlyInAnAdditionalFolder_loads() throws IOException {
+        Path bundled = tempDir.resolve("bundled");
+        environment.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(bundled, "notes");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        run();
+
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
+    // pimis-dir is searched first: a user's own build of a pimi wins over the one an application ships.
+    @Test
+    void pimiInBothFolders_theOneInPimisDirIsUsed() throws IOException {
+        Path bundled = tempDir.resolve("bundled");
+        environment.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        PimiTestPackages.write(bundled, "notes");
+        Path own = PimiTestPackages.write(pimisDir, "notes");
+        Files.write(own, new byte[] {1}, java.nio.file.StandardOpenOption.APPEND);
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(own));
+
+        run();
+
+        assertThat(onClassPath("notes")).isTrue();
+        assertThat(loadResult().refusedPimiIds()).isEmpty();
+    }
+
+    // Only additional folders set, no pimis-dir: still a configured search path.
+    @Test
+    void onlyAdditionalFolders_isEnoughToLoad() throws IOException {
+        MockEnvironment onlyBundled = new MockEnvironment();
+        Path bundled = tempDir.resolve("bundled");
+        onlyBundled.setProperty("pim.workspaces.dir", workspacesDir.toString());
+        onlyBundled.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(bundled, "notes");
+        onlyBundled.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        new WorkspaceClasspathEnvironmentPostProcessor(destination -> destination.get())
+                .postProcessEnvironment(onlyBundled, new SpringApplication());
+
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
     @Test
     void foldersNotConfigured_loadsNothing() throws IOException {
         MockEnvironment unconfigured = new MockEnvironment();
