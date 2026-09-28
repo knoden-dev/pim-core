@@ -1,5 +1,6 @@
 package com.knoden.pim.workspaces;
 
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.jpa.autoconfigure.EntityManagerFactoryDependsOnPostProcessor;
@@ -13,7 +14,10 @@ import java.util.List;
 /**
  * Registers {@link PimiMigrations} in an application that has Flyway and a {@code DataSource},
  * and makes JPA's {@code EntityManagerFactory} wait for it, so Hibernate's schema validation sees
- * the pimis' tables. Without Flyway on the class path this configuration is skipped entirely.
+ * the pimis' tables. The application's own migrations (Spring Boot's {@code flywayInitializer})
+ * always run first: on a fresh database, pimi tables created before them would leave a non-empty
+ * schema without the application's history table, and its Flyway would refuse to start (seen live
+ * in pim-desktop). Without Flyway on the class path this configuration is skipped entirely.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnClass(name = "org.flywaydb.core.Flyway")
@@ -21,8 +25,15 @@ public class PimiMigrationsConfiguration {
 
     static final String BEAN_NAME = "pimiMigrations";
 
+    /** Spring Boot's bean that runs the application's own Flyway migrations. */
+    static final String APPLICATION_MIGRATIONS = "flywayInitializer";
+
     @Bean(name = BEAN_NAME, initMethod = "migrate")
-    public PimiMigrations pimiMigrations(Environment environment, ObjectProvider<DataSource> dataSource) {
+    public PimiMigrations pimiMigrations(Environment environment, ObjectProvider<DataSource> dataSource,
+                                         BeanFactory beanFactory) {
+        if (beanFactory.containsBean(APPLICATION_MIGRATIONS)) {
+            beanFactory.getBean(APPLICATION_MIGRATIONS);
+        }
         List<PimiDescriptor> loaded = WorkspaceLoadResult.from(environment)
                 .map(WorkspaceLoadResult::descriptors)
                 .orElse(List.of());
