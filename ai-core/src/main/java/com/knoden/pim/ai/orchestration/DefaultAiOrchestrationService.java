@@ -3,6 +3,7 @@ package com.knoden.pim.ai.orchestration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.ai.tools.GeneralChatTools;
 import com.knoden.pim.ai.vector.MemoryDocument;
 import com.knoden.pim.profile.CurrentProfile;
 import lombok.extern.slf4j.Slf4j;
@@ -14,7 +15,6 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -90,7 +90,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     // all (no guidance whatsoever) yet still got full tool access under the old unfiltered wiring.
     private Map<String, ToolCallbackProvider> toolCallbackProvidersByBeanName = Map.of();
 
-    // Setter injection (matching webSearchToolCallbackProvider's own setter below) rather than
+    // Setter injection (matching setGeneralChatTools below) rather than
     // field injection, so a plain-Java test can wire fake providers without needing a full Spring
     // context.
     @Autowired(required = false)
@@ -98,21 +98,17 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         this.toolCallbackProvidersByBeanName = toolCallbackProvidersByBeanName;
     }
 
-    // context-less (general "ai" tab) chat gets search but never the domain-mutating tools
-    // (addTodo, scheduleAppointment, ...) that toolProviders carries - see chat() below. Injects
-    // the same singleton bean AiToolConfiguration builds once at boot (by its bean name, which is
-    // the method name below), rather than rebuilding the web-search provider's ToolCallbackProvider
-    // directly - that would rebuild/reconnect the active backend (e.g. respawn the DuckDuckGo MCP
-    // subprocess) on every invocation, which every context-less chat turn would otherwise trigger.
-    // Setter injection (matching BaseAiOrchestrationService's chatMemory/vectorStoreService
-    // convention) rather than field injection, so a plain-Java test can wire a real provider
-    // against a live SearXNG instance without needing a full Spring context.
-    private ToolCallbackProvider webSearchToolCallbackProvider;
+    // Context-less (general "ai" tab) chat gets the edition's general tools (web search, the
+    // user's MCP servers) but never the domain-mutating tools (addTodo, scheduleAppointment, ...)
+    // reserved for their own app's context - see chat() below. Each is a singleton built once at
+    // startup, never per turn (rebuilding would reconnect its backend on every chat turn). Setter
+    // injection so a plain-Java test can wire them without a Spring context. pim-core declares
+    // none (see GeneralChatTools).
+    private List<GeneralChatTools> generalChatTools = List.of();
 
     @Autowired(required = false)
-    @Qualifier("webSearchToolCallbackProvider")
-    public void setWebSearchToolCallbackProvider(ToolCallbackProvider webSearchToolCallbackProvider) {
-        this.webSearchToolCallbackProvider = webSearchToolCallbackProvider;
+    public void setGeneralChatTools(List<GeneralChatTools> generalChatTools) {
+        this.generalChatTools = List.copyOf(generalChatTools);
     }
 
     public DefaultAiOrchestrationService(ChatModel chatModel,
@@ -168,30 +164,36 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             if (ownProvider != null) {
                 contextTools.add(ownProvider);
             }
-            // Read-only, safe everywhere - offered alongside a context's own tools same as it
-            // already is for context-less chat below, not just when a context has no tools of
-            // its own.
-            if (webSearchToolCallbackProvider != null) {
-                contextTools.add(webSearchToolCallbackProvider);
-            }
+            // Read-only general tools that are safe everywhere (web search) are offered alongside
+            // a context's own tools too, not just when a context has no tools of its own.
+            generalChatTools.stream()
+                    .filter(GeneralChatTools::offeredInAppContexts)
+                    .map(GeneralChatTools::provider)
+                    .forEach(contextTools::add);
             if (!contextTools.isEmpty()) {
                 requestSpec.tools((Object[]) contextTools.toArray(new ToolCallbackProvider[0]));
                 log.debug("Wired {} tool provider(s) for context '{}'", contextTools.size(), context);
                 toolsWired = true;
             }
-        } else if (webSearchToolCallbackProvider != null) {
-            // General "ai" tab: safe to offer read-only external tools (web search) even with
-            // no app context, but never the domain-mutating ones reserved for their own app tab.
-            requestSpec.tools(webSearchToolCallbackProvider);
-            log.debug("Wired web-search tool for context-less chat");
+        } else if (!generalChatTools.isEmpty()) {
+            // General "ai" tab: the edition's general tools, never the domain-mutating ones
+            // reserved for their own app tab.
+            requestSpec.tools((Object[]) generalChatTools.stream()
+                    .map(GeneralChatTools::provider)
+                    .toArray(ToolCallbackProvider[]::new));
+            log.debug("Wired {} general tool provider(s) for context-less chat", generalChatTools.size());
             toolsWired = true;
         }
 
-        // Native RAG interception via Spring AI Advisors (only for non-tool contexts - the
-        // QuestionAnswerAdvisor's own prompt template tells the model it's fine to fall back to
-        // general knowledge when context is thin, which competes with and undermines a genuine
-        // tool-use instruction sitting in the system prompt above it).
-        if (!toolsWired && hasVectorStoreService() && vectorStoreService != null) {
+        // Long-term memory via Spring AI's QuestionAnswerAdvisor. Always in general chat, the
+        // conversation the user saves memories from, whether or not tools are wired: skipping it
+        // whenever a search tool was attached meant nothing saved was ever recalled there
+        // (verified live). Skipped in an app context that has tools of its own: the advisor's
+        // "fall back to general knowledge" wording competes with that app's tool-use instructions.
+        boolean useMemory = context == null || !toolsWired;
+        if (!useMemory) {
+            log.debug("Long-term memory not consulted in context '{}' (the app's own tools answer there)", context);
+        } else if (hasVectorStoreService() && vectorStoreService != null) {
             var vectorStore = vectorStoreService.getVectorStore();
             if (vectorStore != null) {
                 log.info("Embedding QuestionAnswerAdvisor to conversation {} for semantic history lookup.", conversationId);
@@ -218,8 +220,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                                 User Question: {query}
 
                                 Given the context information above, try to answer the user's question.
-                                If the context does not contain sufficient information to answer, you may use your general knowledge to provide a helpful response.
-                                """)
+                                If the context does not contain sufficient information to answer, %s
+                                """.formatted(toolsWired
+                                ? "you may use your tools or your general knowledge to provide a helpful response."
+                                : "you may use your general knowledge to provide a helpful response."))
                         .build();
 
                 var ragAdvisor = QuestionAnswerAdvisor.builder(vectorStore)
@@ -368,52 +372,6 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     one in place of giving the fact.
                     """;
 
-    private static final String WEB_SEARCH_GUIDANCE = """
-                    You have access to a web search tool — prefer it whenever the question is about \
-                    a specific named entity (a particular town, person, organization, or event) or \
-                    asks for a concrete figure about one (population, dates, statistics), since your \
-                    own knowledge of anything short of the most famous places and facts is unreliable \
-                    and you cannot tell a confident recall apart from a plausible-sounding guess from \
-                    the inside. Only answer straight from your own knowledge for facts that are \
-                    genuinely common and well-known (e.g. the capital of a major country, the date of \
-                    a famous historical event) where there's nothing worth checking. Use the tool \
-                    itself to search — never write out JSON, pseudo-code, or any \
-                    text describing the tool call (e.g. a "name"/"arguments" object, or a fake \
-                    function call like search(query="...")) as part of your reply; that is not how \
-                    you search, and the user should never see it. Never say you searched, found \
-                    results, or hit an error unless you actually called the tool this turn — if you \
-                    haven't called it, you haven't searched.
-
-                    When you do use the search tool, craft comprehensive search queries that signal \
-                    what kind of information you need. For a question about a city, person, or \
-                    organization, add context words to your query that will surface overview pages: \
-                    "city overview history demographics" or "person biography career" or "company \
-                    overview business" — this pulls Wikipedia, comprehensive profiles, and factual \
-                    summaries to the top instead of real estate listings or trivia. Infer user \
-                    intent: someone asking about a place likely wants geography, population, \
-                    history, economy, and culture, not just one fact. Make your first search broad \
-                    and comprehensive, then follow with focused searches only if major gaps remain. \
-                    Extract and synthesize all relevant information into one well-organized, \
-                    detailed response with clear sections. Don't just report the first 2-3 facts \
-                    you find — that's a shallow answer. But "detailed" and "clear sections" means \
-                    real extracted facts under each heading, not a section for every angle you \
-                    intended to cover — if the search results didn't actually surface something for \
-                    one of them, leave that section out rather than writing one that describes the \
-                    category instead of answering it. Present the information as your own \
-                    synthesis, not as "according to [source]" — the user asked you for the \
-                    information, not for a bibliography.
-
-                    If you did call the tool and it failed or errored, that changes how you must open \
-                    your reply — this is not optional and not something to blend quietly into a normal \
-                    answer. Start with a plain, first-person line that you weren't able to search just \
-                    now (e.g. "I couldn't get a search through just now, so here's what I know from \
-                    memory:") — never name the search provider or mention rate limits, error codes, or \
-                    other technical detail. Only after that disclosure, give the best answer you can \
-                    from your own knowledge. A fallback answer with no disclosure line, or one that only \
-                    hedges with words like "generally" or "typically" instead of plainly saying the \
-                    search didn't happen, does not satisfy this — the user must be able to tell, from \
-                    the first sentence, that this is recalled rather than verified.\
-                    """;
 
     private String buildContextSystemPrompt(String context, UUID conversationId) {
         if ("calendar".equals(context)) {
@@ -523,10 +481,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                             + "your tone and the angle you take — not just word choice, but never at "
                             + "the expense of substance or the instructions below.\n\n")
                     .orElse("");
-            // The web-search part only when a search tool is actually wired: the headless edition
-            // ships none, and telling the model about one made it claim a search had failed.
-            String searchGuidance = webSearchToolCallbackProvider == null ? "" : "\n" + WEB_SEARCH_GUIDANCE;
-            return personaPreamble + GENERAL_GUIDANCE + searchGuidance;
+            // Each general tool's own guidance, only while it is wired: the headless edition ships
+            // none, and describing a search tool that wasn't there made the model claim a search
+            // had failed.
+            String toolGuidance = generalChatTools.stream()
+                    .map(GeneralChatTools::guidance)
+                    .filter(guidance -> guidance != null && !guidance.isBlank())
+                    .map(guidance -> "\n" + guidance)
+                    .collect(Collectors.joining());
+            return personaPreamble + GENERAL_GUIDANCE + toolGuidance;
         }
         return null;
     }
