@@ -1,0 +1,54 @@
+package com.knoden.pim.workspaces;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class WorkspaceManifestTest {
+
+    @Test
+    void writeThenRead_roundTripsIdAndPimiIds(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("work.properties");
+        new WorkspaceManifest("work", List.of("task", "worklog", "plan")).writeTo(path);
+
+        assertThat(WorkspaceManifest.readFrom(path, "fallback"))
+                .contains(new WorkspaceManifest("work", List.of("task", "worklog", "plan")));
+    }
+
+    @Test
+    void readFrom_missingFile_returnsEmpty(@TempDir Path tempDir) {
+        assertThat(WorkspaceManifest.readFrom(tempDir.resolve("nope.properties"), "fallback")).isEmpty();
+    }
+
+    @Test
+    void readFrom_unversionedOrCorruptFile_returnsEmpty(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("bad.properties");
+        java.nio.file.Files.writeString(path, "pim.workspace.pimiIds=task,plan\n");
+
+        assertThat(WorkspaceManifest.readFrom(path, "fallback")).isEmpty();
+    }
+
+    @Test
+    void readFrom_missingIdInContent_fallsBackToGivenId(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("personal.properties");
+        java.nio.file.Files.writeString(path,
+                "pim.workspace.version=1\npim.workspace.pimiIds=diary,notes\n");
+
+        assertThat(WorkspaceManifest.readFrom(path, "personal"))
+                .contains(new WorkspaceManifest("personal", List.of("diary", "notes")));
+    }
+
+    @Test
+    void writeThenRead_emptyPimiIds_roundTripsToEmptyList(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("empty.properties");
+        new WorkspaceManifest("empty", List.of()).writeTo(path);
+
+        assertThat(WorkspaceManifest.readFrom(path, "fallback"))
+                .contains(new WorkspaceManifest("empty", List.of()));
+    }
+}
