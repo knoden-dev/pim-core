@@ -12,10 +12,18 @@ dependencies {
     api(project(":events-apps"))
     // EnvironmentPostProcessor, Binder, ApplicationStartedEvent, @ConfigurationProperties.
     implementation("org.springframework.boot:spring-boot")
+    implementation("org.springframework.boot:spring-boot-autoconfigure")
     implementation("org.slf4j:slf4j-api")
+    // Each loaded pimi's own database migrations (PimiMigrations) run only in an application that
+    // has Flyway and JPA itself; this module adds neither to anyone's class path.
+    compileOnly("org.flywaydb:flyway-core")
+    compileOnly("org.springframework.boot:spring-boot-jpa")
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
 
     testImplementation("org.mockito:mockito-junit-jupiter")
     testImplementation("org.springframework:spring-test")
+    testImplementation("org.flywaydb:flyway-core")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    testImplementation("com.h2database:h2")
 }

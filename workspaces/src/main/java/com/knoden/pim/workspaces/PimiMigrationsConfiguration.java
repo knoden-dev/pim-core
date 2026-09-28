@@ -1,0 +1,44 @@
+package com.knoden.pim.workspaces;
+
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.jpa.autoconfigure.EntityManagerFactoryDependsOnPostProcessor;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+
+import javax.sql.DataSource;
+import java.util.List;
+
+/**
+ * Registers {@link PimiMigrations} in an application that has Flyway and a {@code DataSource},
+ * and makes JPA's {@code EntityManagerFactory} wait for it, so Hibernate's schema validation sees
+ * the pimis' tables. Without Flyway on the class path this configuration is skipped entirely.
+ */
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnClass(name = "org.flywaydb.core.Flyway")
+public class PimiMigrationsConfiguration {
+
+    static final String BEAN_NAME = "pimiMigrations";
+
+    @Bean(name = BEAN_NAME, initMethod = "migrate")
+    public PimiMigrations pimiMigrations(Environment environment, ObjectProvider<DataSource> dataSource) {
+        List<PimiDescriptor> loaded = WorkspaceLoadResult.from(environment)
+                .map(WorkspaceLoadResult::descriptors)
+                .orElse(List.of());
+        DataSource source = dataSource.getIfAvailable();
+        // Pimis sit on the context class loader the loader installed; Flyway finds their scripts there.
+        return new PimiMigrations(source == null ? List.of() : loaded, source,
+                Thread.currentThread().getContextClassLoader());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.boot.jpa.autoconfigure.EntityManagerFactoryDependsOnPostProcessor")
+    static class BeforeJpa {
+
+        @Bean
+        static EntityManagerFactoryDependsOnPostProcessor pimiMigrationsBeforeJpa() {
+            return new EntityManagerFactoryDependsOnPostProcessor(BEAN_NAME);
+        }
+    }
+}
