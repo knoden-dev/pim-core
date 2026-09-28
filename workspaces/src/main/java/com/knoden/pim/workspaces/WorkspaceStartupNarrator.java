@@ -5,9 +5,7 @@ import com.knoden.pim.events.messages.ModuleColorMessage;
 import org.springframework.boot.context.event.ApplicationStartedEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
-import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
-import org.springframework.core.env.PropertySource;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -34,7 +32,7 @@ public class WorkspaceStartupNarrator extends BaseEventService {
 
     @EventListener(ApplicationStartedEvent.class)
     public void onApplicationStarted() {
-        WorkspaceLoadResult result = loadResult();
+        WorkspaceLoadResult result = WorkspaceLoadResult.from(getEnvironment()).orElse(null);
         if (result == null) {
             return;
         }
@@ -65,18 +63,5 @@ public class WorkspaceStartupNarrator extends BaseEventService {
             }
         }
         return colors;
-    }
-
-    private WorkspaceLoadResult loadResult() {
-        if (!(getEnvironment() instanceof ConfigurableEnvironment configurableEnvironment)) {
-            return null;
-        }
-        PropertySource<?> source = configurableEnvironment.getPropertySources()
-                .get(WorkspaceClasspathEnvironmentPostProcessor.LOADED_PROPERTY_SOURCE);
-        if (source == null) {
-            return null;
-        }
-        Object value = source.getProperty(WorkspaceClasspathEnvironmentPostProcessor.LOADED_KEY);
-        return value instanceof WorkspaceLoadResult result ? result : null;
     }
 }
