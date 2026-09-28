@@ -47,6 +47,12 @@ The AISL framework comes from gitlab.com/knoden/aisl-core as published artifacts
 | `ai-core` | The context-less system prompt only mentions web search when a web search tool is wired | Without the tool, the model told users "I couldn't get a search through" when no search had been tried |
 | `ai-core`, `storage-core` | Fixed two javadoc defects: a link to a method that no longer exists, a raw `Map<String, String>` read as HTML | Javadoc doclint runs as errors now that these modules publish javadoc jars |
 
+## 0.5.0: selectable vector store backend
+
+| Change | Why |
+| --- | --- |
+| The two pgvector stores moved from `VectorStoreConfig` to `PgVectorStoreConfig`, active when `pim.ai.vector.store` is `pgvector` or unset; the advisors stay in `VectorStoreConfig` and use whichever `pimVectorStore` / `pimConversationMemoryStore` beans the backend supplies | pim-desktop runs on an embedded H2 database and supplies its own stores under the same names; every existing deployment keeps pgvector with no configuration change |
+
 ## 0.4.0: the event bus without the AI stack
 
 | Change | Why |
