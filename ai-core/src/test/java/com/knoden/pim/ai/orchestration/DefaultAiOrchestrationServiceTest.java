@@ -3,6 +3,7 @@ package com.knoden.pim.ai.orchestration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.ai.tools.GeneralChatTools;
 import com.knoden.pim.ai.vector.VectorStoreService;
 import com.knoden.pim.profile.CurrentProfile;
 import org.junit.jupiter.api.BeforeEach;
@@ -196,14 +197,95 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
-    void testChat_withASearchTool_thePromptCarriesTheFailedSearchDisclosureGuardrail() {
-        assertThat(contextLessSystemPrompt(mock(ToolCallbackProvider.class)))
-                .as("disclose-a-failed-search guardrail")
-                .contains("you have access to a web search tool")
-                .contains("if you did call the tool and it failed");
+    void testChat_withGeneralTools_thePromptCarriesEachToolsOwnGuidance() {
+        assertThat(contextLessSystemPrompt(generalTools("Use the search tool for current facts.", false)))
+                .contains("use the search tool for current facts.");
     }
 
-    private String contextLessSystemPrompt(ToolCallbackProvider searchTool) {
+    @Test
+    void testChat_generalChatWithTools_stillConsultsLongTermMemory() {
+        // Regression: the memory advisor was skipped whenever any tool was wired, so with web
+        // search on, a memory saved in general chat was never recalled there (verified live).
+        var requestSpec = generalChatRequest(generalTools("", false), "What is my favorite color?", null);
+
+        verify(requestSpec).advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class));
+    }
+
+    @Test
+    void testChat_appContextWithItsOwnTools_getsOnlyGeneralToolsOfferedInAppContexts() {
+        ToolCallbackProvider calendarTools = mock(ToolCallbackProvider.class);
+        GeneralChatTools search = generalTools("", true);
+        GeneralChatTools mcp = generalTools("", false);
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setToolCallbackProvidersByBeanName(Map.of("calendarToolCallbackProvider", calendarTools));
+        orchestrationService.setGeneralChatTools(java.util.List.of(search, mcp));
+
+        orchestrationService.chat(conversationId, "book a meeting tomorrow", "calendar");
+
+        ArgumentCaptor<Object[]> toolsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(requestSpec).tools(toolsCaptor.capture());
+        assertThat(toolsCaptor.getValue()).containsExactly(calendarTools, search.provider());
+        verify(requestSpec, never()).advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class));
+    }
+
+    private static GeneralChatTools generalTools(String guidance, boolean offeredInAppContexts) {
+        ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
+        return new GeneralChatTools() {
+            @Override
+            public ToolCallbackProvider provider() {
+                return provider;
+            }
+
+            @Override
+            public String guidance() {
+                return guidance;
+            }
+
+            @Override
+            public boolean offeredInAppContexts() {
+                return offeredInAppContexts;
+            }
+        };
+    }
+
+    /** A request spec for a freshly built service whose ChatClient is mocked; the vector store answers. */
+    private ChatClient.ChatClientRequestSpec mockedRequestSpec() {
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+        orchestrationService.setVectorStoreService(vectorStoreService);
+        lenient().when(vectorStoreService.getVectorStore()).thenReturn(mock(org.springframework.ai.vectorstore.VectorStore.class));
+        lenient().when(currentProfile.profileId()).thenReturn("alice");
+
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class))).thenReturn(requestSpec);
+        lenient().when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
+
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn("Teal.");
+        return requestSpec;
+    }
+
+    private ChatClient.ChatClientRequestSpec generalChatRequest(GeneralChatTools tools, String input, String context) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(tools));
+        orchestrationService.chat(conversationId, input, context);
+        return requestSpec;
+    }
+
+    private String contextLessSystemPrompt(GeneralChatTools searchTool) {
         UUID conversationId = UUID.randomUUID();
         when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
 
@@ -216,7 +298,7 @@ class DefaultAiOrchestrationServiceTest {
         }
         orchestrationService.setVectorStoreService(vectorStoreService);
         if (searchTool != null) {
-            orchestrationService.setWebSearchToolCallbackProvider(searchTool);
+            orchestrationService.setGeneralChatTools(java.util.List.of(searchTool));
         }
 
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);

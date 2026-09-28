@@ -44,8 +44,15 @@ The AISL framework comes from gitlab.com/knoden/aisl-core as published artifacts
 | `security` | One `DelegatingPasswordEncoder` for hashing and verifying, `pim.security.password-hash` (bcrypt default, pbkdf2 in the server); plain BCrypt hashes re-hashed on login | Upstream hashed and verified with two separately built BCrypt encoders; PBKDF2 is FIPS 140-3 approved |
 | `events-wire` | New module: the client-facing messages (`EventMessage`, `ClientRequest`, `AiMessage`, `UiMessage`, `ClientSessionMessage`) and `EventMessageWireCodec`, moved out of `events-core` and `server-core`; `events-core` re-exports it | The desktop client needs the wire contract without `events-core`'s Spring AI, Netty and Ollama client |
 | `ai-core` | A saved conversation is embedded as a plain `User:`/`Assistant:` transcript instead of the JSON history, and memory retrieval's similarity threshold is 0.55 instead of 0.70 | **Bug fix.** Saved memories were never recalled: measured with nomic-embed-text, the JSON form scored 0.57 against the question it answers (below 0.70); as a transcript 0.72, and related phrasings 0.56-0.73 vs unrelated 0.35-0.52 |
-| `ai-core` | The context-less system prompt only mentions web search when a web search tool is wired | Without the tool, the model told users "I couldn't get a search through" when no search had been tried |
+| `ai-core` | The context-less system prompt only mentions web search when a web search tool is wired (0.6.0: each general tool's guidance, only while wired) | Without the tool, the model told users "I couldn't get a search through" when no search had been tried |
 | `ai-core`, `storage-core` | Fixed two javadoc defects: a link to a method that no longer exists, a raw `Map<String, String>` read as HTML | Javadoc doclint runs as errors now that these modules publish javadoc jars |
+
+## 0.6.0: general-chat tools (breaking)
+
+| Change | Why |
+| --- | --- |
+| New `ai-core` `GeneralChatTools` (a tool provider plus its own guidance, and whether it is safe inside app contexts); every such bean is wired into general chat. Replaces the `webSearchToolCallbackProvider` bean-name hook and its setter, and the web-search guidance moves out of core with the search tool | An edition's opt-in modules (web search, the user's MCP servers) plug in the same way, each carrying its own instructions. Web search stays out of core, now including its prompt text. **Breaking:** a `webSearchToolCallbackProvider` bean is no longer picked up |
+| General chat always consults long-term memory, whether or not tools are wired; an app context with its own tools still doesn't. With tools wired, the memory prompt offers "your tools or your general knowledge" as the fallback | **Bug fix (upstream PIM too).** With web search on, the memory advisor was skipped in general chat, so nothing saved was ever recalled there: "What is my favorite color?" got "I don't have information about your personal preferences" after the answer had been saved (verified live in pim-desktop) |
 
 ## 0.5.0: selectable vector store backend
 
@@ -98,6 +105,7 @@ Present in PIM at `5579971a`. The last column is where PIM Gov fixed it: entries
 | Medium | `security` `SecurityConfiguration` key store default `${user.home}/.pim/keystore.p12` | A server process reads (and on credential creation writes) the running user's desktop key store, protected by the non-secure mode's default password; the "recovery key" stored there is never read | `security` switch + removal |
 | Low | `storage` `StorageData` | Primary key is the storage key alone although rows are tenant-scoped: two profiles using the same key collide (an error, and a way to learn another profile uses a key) | not yet; nothing in the headless edition writes it |
 | Medium | `ai` `DefaultAiOrchestrationService.save` + the `QuestionAnswerAdvisor` in `chat` | "Save to memory" stores the conversation as JSON (roles, per-message timestamps), whose embedding scores below the advisor's 0.70 threshold even for the question it answers, so saved memories are never recalled in a later conversation (verified live) | `ai-core` transcript text + 0.55 threshold (also ported to PIM, `80e1a80c`) |
+| Medium | `ai` `DefaultAiOrchestrationService.chat` | With web search configured (PIM's default), the memory advisor is skipped in general chat, so saved memories are never recalled there (verified live) | `ai-core` 0.6.0 |
 
 ## Port log
 
