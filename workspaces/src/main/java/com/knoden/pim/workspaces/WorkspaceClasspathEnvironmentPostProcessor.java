@@ -27,7 +27,8 @@ import java.util.regex.Pattern;
  * <p>
  * A workspace is a {@link WorkspaceManifest} file in {@link WorkspaceProperties#getDir()} - e.g.
  * {@code <dir>/work.properties} - listing which pimi ids it references. Those ids are resolved
- * against the shared pool at {@link WorkspaceProperties#getPimisDir()}, where each {@code .pimi}
+ * against the shared pool at {@link WorkspaceProperties#getPimisDir()} (then any
+ * {@link WorkspaceProperties#getAdditionalPimisDirs() additional pools}, in order), where each {@code .pimi}
  * package lives exactly once regardless of how many workspaces' manifests name it. Only one
  * workspace is loaded: the one named by {@code pim.workspace.id} if set, else the saved selection
  * ({@link WorkspaceSelectionPreferences}), else the only manifest present; with several manifests
@@ -80,7 +81,8 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         if (!properties.isEnabled()) {
             return;
         }
-        if (isBlank(properties.getDir()) || isBlank(properties.getPimisDir())) {
+        List<Path> pimiSearchPath = properties.pimiSearchPath().stream().map(Path::of).toList();
+        if (isBlank(properties.getDir()) || pimiSearchPath.isEmpty()) {
             log.debug("[pimi] pim.workspaces.dir / pim.workspaces.pimis-dir not set - nothing to load.");
             return;
         }
@@ -108,7 +110,6 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
             return;
         }
 
-        Path pimisDir = Path.of(properties.getPimisDir());
         TrustedPimiStager stager = new TrustedPimiStager(properties.getTrusted(), log);
         PimiPackageReader packageReader = new PimiPackageReader(log);
         List<PimiDescriptor> descriptors = new ArrayList<>();
@@ -119,12 +120,14 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                 log.warn("[pimi] Workspace '{}' references invalid pimi id '{}' - skipping it.", workspaceId, pimiId);
                 continue;
             }
-            Path pimiPackage = pimisDir.resolve(pimiId + ".pimi");
-            if (!Files.isRegularFile(pimiPackage)) {
-                log.warn("[pimi] Workspace '{}' references pimi '{}', but {} doesn't exist - skipping it.",
-                        workspaceId, pimiId, pimiPackage);
+            Optional<Path> found = pimiSearchPath.stream().map(dir -> dir.resolve(pimiId + ".pimi"))
+                    .filter(Files::isRegularFile).findFirst();
+            if (found.isEmpty()) {
+                log.warn("[pimi] Workspace '{}' references pimi '{}', but no {}.pimi in {} - skipping it.",
+                        workspaceId, pimiId, pimiId, pimiSearchPath);
                 continue;
             }
+            Path pimiPackage = found.get();
             Optional<Path> verified = stager.stage(pimiId, pimiPackage);
             if (verified.isEmpty()) {
                 refused.add(pimiId);
@@ -147,7 +150,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
             URLClassLoader combined = new URLClassLoader(urls.toArray(new URL[0]), parent);
             Thread.currentThread().setContextClassLoader(combined);
             log.info("[pimi] Loaded {} pimi package(s) for workspace '{}' from {}: {}", descriptors.size(), workspaceId,
-                    pimisDir, descriptors.stream().map(PimiDescriptor::id).toList());
+                    pimiSearchPath, descriptors.stream().map(PimiDescriptor::id).toList());
         }
 
         if (!descriptors.isEmpty() || !refused.isEmpty()) {
