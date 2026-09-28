@@ -73,6 +73,18 @@ class PimiMigrationsBeforeJpaTest {
                 .hasStackTraceContaining("pimi_note");
     }
 
+    @Test
+    void withTheApplicationsOwnMigrations_bothApplyOnAFreshDatabase() throws IOException {
+        Path pimi = notesPimi();
+        List<String> arguments = new java.util.ArrayList<>(List.of(arguments(pimi, PimiTestPackages.sha256Hex(pimi))));
+        arguments.remove("--spring.flyway.enabled=false");
+        arguments.add("--spring.flyway.locations=classpath:db/migration/app");
+
+        try (ConfigurableApplicationContext context = application().run(arguments.toArray(new String[0]))) {
+            assertThat(context.isActive()).isTrue();
+        }
+    }
+
     private SpringApplication application() {
         SpringApplication application = new SpringApplication(JpaApplication.class);
         application.setWebApplicationType(WebApplicationType.NONE);
