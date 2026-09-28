@@ -7,12 +7,16 @@
 - The **shared headless engine**: `profile`, `events-wire`, `events-core`, `security`,
   `storage-core`, `ai-core`, plus the optional app layer `events-apps`, published as `com.knoden.pim.core:pim-<module>`. Editions (PIM Gov,
   later PIM itself and client builds) consume released versions; they never copy this code.
-- **Kernel plus one optional app layer.** No UI, no apps, no pimis, no server edge (REST, STOMP,
-  accounts, audit, TLS): those live in the editions. The kernel modules hold only what every
-  edition needs. `events-apps` holds only the contracts that apps and a UI share (context
-  handlers, forms, views, rich replies), and `apps-runtime` the engine side that serves them
-  (module directory, action relay); the headless edition never depends on either, and nothing in
-  the kernel may depend on them. Neither may depend on JavaFX or any UI toolkit.
+- **Kernel plus one optional app layer.** No UI, no apps or pimis themselves, no server edge
+  (REST, STOMP, accounts, audit, TLS): those live in the editions. The kernel modules hold only
+  what every edition needs. `events-apps` holds only the contracts that apps and a UI share
+  (context handlers, forms, views, rich replies), `apps-runtime` the engine side that serves them
+  (module directory, action relay), and `workspaces` the pimi loader; the headless edition never
+  depends on any of them, and nothing in the kernel may depend on them. None may depend on JavaFX
+  or any UI toolkit.
+- **Pimis load only when trusted.** The loader refuses any `.pimi` whose SHA-256 isn't the one
+  configured for its id, and loads the verified private copy, never the original file. Never add
+  a default folder, a "trust everything" switch, or a path that skips the check.
 - **The kernel stays HTML-free by type.** HTML, form and view replies are `AppUiMessage`s in
   `events-apps`; never add an HTML-carrying type to `events-wire`/`events-core`'s `UiMessage`, and
   never admit the `events.form` package in the kernel codec (`AppWireCodec` does that).

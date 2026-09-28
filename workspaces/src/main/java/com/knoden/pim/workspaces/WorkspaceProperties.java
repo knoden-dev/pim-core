@@ -1,0 +1,77 @@
+package com.knoden.pim.workspaces;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Where workspaces and pimis live, and which pimis are trusted ({@code pim.workspaces.*}).
+ * <p>
+ * Bound two ways: once by {@link WorkspaceClasspathEnvironmentPostProcessor} directly off the
+ * {@code Environment} (via {@code Binder}, before any Spring context exists - see that class's
+ * Javadoc for why), and again as a normal {@code @ConfigurationProperties} bean for anything that
+ * wants to read it after refresh.
+ * <ul>
+ *     <li>{@code dir} - holds one {@link WorkspaceManifest} file per workspace (e.g.
+ *     {@code <dir>/work.properties}).</li>
+ *     <li>{@code pimis-dir} - the shared pool every manifest's pimi ids resolve against; each
+ *     {@code .pimi} lives there once (e.g. {@code <pimis-dir>/mail.pimi}), however many workspaces
+ *     reference it.</li>
+ *     <li>{@code selection-file} - optional; the saved choice of workspace
+ *     ({@link WorkspaceSelectionPreferences}).</li>
+ *     <li>{@code trusted.<pimi id>} - the SHA-256 (hex) of the one {@code .pimi} build allowed to
+ *     load under that id. A pimi without an entry, or whose file doesn't match, is refused.</li>
+ * </ul>
+ * Unlike upstream PIM there are no default folders (upstream used {@code ~/.pim/...}): nothing is
+ * loaded until the application sets {@code dir} and {@code pimis-dir}, so a server never picks up
+ * code from its service account's home folder by accident.
+ */
+@ConfigurationProperties(prefix = "pim.workspaces")
+public class WorkspaceProperties {
+    private boolean enabled = true;
+    private String dir;
+    private String pimisDir;
+    private String selectionFile;
+    private Map<String, String> trusted = new LinkedHashMap<>();
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public String getDir() {
+        return dir;
+    }
+
+    public void setDir(String dir) {
+        this.dir = dir;
+    }
+
+    public String getPimisDir() {
+        return pimisDir;
+    }
+
+    public void setPimisDir(String pimisDir) {
+        this.pimisDir = pimisDir;
+    }
+
+    public String getSelectionFile() {
+        return selectionFile;
+    }
+
+    public void setSelectionFile(String selectionFile) {
+        this.selectionFile = selectionFile;
+    }
+
+    public Map<String, String> getTrusted() {
+        return trusted;
+    }
+
+    public void setTrusted(Map<String, String> trusted) {
+        this.trusted = trusted;
+    }
+}

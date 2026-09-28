@@ -1,0 +1,73 @@
+package com.knoden.pim.workspaces;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.Properties;
+
+/**
+ * Which pimi ids belong to a workspace, at {@code <workspaces dir>/<id>.properties} (see
+ * {@link WorkspaceProperties#getDir()}) - a reference list, not a copy of the {@code .pimi} files
+ * themselves. A workspace used to be a subdirectory holding its own physical {@code .pimi} copies,
+ * but a pimi legitimately belonging to more than one workspace (e.g. "mail" in both a "work" and a
+ * "personal" workspace) meant that model could only represent that by duplicating the same jar
+ * under multiple directories - real disk waste, and two on-disk copies that could quietly drift
+ * version out of sync with each other. Every {@code .pimi} instead lives exactly once, in the
+ * shared pool at {@link WorkspaceProperties#getPimisDir()}, and a workspace is just this manifest -
+ * the list of pimi ids that pool member it references. See
+ * {@link WorkspaceClasspathEnvironmentPostProcessor} for where the two get joined back together.
+ * <p>
+ * Plain {@link Properties}, like the other small sidecar files here (see
+ * {@link WorkspaceSelectionPreferences}). {@code id} is carried in the file
+ * content as well as being inferable from the filename, same belt-and-suspenders as
+ * {@code pimi.properties}/{@link PimiPackageReader} - falls back to the filename stem if the
+ * content is missing or blank.
+ */
+public record WorkspaceManifest(String id, List<String> pimiIds) {
+
+    private static final int CURRENT_VERSION = 1;
+
+    public static Optional<WorkspaceManifest> readFrom(Path path, String fallbackId) {
+        if (!Files.isRegularFile(path)) {
+            return Optional.empty();
+        }
+        Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(path)) {
+            p.load(in);
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+        if (!String.valueOf(CURRENT_VERSION).equals(p.getProperty("pim.workspace.version"))) {
+            return Optional.empty();
+        }
+        String id = p.getProperty("pim.workspace.id");
+        if (id == null || id.isBlank()) {
+            id = fallbackId;
+        }
+        String pimiIdsRaw = p.getProperty("pim.workspace.pimiIds", "");
+        List<String> pimiIds = pimiIdsRaw.isBlank()
+                ? List.of()
+                : Arrays.stream(pimiIdsRaw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        return Optional.of(new WorkspaceManifest(id, pimiIds));
+    }
+
+    public void writeTo(Path path) throws IOException {
+        Files.createDirectories(path.getParent());
+        Properties p = new Properties();
+        p.setProperty("pim.workspace.version", String.valueOf(CURRENT_VERSION));
+        p.setProperty("pim.workspace.id", id);
+        p.setProperty("pim.workspace.pimiIds", String.join(",", pimiIds));
+
+        Path tmp = Files.createTempFile(path.getParent(), "workspace-manifest", ".properties.tmp");
+        try (OutputStream out = Files.newOutputStream(tmp)) {
+            p.store(out, "PIM workspace manifest");
+        }
+        Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+}

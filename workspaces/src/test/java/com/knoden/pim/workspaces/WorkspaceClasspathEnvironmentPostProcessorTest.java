@@ -1,0 +1,154 @@
+package com.knoden.pim.workspaces;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.SpringApplication;
+import org.springframework.mock.env.MockEnvironment;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class WorkspaceClasspathEnvironmentPostProcessorTest {
+
+    @TempDir
+    Path tempDir;
+
+    private Path workspacesDir;
+    private Path pimisDir;
+    private final MockEnvironment environment = new MockEnvironment();
+    private ClassLoader originalContextClassLoader;
+
+    @BeforeEach
+    void setUp() {
+        originalContextClassLoader = Thread.currentThread().getContextClassLoader();
+        workspacesDir = tempDir.resolve("workspaces");
+        pimisDir = tempDir.resolve("pimis");
+        environment.setProperty("pim.workspaces.dir", workspacesDir.toString());
+        environment.setProperty("pim.workspaces.pimis-dir", pimisDir.toString());
+    }
+
+    @AfterEach
+    void restoreContextClassLoader() {
+        Thread.currentThread().setContextClassLoader(originalContextClassLoader);
+    }
+
+    private void run() {
+        new WorkspaceClasspathEnvironmentPostProcessor().postProcessEnvironment(environment, new SpringApplication());
+    }
+
+    private WorkspaceLoadResult loadResult() {
+        var source = environment.getPropertySources().get(WorkspaceClasspathEnvironmentPostProcessor.LOADED_PROPERTY_SOURCE);
+        return source == null ? null : (WorkspaceLoadResult) source.getProperty(WorkspaceClasspathEnvironmentPostProcessor.LOADED_KEY);
+    }
+
+    private boolean onClassPath(String pimiId) {
+        return Thread.currentThread().getContextClassLoader().getResource("pimi-marker/" + pimiId + ".txt") != null;
+    }
+
+    @Test
+    void trustedPimisOfTheOnlyWorkspace_goOnTheClassPath_untrustedOnesDont() throws IOException {
+        new WorkspaceManifest("home", List.of("notes", "diary")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        PimiTestPackages.write(pimisDir, "diary");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        run();
+
+        assertThat(onClassPath("notes")).isTrue();
+        assertThat(onClassPath("diary")).isFalse();
+        WorkspaceLoadResult result = loadResult();
+        assertThat(result.workspaceId()).isEqualTo("home");
+        assertThat(result.descriptors()).extracting(PimiDescriptor::id).containsExactly("notes");
+        assertThat(result.refusedPimiIds()).containsExactly("diary");
+    }
+
+    @Test
+    void foldersNotConfigured_loadsNothing() throws IOException {
+        MockEnvironment unconfigured = new MockEnvironment();
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        unconfigured.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        new WorkspaceClasspathEnvironmentPostProcessor().postProcessEnvironment(unconfigured, new SpringApplication());
+
+        assertThat(onClassPath("notes")).isFalse();
+    }
+
+    @Test
+    void explicitWorkspaceId_winsOverTheSavedSelection() throws IOException {
+        new WorkspaceManifest("work", List.of("notes")).writeTo(workspacesDir.resolve("work.properties"));
+        new WorkspaceManifest("home", List.of("diary")).writeTo(workspacesDir.resolve("home.properties"));
+        Path selection = tempDir.resolve("selection.properties");
+        new WorkspaceSelectionPreferences("home").writeTo(selection);
+        environment.setProperty("pim.workspaces.selection-file", selection.toString());
+        environment.setProperty("pim.workspace.id", "work");
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        Path diary = PimiTestPackages.write(pimisDir, "diary");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+        environment.setProperty("pim.workspaces.trusted.diary", PimiTestPackages.sha256Hex(diary));
+
+        run();
+
+        assertThat(onClassPath("notes")).isTrue();
+        assertThat(onClassPath("diary")).isFalse();
+    }
+
+    @Test
+    void savedSelection_picksAmongSeveralWorkspaces() throws IOException {
+        new WorkspaceManifest("work", List.of("notes")).writeTo(workspacesDir.resolve("work.properties"));
+        new WorkspaceManifest("home", List.of("diary")).writeTo(workspacesDir.resolve("home.properties"));
+        Path selection = tempDir.resolve("selection.properties");
+        new WorkspaceSelectionPreferences("home").writeTo(selection);
+        environment.setProperty("pim.workspaces.selection-file", selection.toString());
+        Path diary = PimiTestPackages.write(pimisDir, "diary");
+        environment.setProperty("pim.workspaces.trusted.diary", PimiTestPackages.sha256Hex(diary));
+
+        run();
+
+        assertThat(onClassPath("diary")).isTrue();
+    }
+
+    @Test
+    void severalWorkspacesAndNoChoice_loadsNothing() throws IOException {
+        new WorkspaceManifest("work", List.of("notes")).writeTo(workspacesDir.resolve("work.properties"));
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult()).isNull();
+    }
+
+    // Upstream only rejected '/', '\' and ".."; ids name files, so anything but a plain name is refused.
+    @Test
+    void pathLikePimiId_isSkipped() throws IOException {
+        new WorkspaceManifest("home", List.of("../pimis/notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+    }
+
+    @Test
+    void pimiReplacedAfterItWasTrusted_isRefused() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+        Files.write(notes, new byte[] {1}, java.nio.file.StandardOpenOption.APPEND);
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().refusedPimiIds()).containsExactly("notes");
+    }
+}
