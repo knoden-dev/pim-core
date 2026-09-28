@@ -1,6 +1,6 @@
 package com.knoden.pim.workspaces;
 
-import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.logging.LogFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,15 +25,20 @@ import java.util.regex.Pattern;
  * <p>
  * SHA-256 is available from every FIPS 140-3 validated provider.
  */
-@Slf4j
 class TrustedPimiStager {
 
     private static final Pattern SHA256_HEX = Pattern.compile("^[0-9a-fA-F]{64}$");
 
+    private final PimiLog log;
     private final Map<String, byte[]> trustedDigests = new LinkedHashMap<>();
     private Path stagingDir;
 
     TrustedPimiStager(Map<String, String> trusted) {
+        this(trusted, new PimiLog(LogFactory.getLog(TrustedPimiStager.class)));
+    }
+
+    TrustedPimiStager(Map<String, String> trusted, PimiLog log) {
+        this.log = log;
         trusted.forEach((id, hex) -> {
             String value = hex == null ? "" : hex.strip();
             if (SHA256_HEX.matcher(value).matches()) {

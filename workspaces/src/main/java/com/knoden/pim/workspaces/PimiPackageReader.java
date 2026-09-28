@@ -1,6 +1,6 @@
 package com.knoden.pim.workspaces;
 
-import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.logging.LogFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,7 +31,6 @@ import java.util.zip.ZipFile;
  * class path (see {@link WorkspaceClasspathEnvironmentPostProcessor}); these root-level resources
  * are small text files read straight into memory.
  */
-@Slf4j
 public class PimiPackageReader {
 
     private static final String PROPERTIES_ENTRY = "pimi.properties";
@@ -46,6 +45,16 @@ public class PimiPackageReader {
      * Validated here, the single point every {@code color} value passes through, rather than at
      * each of its several consumers. */
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
+
+    private final PimiLog log;
+
+    public PimiPackageReader() {
+        this(new PimiLog(LogFactory.getLog(PimiPackageReader.class)));
+    }
+
+    PimiPackageReader(PimiLog log) {
+        this.log = log;
+    }
 
     public Optional<PimiDescriptor> read(Path pimiPath) {
         try (ZipFile zip = new ZipFile(pimiPath.toFile())) {

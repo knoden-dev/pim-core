@@ -107,6 +107,7 @@ The pimi loader, ported from PIM `e0afb800`'s `workspaces` module: `WorkspaceCla
 | Refused pimis are logged, listed in `WorkspaceLoadResult.refusedPimiIds` and narrated at startup | A refusal must be visible, not a silent absence |
 | No default folders: `pim.workspaces.dir` and `pim.workspaces.pimis-dir` must be set, or nothing loads; the selection file is `pim.workspaces.selection-file` (optional) | Upstream defaults to `~/.pim/...`: a server would read code from its service account's home folder |
 | Workspace and pimi ids must match `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` | Upstream rejected only `/`, `\` and `..`; ids name files |
+| The loader, `TrustedPimiStager` and `PimiPackageReader` log through Spring Boot's `DeferredLogFactory` (`PimiLog`), since 0.7.1 | They run before Spring Boot's logging starts; logged directly, their lines (a refusal included) were lost, seen live in pim-desktop. Upstream has the same loss |
 | `WorkspaceProperties` has explicit accessors instead of Lombok | Its Javadoc links them, and javadoc doclint runs as errors |
 | Doc references to PIM's `CLAUDE.md`, `ContextColors` and the engine's workspace picker name their repos | They aren't in this library |
 

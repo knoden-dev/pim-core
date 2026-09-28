@@ -39,7 +39,7 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
     }
 
     private void run() {
-        new WorkspaceClasspathEnvironmentPostProcessor().postProcessEnvironment(environment, new SpringApplication());
+        new WorkspaceClasspathEnvironmentPostProcessor(destination -> destination.get()).postProcessEnvironment(environment, new SpringApplication());
     }
 
     private WorkspaceLoadResult loadResult() {
@@ -75,7 +75,7 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         Path notes = PimiTestPackages.write(pimisDir, "notes");
         unconfigured.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
 
-        new WorkspaceClasspathEnvironmentPostProcessor().postProcessEnvironment(unconfigured, new SpringApplication());
+        new WorkspaceClasspathEnvironmentPostProcessor(destination -> destination.get()).postProcessEnvironment(unconfigured, new SpringApplication());
 
         assertThat(onClassPath("notes")).isFalse();
     }
@@ -137,6 +137,31 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         run();
 
         assertThat(onClassPath("notes")).isFalse();
+    }
+
+    // Regression guard: the loader runs before Spring Boot's logging is up, so it must log through
+    // the DeferredLogFactory it's given - logged directly, the refusal was lost (seen live).
+    @Test
+    void refusal_isLoggedThroughTheDeferredLogFactory() throws IOException {
+        new WorkspaceManifest("home", List.of("diary")).writeTo(workspacesDir.resolve("home.properties"));
+        PimiTestPackages.write(pimisDir, "diary");
+        List<String> warnings = new java.util.ArrayList<>();
+        // Every level enabled; warn(...) calls recorded.
+        org.apache.commons.logging.Log recorder = (org.apache.commons.logging.Log) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {org.apache.commons.logging.Log.class}, (proxy, method, args) -> {
+                    if (method.getName().startsWith("is")) {
+                        return true;
+                    }
+                    if (method.getName().equals("warn")) {
+                        warnings.add(String.valueOf(args[0]));
+                    }
+                    return null;
+                });
+
+        new WorkspaceClasspathEnvironmentPostProcessor(destination -> recorder)
+                .postProcessEnvironment(environment, new SpringApplication());
+
+        assertThat(warnings).anyMatch(warning -> warning.contains("Refused 'diary'"));
     }
 
     @Test
