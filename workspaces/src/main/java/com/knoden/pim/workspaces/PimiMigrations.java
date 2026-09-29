@@ -12,8 +12,10 @@ import java.util.Locale;
  * Runs each loaded pimi's own database migrations, so installing a pimi brings its tables with it
  * and no application has to know any app's schema.
  * <p>
- * A pimi keeps its Flyway scripts at {@code db/migration/pimi/<pimi id>/} inside its package, e.g.
- * {@code db/migration/pimi/notes/V1__notes.sql}. Each pimi gets its own history table,
+ * A pimi keeps its Flyway scripts at {@code db/pimi/<pimi id>/} inside its package, e.g.
+ * {@code db/pimi/notes/V1__notes.sql}: outside {@code db/migration}, which an application's own
+ * Flyway scans recursively by default and would otherwise run a second time, into its own history
+ * (where the pimi's V1 collides with the application's). Each pimi gets its own history table,
  * {@code pimi_<id>_schema_history}, so pimis version their schemas independently and one pimi
  * added later never collides with another's version numbers or with the application's own
  * migrations. A pimi without scripts is skipped (no history table is created for it).
@@ -30,7 +32,10 @@ import java.util.Locale;
 @Slf4j
 public class PimiMigrations {
 
-    static final String LOCATION_PREFIX = "db/migration/pimi/";
+    static final String LOCATION_PREFIX = "db/pimi/";
+
+    /** Where pimis built for pim-core 0.10 and earlier kept their scripts; no longer run. */
+    static final String FORMER_LOCATION_PREFIX = "db/migration/pimi/";
 
     private final List<PimiDescriptor> pimis;
     private final DataSource dataSource;
@@ -44,6 +49,11 @@ public class PimiMigrations {
 
     public void migrate() {
         for (PimiDescriptor pimi : pimis) {
+            if (classLoader.getResource(FORMER_LOCATION_PREFIX + pimi.id() + "/") != null) {
+                log.warn("[pimi] '{}' keeps database migrations at {}{}/, which is no longer run; "
+                        + "rebuild it with them at {}{}/.", pimi.id(), FORMER_LOCATION_PREFIX, pimi.id(),
+                        LOCATION_PREFIX, pimi.id());
+            }
             Flyway flyway = Flyway.configure(classLoader)
                     .dataSource(dataSource)
                     .locations("classpath:" + LOCATION_PREFIX + pimi.id())

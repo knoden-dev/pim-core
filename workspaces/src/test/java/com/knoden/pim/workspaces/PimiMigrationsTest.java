@@ -36,7 +36,7 @@ class PimiMigrationsTest {
         dataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
     }
 
-    /** A pimi package with the given scripts under db/migration/pimi/<id>/. */
+    /** A pimi package with the given scripts under db/pimi/<id>/. */
     private Path pimi(String id, Map<String, String> scripts) throws IOException {
         return pimi(tempDir, id, scripts);
     }
