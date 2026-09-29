@@ -1,5 +1,6 @@
 package com.knoden.pim.ai;
 
+import com.knoden.pim.ai.skill.AislSkillAdapter;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.events.messages.AiMessage;
 import com.knoden.pim.events.messages.StorageMessage;
@@ -32,6 +33,9 @@ import static org.mockito.Mockito.when;
 class AiEventFlowIntegrationTest {
 
     @Mock
+    private AislSkillAdapter aislSkillAdapter;
+
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     @Mock
@@ -51,7 +55,7 @@ class AiEventFlowIntegrationTest {
         lenient().when(environment.getProperty(anyString())).thenReturn(null);
 
         conversationSkillGate = new ConversationSkillGate(() -> "alice");
-        aiEventService = new DefaultAiEventService(eventPublisher, environment, aiService, conversationSkillGate);
+        aiEventService = new DefaultAiEventService(eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter);
     }
 
     @Test
@@ -93,7 +97,7 @@ class AiEventFlowIntegrationTest {
     void configuredDefaultPersonaAppliesWhenNoCommandIssued() {
         when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
         ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
-        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate);
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter);
         when(aiService.processQuery(conversationId, "Hello", null)).thenReturn("Let's dig into that...");
 
         service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "Hello"));
@@ -105,7 +109,7 @@ class AiEventFlowIntegrationTest {
     void personaCommandOverridesConfiguredDefault() {
         when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
         ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
-        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate);
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter);
 
         service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona a historian"));
 

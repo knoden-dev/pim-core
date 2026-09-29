@@ -2,7 +2,6 @@
 // in the Diary app's DiaristSkill.aisl (as DiaryRefinementResponse); the headless core has no
 // Diary, so it is declared here instead (see UPSTREAM.md).
 skill ConversationSkill {
-    model = "gemma4:latest"
     system = "You are having a conversation with the user, speaking from this persona: {persona}.
 Let that persona shape your tone and the angle you take — not just word choice, but never at the
 expense of substance.

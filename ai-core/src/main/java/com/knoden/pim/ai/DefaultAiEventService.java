@@ -1,8 +1,12 @@
 package com.knoden.pim.ai;
 
+import com.knoden.pim.ai.skill.AislSkillAdapter;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.ai.skill.SkillOutputException;
+import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.pim.events.BaseEventService;
 import com.knoden.pim.events.messages.AiMessage;
+import com.knoden.pim.events.messages.SkillMessage;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.events.messages.UiMessage;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +15,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -30,14 +36,17 @@ public class DefaultAiEventService extends BaseEventService {
 
     private final AiService aiService;
     private final ConversationSkillGate conversationSkillGate;
+    private final AislSkillAdapter aislSkillAdapter;
 
     public DefaultAiEventService(ApplicationEventPublisher publisher,
                                  Environment env,
                                  AiService aiService,
-                                 ConversationSkillGate conversationSkillGate) {
+                                 ConversationSkillGate conversationSkillGate,
+                                 AislSkillAdapter aislSkillAdapter) {
         super(publisher, env);
         this.aiService = aiService;
         this.conversationSkillGate = conversationSkillGate;
+        this.aislSkillAdapter = aislSkillAdapter;
         conversationSkillGate.configureDefaultPersona(env.getProperty("pim.ai.conversation.persona"));
     }
 
@@ -127,6 +136,34 @@ public class DefaultAiEventService extends BaseEventService {
             aiService.rehydrateSessionHistory(message.conversationId(), message.matchingHistoryText());
         } catch (Exception e) {
             log.error("[Messenger] Failed to rehydrate session {}: {}", message.conversationId(), e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Runs an app's skill (see {@link SkillMessage.Invoke}) and always answers with one
+     * {@link SkillMessage.Reply}, even on failure, so the app waiting on it never times out.
+     * Ported from upstream PIM's Diary-only onRefineConversationRequest, generalised to any skill.
+     */
+    @EventListener
+    public void onSkillInvoke(SkillMessage.Invoke request) {
+        if (!isActive()) return;
+        Map<String, String> params = request.params() == null ? Map.of() : request.params();
+        try {
+            ConversationResponse response = aislSkillAdapter.invoke(request.skill(), request.conversationHistory(), params);
+            send(new SkillMessage.Reply(request.conversationId(), request.skill(), response.editedMarkdown(),
+                    List.copyOf(response.followUpQuestions()), response.skillFinished()));
+        } catch (SkillOutputException e) {
+            // The model answered in prose instead of the JSON envelope - common with small local
+            // models when a clarifying question is called for. That prose is usually a good answer.
+            log.warn("[Messenger] Skill '{}' fell back to raw model text for {}", request.skill(), request.conversationId());
+            send(new SkillMessage.Reply(request.conversationId(), request.skill(),
+                    e.isDisplayableProse() ? e.rawText()
+                            : "I had trouble putting that into a structured response — could you rephrase, or add a bit more detail?",
+                    List.of(), false));
+        } catch (RuntimeException e) {
+            log.error("[Messenger] Skill '{}' failed for {}", request.skill(), request.conversationId(), e);
+            send(new SkillMessage.Reply(request.conversationId(), request.skill(),
+                    "I encountered an error processing that. Could you please try again?", List.of(), false));
         }
     }
 }
