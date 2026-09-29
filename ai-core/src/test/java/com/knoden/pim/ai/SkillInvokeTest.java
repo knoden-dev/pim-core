@@ -1,0 +1,103 @@
+package com.knoden.pim.ai;
+
+import com.knoden.pim.ai.skill.AislSkillAdapter;
+import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.ai.skill.SkillOutputException;
+import com.knoden.pim.events.data.ConversationResponse;
+import com.knoden.pim.events.data.ConversationTurn;
+import com.knoden.pim.events.messages.SkillMessage;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.mock.env.MockEnvironment;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** An app's skill, run through {@link SkillMessage.Invoke}: every request gets exactly one reply. */
+@ExtendWith(MockitoExtension.class)
+class SkillInvokeTest {
+
+    @Mock private ApplicationEventPublisher publisher;
+    @Mock private AiService aiService;
+    @Mock private ConversationSkillGate gate;
+    @Mock private AislSkillAdapter adapter;
+
+    private DefaultAiEventService service;
+    private final UUID conversationId = UUID.randomUUID();
+    private final List<ConversationTurn> history =
+            List.of(new ConversationTurn(ConversationTurn.Role.USER, "Today was long.", LocalDateTime.now()));
+
+    @BeforeEach
+    void setUp() {
+        service = new DefaultAiEventService(publisher, new MockEnvironment(), aiService, gate, adapter);
+    }
+
+    private SkillMessage.Reply reply() {
+        ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
+        verify(publisher).publishEvent(sent.capture());
+        assertThat(sent.getValue()).isInstanceOf(SkillMessage.Reply.class);
+        return (SkillMessage.Reply) sent.getValue();
+    }
+
+    @Test
+    void skillAnswer_isRepliedInTheSharedEnvelope_withTheParamsPassedThrough() {
+        Map<String, String> params = Map.of("style", "noir");
+        when(adapter.invoke(eq("diaristSkill"), eq(history), eq(params)))
+                .thenReturn(new ConversationResponse("A long day, in shadows.", List.of("What made it long?"), false));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "diaristSkill", history, params));
+
+        SkillMessage.Reply reply = reply();
+        assertThat(reply.conversationId()).isEqualTo(conversationId);
+        assertThat(reply.skill()).isEqualTo("diaristSkill");
+        assertThat(reply.text()).isEqualTo("A long day, in shadows.");
+        assertThat(reply.followUpQuestions()).containsExactly("What made it long?");
+        assertThat(reply.finished()).isFalse();
+    }
+
+    @Test
+    void noParams_areSentAsEmpty() {
+        when(adapter.invoke(eq("counselorSkill"), anyList(), eq(Map.of())))
+                .thenReturn(new ConversationResponse("ok", List.of(), true));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "counselorSkill", history, null));
+
+        assertThat(reply().finished()).isTrue();
+    }
+
+    // Small local models often answer a clarifying question in plain prose; that prose is shown.
+    @Test
+    void proseInsteadOfJson_isRepliedAsText() {
+        when(adapter.invoke(any(), anyList(), anyMap()))
+                .thenThrow(new SkillOutputException("diaristSkill", "What made today feel so long?", new RuntimeException()));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "diaristSkill", history, Map.of()));
+
+        assertThat(reply().text()).isEqualTo("What made today feel so long?");
+    }
+
+    // A failing skill still answers, so the app waiting on the reply doesn't sit out its timeout.
+    @Test
+    void failure_stillReplies() {
+        when(adapter.invoke(any(), anyList(), anyMap())).thenThrow(new IllegalStateException("no such skill"));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "missingSkill", history, Map.of()));
+
+        assertThat(reply().text()).contains("try again");
+    }
+}

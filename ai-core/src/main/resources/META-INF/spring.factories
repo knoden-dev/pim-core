@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.knoden.pim.ai.AislModelDefaultEnvironmentPostProcessor
