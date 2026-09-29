@@ -18,8 +18,9 @@
   configured for its id, and loads the verified private copy, never the original file. Never add
   a default folder, a "trust everything" switch, or a path that skips the check.
 - **Pimis bring their own schema.** A pimi's tables come from its own Flyway scripts
-  (`db/migration/pimi/<id>/`, run by `PimiMigrations` with a per-pimi history table), never from
-  Hibernate; the same "never edit an applied migration" rule applies to them.
+  (`db/pimi/<id>/`, run by `PimiMigrations` with a per-pimi history table), never from Hibernate;
+  the same "never edit an applied migration" rule applies to them. Keep them out of
+  `db/migration`: an application's own Flyway scans that recursively and would run them too.
 - **The kernel stays HTML-free by type.** HTML, form and view replies are `AppUiMessage`s in
   `events-apps`; never add an HTML-carrying type to `events-wire`/`events-core`'s `UiMessage`, and
   never admit the `events.form` package in the kernel codec (`AppWireCodec` does that).

@@ -1,6 +1,8 @@
 package com.knoden.pim.workspaces;
 
 import com.knoden.pim.workspaces.jpa.PimiNote;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,17 +12,22 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -54,6 +61,27 @@ class PimiMigrationsBeforeJpaTest {
     static class JpaApplication {
     }
 
+    /**
+     * The application's own migrations, as Spring Boot runs them: Boot 4's Flyway auto-configuration
+     * lives in spring-boot-flyway, which this module's tests don't have, so the bean it would
+     * register ({@code flywayInitializer}) is defined here over a real Flyway.
+     */
+    @Configuration
+    @Import(JpaApplication.class)
+    static class JpaApplicationWithItsOwnFlyway {
+        @Bean(name = PimiMigrationsConfiguration.APPLICATION_MIGRATIONS)
+        Flyway flywayInitializer(DataSource dataSource, Environment environment) {
+            Flyway flyway = Flyway.configure(Thread.currentThread().getContextClassLoader())
+                    .dataSource(dataSource)
+                    .locations(environment.getProperty(APPLICATION_LOCATIONS, "classpath:db/migration"))
+                    .load();
+            flyway.migrate();
+            return flyway;
+        }
+    }
+
+    private static final String APPLICATION_LOCATIONS = "test.application-flyway.locations";
+
     @Test
     void trustedPimisMigration_runsBeforeHibernateValidates() throws IOException {
         Path pimi = notesPimi();
@@ -76,32 +104,56 @@ class PimiMigrationsBeforeJpaTest {
     @Test
     void withTheApplicationsOwnMigrations_bothApplyOnAFreshDatabase() throws IOException {
         Path pimi = notesPimi();
-        List<String> arguments = new java.util.ArrayList<>(List.of(arguments(pimi, PimiTestPackages.sha256Hex(pimi))));
-        arguments.remove("--spring.flyway.enabled=false");
-        arguments.add("--spring.flyway.locations=classpath:db/migration/app");
 
-        try (ConfigurableApplicationContext context = application().run(arguments.toArray(new String[0]))) {
-            assertThat(context.isActive()).isTrue();
+        try (ConfigurableApplicationContext context = applicationWithItsOwnFlyway().run(
+                arguments(pimi, PimiTestPackages.sha256Hex(pimi), "--" + APPLICATION_LOCATIONS + "=classpath:db/migration/app"))) {
+            assertThat(appliedScripts(context)).containsExactly("V1__app.sql");
         }
     }
 
+    // An application on Flyway's default location scans db/migration recursively; a pimi's scripts
+    // must lie outside it, or the application's Flyway runs them as well, into its own history.
+    @Test
+    void applicationOnFlywaysDefaultLocation_doesNotRunThePimisScripts() throws IOException {
+        Path pimi = notesPimi();
+
+        try (ConfigurableApplicationContext context = applicationWithItsOwnFlyway().run(
+                arguments(pimi, PimiTestPackages.sha256Hex(pimi)))) {
+            assertThat(appliedScripts(context)).containsExactly("app/V1__app.sql");
+        }
+    }
+
+    private static List<String> appliedScripts(ConfigurableApplicationContext context) {
+        return Arrays.stream(context.getBean(Flyway.class).info().applied())
+                .map(MigrationInfo::getScript)
+                .toList();
+    }
+
     private SpringApplication application() {
-        SpringApplication application = new SpringApplication(JpaApplication.class);
+        return application(JpaApplication.class);
+    }
+
+    private SpringApplication applicationWithItsOwnFlyway() {
+        return application(JpaApplicationWithItsOwnFlyway.class);
+    }
+
+    private static SpringApplication application(Class<?> source) {
+        SpringApplication application = new SpringApplication(source);
         application.setWebApplicationType(WebApplicationType.NONE);
         return application;
     }
 
-    private String[] arguments(Path pimi, String checksum) throws IOException {
+    private String[] arguments(Path pimi, String checksum, String... more) throws IOException {
         Path workspaces = tempDir.resolve("workspaces");
         new WorkspaceManifest("home", List.of("notes")).writeTo(workspaces.resolve("home.properties"));
-        return new String[] {
+        List<String> arguments = new ArrayList<>(List.of(
                 "--pim.workspaces.dir=" + workspaces,
                 "--pim.workspaces.pimis-dir=" + pimi.getParent(),
                 "--pim.workspaces.trusted.notes=" + checksum,
                 "--spring.datasource.url=jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE",
-                "--spring.jpa.hibernate.ddl-auto=validate",
-                "--spring.flyway.enabled=false",
-        };
+                "--spring.jpa.hibernate.ddl-auto=validate"));
+        arguments.addAll(List.of(more));
+        return arguments.toArray(new String[0]);
     }
 
     private Path notesPimi() throws IOException {
