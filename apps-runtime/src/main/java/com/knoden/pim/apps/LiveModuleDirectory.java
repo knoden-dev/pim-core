@@ -87,7 +87,7 @@ public class LiveModuleDirectory {
         return new ModuleDescriptor(module.getModuleId(), handler.getPanelTitle(), options,
                 handler.hasConversationManager(), handler.hasMarkdownRenderer(),
                 handler.hasStructuredForm(), handler.getFormFields(), handler.autoSaveOnAppExit(),
-                handler.onOpenCommand());
+                handler.keepsConversationOnSave(), handler.onOpenCommand());
     }
 
     private ClientContextHandler adapt(ContextHandler handler, ModuleDescriptor descriptor) {
@@ -145,6 +145,11 @@ public class LiveModuleDirectory {
             @Override
             public boolean autoSaveOnAppExit() {
                 return handler.autoSaveOnAppExit();
+            }
+
+            @Override
+            public boolean keepsConversationOnSave() {
+                return handler.keepsConversationOnSave();
             }
         };
     }
