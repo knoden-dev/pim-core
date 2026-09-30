@@ -3,7 +3,9 @@ package com.knoden.pim.ai.orchestration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.ai.tools.ChatTurn;
 import com.knoden.pim.ai.tools.GeneralChatTools;
+import com.knoden.pim.ai.tools.ReplySources;
 import com.knoden.pim.ai.vector.VectorStoreService;
 import com.knoden.pim.profile.CurrentProfile;
 import org.junit.jupiter.api.BeforeEach;
@@ -230,6 +232,46 @@ class DefaultAiOrchestrationServiceTest {
         verify(requestSpec, never()).advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class));
     }
 
+    @Test
+    void testChat_appContextWhoseToolRecordsSources_appendsThemToTheReply() {
+        // A local model given passages labeled [title, page] often drops the labels; the reply
+        // must still name them. The tool records each source on the turn's ReplySources.
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setToolCallbackProvidersByBeanName(
+                Map.of("documentsToolCallbackProvider", mock(ToolCallbackProvider.class)));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> toolContext = ArgumentCaptor.forClass(Map.class);
+        when(requestSpec.toolContext(toolContext.capture())).thenReturn(requestSpec);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenAnswer(invocation -> {
+            ReplySources.record(new org.springframework.ai.chat.model.ToolContext(toolContext.getValue()),
+                    "Access Control Policy, page 3");
+            return "Remote access requires a hardware security key.";
+        });
+
+        String reply = orchestrationService.chat(conversationId, "What does remote access need?", "documents");
+
+        assertThat(reply).isEqualTo("Remote access requires a hardware security key.\n\n"
+                + "Sources: Access Control Policy, page 3");
+        assertThat(ChatTurn.userInput(new org.springframework.ai.chat.model.ToolContext(toolContext.getValue())))
+                .contains("What does remote access need?");
+    }
+
+    @Test
+    void testChat_withNoToolsWired_passesNoToolContextAndAddsNoSources() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+
+        String reply = orchestrationService.chat(conversationId, "hello", null);
+
+        verify(requestSpec, never()).toolContext(any());
+        assertThat(reply).isEqualTo("Teal.");
+    }
+
     private static GeneralChatTools generalTools(String guidance, boolean offeredInAppContexts) {
         ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
         return new GeneralChatTools() {
@@ -270,9 +312,10 @@ class DefaultAiOrchestrationServiceTest {
         lenient().when(requestSpec.advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class))).thenReturn(requestSpec);
         lenient().when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
 
+        // Lenient: a test may answer with its own response spec instead.
         ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
-        when(requestSpec.call()).thenReturn(responseSpec);
-        when(responseSpec.content()).thenReturn("Teal.");
+        lenient().when(requestSpec.call()).thenReturn(responseSpec);
+        lenient().when(responseSpec.content()).thenReturn("Teal.");
         return requestSpec;
     }
 

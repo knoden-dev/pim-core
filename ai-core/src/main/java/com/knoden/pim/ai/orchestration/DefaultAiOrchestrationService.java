@@ -3,7 +3,9 @@ package com.knoden.pim.ai.orchestration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
+import com.knoden.pim.ai.tools.ChatTurn;
 import com.knoden.pim.ai.tools.GeneralChatTools;
+import com.knoden.pim.ai.tools.ReplySources;
 import com.knoden.pim.ai.vector.MemoryDocument;
 import com.knoden.pim.profile.CurrentProfile;
 import lombok.extern.slf4j.Slf4j;
@@ -184,6 +186,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             log.debug("Wired {} general tool provider(s) for context-less chat", generalChatTools.size());
             toolsWired = true;
         }
+        // Whatever citable material the turn's tools return (see ReplySources), named in the
+        // reply below even when the model drops the labels it was given; and the user's own words,
+        // for tools that search (see ChatTurn).
+        ReplySources sources = new ReplySources();
+        if (toolsWired) {
+            requestSpec.toolContext(Map.of(
+                    ReplySources.TOOL_CONTEXT_KEY, sources,
+                    ChatTurn.USER_INPUT_KEY, input));
+        }
 
         // Long-term memory via Spring AI's QuestionAnswerAdvisor. Always in general chat, the
         // conversation the user saves memories from, whether or not tools are wired: skipping it
@@ -258,6 +269,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         response = stripLeakedToolCallJson(response, conversationId);
         response = stripLeakedToolCallPseudocode(response, conversationId);
         response = redactSearchProviderName(response);
+        response = sources.appendTo(response);
         if (response.isBlank()) {
             // Never hand the user a blank reply - whether the model said nothing (a dropped tool
             // call, see the WARN above) or said only tool-call text that was stripped out.
@@ -433,10 +445,12 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     is or wants its details; use findDocuments for a described kind or topic \
                     ('my tax stuff', 'anything about the car'). Report exactly what the tools \
                     return; if there are no matches, say so - never answer from general knowledge. \
-                    To open a document's file call openDocument (searchDocuments first for its id). \
                     When the question is about what a document SAYS - a policy number, an excess, a \
                     renewal date buried in the text - call searchDocumentContent, which reads the \
-                    indexed contents of the files themselves. \
+                    indexed contents of the files themselves. Answer only what was asked, from the \
+                    passages that answer it, in plain sentences without Markdown (no asterisks, \
+                    headings or bullet lists); name the document and page for each fact. The reply \
+                    lists the passages' sources itself. \
                     Use addDocument to reference an existing file the user names (title + path, \
                     with optional category, dates and labels), updateDocument to change one \
                     document's details (searchDocuments first, then pass only what changes), and \
