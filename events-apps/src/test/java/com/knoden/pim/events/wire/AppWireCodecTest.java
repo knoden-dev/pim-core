@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,7 +52,7 @@ class AppWireCodecTest {
     void theKernelCodecRefusesFormFields() {
         ModuleDirectoryMessage.Response withForm = new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(
                 new ModuleDescriptor("contacts", "CONTACTS", List.of(), true, false, true,
-                        List.of(new TextFormField("name", "Name", true, false)), true, null)));
+                        List.of(new TextFormField("name", "Name", true, false)), true, false, null)));
         String json = AppWireCodec.build().writeValueAsString(withForm);
 
         assertThrows(JacksonException.class, () -> EventMessageWireCodec.build().readValue(json, EventMessage.class));
@@ -63,7 +64,7 @@ class AppWireCodecTest {
 
         ModuleDescriptor descriptor = new ModuleDescriptor("contacts", "CONTACTS",
                 List.of(new MenuOption("Add Contact", null, true)), true, false, true,
-                List.of(new TextFormField("name", "Name", true, false)), true, "/show contacts");
+                List.of(new TextFormField("name", "Name", true, false)), true, true, "/show contacts");
         ModuleDirectoryMessage.Response original =
                 new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor));
 
@@ -82,10 +83,24 @@ class AppWireCodecTest {
         assertEquals(descriptor.moduleId(), roundTrippedDescriptor.moduleId());
         assertEquals(descriptor.options(), roundTrippedDescriptor.options());
         assertEquals("/show contacts", roundTrippedDescriptor.onOpenCommand());
+        assertTrue(roundTrippedDescriptor.keepsConversationOnSave());
         assertEquals(1, roundTrippedDescriptor.formFields().size());
         FormField roundTrippedField = roundTrippedDescriptor.formFields().get(0);
         assertInstanceOf(TextFormField.class, roundTrippedField);
         assertEquals("name", roundTrippedField.key());
         assertTrue(roundTrippedField.required());
+    }
+
+    @Test
+    void readsADescriptorWithoutKeepsConversationOnSaveAsFalse() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        ModuleDescriptor descriptor = new ModuleDescriptor("diary", "DIARY", List.of(), true, false, false,
+                List.of(), true, true, "");
+        String json = mapper.writeValueAsString(new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor)))
+                .replace(",\"keepsConversationOnSave\":true", "");
+
+        ModuleDirectoryMessage.Response response = (ModuleDirectoryMessage.Response) mapper.readValue(json, EventMessage.class);
+
+        assertFalse(response.modules().get(0).keepsConversationOnSave());
     }
 }

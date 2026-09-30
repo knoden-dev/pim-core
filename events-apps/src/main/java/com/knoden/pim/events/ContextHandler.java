@@ -95,4 +95,11 @@ public interface ContextHandler {
      * auto-firing it on exit would silently archive whatever happened to be on screen (see
      * BaseMailEventService's own override for the live bug this fixes). */
     default boolean autoSaveOnAppExit() { return true; }
+
+    /** Whether the conversation outlives {@link #buildCloseMessage}: false by default, so Save ends
+     * it and the UI starts a new conversation id. Diary overrides this to true: its Save stores the
+     * entry and then replies on the same conversation (the reflection that follows), a reply the UI
+     * would otherwise drop as belonging to a conversation it has already left. A handler that says
+     * true owns the conversation's lifetime and must not assume a fresh id after Save. */
+    default boolean keepsConversationOnSave() { return false; }
 }

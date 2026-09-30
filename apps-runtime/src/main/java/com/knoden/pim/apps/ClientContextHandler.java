@@ -62,4 +62,7 @@ public interface ClientContextHandler {
 
     /** Mirrors com.knoden.pim.events.ContextHandler#autoSaveOnAppExit - see its own Javadoc. */
     default boolean autoSaveOnAppExit() { return true; }
+
+    /** Mirrors com.knoden.pim.events.ContextHandler#keepsConversationOnSave - see its own Javadoc. */
+    default boolean keepsConversationOnSave() { return false; }
 }
