@@ -18,7 +18,7 @@ dependencies {
     aislCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
     aislDtoCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
     // The build-time compiler's Jackson too (see the root build's jackson-bom note).
-    listOf(aislCompiler, aislDtoCompiler).forEach { it(platform("tools.jackson:jackson-bom:3.1.6")) }
+    listOf(aislCompiler, aislDtoCompiler).forEach { it(platform("tools.jackson:jackson-bom:3.1.7")) }
     // The AISL runtime: skill classes and the generated DTOs (which implement its
     // SkillRefinementResponse and carry @NotNull on required schema fields).
     api("com.knoden.aisl:aisl-runtime:$aislVersion")

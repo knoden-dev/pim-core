@@ -72,11 +72,12 @@ subprojects {
     dependencies {
         val bom = platform(SpringBootPlugin.BOM_COORDINATES)
         // Jackson above Spring Boot 4.1.1's pins: 2.21.5 and 3.1.5 have GHSA-q4xh-88c3-wmh7 (High,
-        // number-parsing DoS) and GHSA-wjgm-6hv5-3cvf, fixed in 2.21.6 and 3.1.6. Drop these once
-        // Spring Boot's BOM carries the fixed versions.
+        // number-parsing DoS) and GHSA-wjgm-6hv5-3cvf, fixed in 2.21.6 and 3.1.6; those in turn have
+        // GHSA-cxp5-3px4-pw24 and GHSA-wv8q-qhhj-9h54 (High), fixed in 2.21.7 and 3.1.7. Drop these
+        // once Spring Boot's BOM carries the fixed versions.
         listOf("implementation", "testImplementation").forEach { configuration ->
-            configuration(platform("com.fasterxml.jackson:jackson-bom:2.21.6"))
-            configuration(platform("tools.jackson:jackson-bom:3.1.6"))
+            configuration(platform("com.fasterxml.jackson:jackson-bom:2.21.7"))
+            configuration(platform("tools.jackson:jackson-bom:3.1.7"))
         }
         "implementation"(bom)
         "annotationProcessor"(bom)
