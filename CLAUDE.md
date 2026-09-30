@@ -39,7 +39,12 @@
   only from their GitLab package registry, scoped with `exclusiveContent` so nothing else can
   resolve from there; use released versions only, and bump `aislVersion` deliberately. Never add `mavenLocal()`, jitpack, snapshot or
   milestone repositories, SNAPSHOT dependencies, `includeBuild` of a sibling checkout, or a
-  toolchain auto-download resolver.
+  toolchain auto-download resolver. The one exception is the development-only
+  `-PpimDevCheckouts=../pim-core,...` switch in the consuming repos' `settings.gradle.kts`: it
+  builds against sibling checkouts on a workstation so a change can be tried across repos before
+  release, refuses to run in CI, and never feeds a release. It stays strictly verified: if it
+  needs an artifact only a sibling's own build uses, copy that sibling's pinned entry into the
+  consumer's `gradle/verification-metadata.xml`.
 - **Every dependency change updates the pins.** After adding or bumping a dependency or plugin,
   regenerate `gradle.lockfile`s (`--write-locks`) and `gradle/verification-metadata.xml`
   (`--write-verification-metadata sha256`) from an **empty** `GRADLE_USER_HOME`; a warm cache
