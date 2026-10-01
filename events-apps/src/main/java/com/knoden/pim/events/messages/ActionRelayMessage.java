@@ -16,7 +16,7 @@ import java.util.UUID;
  */
 public sealed interface ActionRelayMessage extends ClientRequest
         permits ActionRelayMessage.Save, ActionRelayMessage.SaveInConversation, ActionRelayMessage.FormSave,
-        ActionRelayMessage.Submit, ActionRelayMessage.Clear, ActionRelayMessage.Close {
+        ActionRelayMessage.FormSubmit, ActionRelayMessage.Submit, ActionRelayMessage.Clear, ActionRelayMessage.Close {
 
     record Save(String moduleId, String payload) implements ActionRelayMessage {}
 
@@ -27,6 +27,12 @@ public sealed interface ActionRelayMessage extends ClientRequest
     record SaveInConversation(String moduleId, UUID conversationId, String payload) implements ActionRelayMessage {}
 
     record FormSave(String moduleId, Map<String, String> fieldValues) implements ActionRelayMessage {}
+
+    /** A structured form submitted in its conversation, as a local UI submits it
+     * ({@code ContextHandler#buildFormSubmitMessage(UUID, Map)}): an app whose form edits an existing
+     * record (Documents' Edit form) knows which one by the conversation. A client that only sends
+     * {@link FormSave} still gets the conversation-less save. */
+    record FormSubmit(String moduleId, UUID conversationId, Map<String, String> fieldValues) implements ActionRelayMessage {}
 
     record Submit(String moduleId, UUID conversationId, String payload) implements ActionRelayMessage {}
 

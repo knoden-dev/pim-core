@@ -38,6 +38,15 @@ class AppWireCodecTest {
     }
 
     @Test
+    void carriesAFormSubmitWithItsConversation() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        ActionRelayMessage.FormSubmit original =
+                new ActionRelayMessage.FormSubmit("documents", UUID.randomUUID(), java.util.Map.of("title", "Lease"));
+
+        assertEquals(original, mapper.readValue(mapper.writeValueAsString(original), EventMessage.class));
+    }
+
+    @Test
     void carriesASaveWithItsConversation() {
         JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
         ActionRelayMessage.SaveInConversation original =

@@ -56,6 +56,13 @@ public class ActionRelayHandler extends BaseEventService {
     }
 
     @EventListener
+    public void onFormSubmit(ActionRelayMessage.FormSubmit relay) {
+        if (!isActive()) return;
+        log.info("Relaying FormSubmit action for moduleId={} in its conversation", relay.moduleId());
+        send(liveModuleDirectory.get(relay.moduleId()).buildFormSubmitMessage(relay.conversationId(), relay.fieldValues()));
+    }
+
+    @EventListener
     public void onSubmit(ActionRelayMessage.Submit relay) {
         if (!isActive()) return;
         log.info("Relaying Submit action for moduleId={}", relay.moduleId());

@@ -82,6 +82,24 @@ class ActionRelayHandlerTest {
         verify(realHandler, never()).buildSaveMessage("AC-7");
     }
 
+    // An Edit form submitted over a remote connection: built with its conversation, as locally, so the
+    // app knows which record the form edits - not the conversation-less save (a new record).
+    @Test
+    void onFormSubmit_buildsTheSubmitWithItsConversation() {
+        when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
+        ClientContextHandler realHandler = mock(ClientContextHandler.class);
+        UUID conversationId = UUID.randomUUID();
+        Map<String, String> fieldValues = Map.of("title", "Lease");
+        EventMessage built = mock(EventMessage.class);
+        when(liveModuleDirectory.get("documents")).thenReturn(realHandler);
+        when(realHandler.buildFormSubmitMessage(conversationId, fieldValues)).thenReturn(built);
+
+        handler.onFormSubmit(new ActionRelayMessage.FormSubmit("documents", conversationId, fieldValues));
+
+        verify(publisher).publishEvent(built);
+        verify(realHandler, never()).buildFormSaveMessage(fieldValues);
+    }
+
     @Test
     void onFormSave_whenInactive_doesNothing() {
         when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(false);
