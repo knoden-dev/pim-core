@@ -42,6 +42,13 @@ public class ActionRelayHandler extends BaseEventService {
     }
 
     @EventListener
+    public void onSaveInConversation(ActionRelayMessage.SaveInConversation relay) {
+        if (!isActive()) return;
+        log.info("Relaying Save action for moduleId={} in its conversation", relay.moduleId());
+        send(liveModuleDirectory.get(relay.moduleId()).buildSaveMessage(relay.conversationId(), relay.payload()));
+    }
+
+    @EventListener
     public void onFormSave(ActionRelayMessage.FormSave relay) {
         if (!isActive()) return;
         log.info("Relaying FormSave action for moduleId={}", relay.moduleId());
