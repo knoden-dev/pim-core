@@ -65,6 +65,23 @@ class ActionRelayHandlerTest {
         verify(publisher).publishEvent(built);
     }
 
+    // A linear app's save over a remote connection: built with the conversation it was typed in,
+    // exactly as the local UI builds it - not the conversation-less overload.
+    @Test
+    void onSaveInConversation_buildsTheSaveWithItsConversation() {
+        when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
+        ClientContextHandler realHandler = mock(ClientContextHandler.class);
+        UUID conversationId = UUID.randomUUID();
+        EventMessage built = mock(EventMessage.class);
+        when(liveModuleDirectory.get("compliance")).thenReturn(realHandler);
+        when(realHandler.buildSaveMessage(conversationId, "AC-7")).thenReturn(built);
+
+        handler.onSaveInConversation(new ActionRelayMessage.SaveInConversation("compliance", conversationId, "AC-7"));
+
+        verify(publisher).publishEvent(built);
+        verify(realHandler, never()).buildSaveMessage("AC-7");
+    }
+
     @Test
     void onFormSave_whenInactive_doesNothing() {
         when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(false);

@@ -38,6 +38,15 @@ class AppWireCodecTest {
     }
 
     @Test
+    void carriesASaveWithItsConversation() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        ActionRelayMessage.SaveInConversation original =
+                new ActionRelayMessage.SaveInConversation("compliance", UUID.randomUUID(), "AC-7");
+
+        assertEquals(original, mapper.readValue(mapper.writeValueAsString(original), EventMessage.class));
+    }
+
+    @Test
     void deserializesARichReplyAsAUiMessage() {
         JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
 

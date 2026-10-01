@@ -15,10 +15,16 @@ import java.util.UUID;
  * keyed UiMessage.Response plumbing, not through anything this message itself carries.
  */
 public sealed interface ActionRelayMessage extends ClientRequest
-        permits ActionRelayMessage.Save, ActionRelayMessage.FormSave, ActionRelayMessage.Submit,
-        ActionRelayMessage.Clear, ActionRelayMessage.Close {
+        permits ActionRelayMessage.Save, ActionRelayMessage.SaveInConversation, ActionRelayMessage.FormSave,
+        ActionRelayMessage.Submit, ActionRelayMessage.Clear, ActionRelayMessage.Close {
 
     record Save(String moduleId, String payload) implements ActionRelayMessage {}
+
+    /** The linear-mode save with the conversation it was typed in, as a local UI makes it
+     * ({@code ContextHandler#buildSaveMessage(UUID, String)}): an app that answers in that
+     * conversation (Compliance) or correlates a follow-up (Notes) needs the id. A client that only
+     * sends {@link Save} still gets the conversation-less save. */
+    record SaveInConversation(String moduleId, UUID conversationId, String payload) implements ActionRelayMessage {}
 
     record FormSave(String moduleId, Map<String, String> fieldValues) implements ActionRelayMessage {}
 
