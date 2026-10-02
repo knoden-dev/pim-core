@@ -3,6 +3,14 @@
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
+      <!-- IDE sync fetches -sources/-javadoc jars, which the CLI build
+           never resolves, so regenerating the pins cannot produce them.
+           They never reach a compile or runtime classpath; every class
+           that is built or run is still checked by its SHA-256. -->
+      <trusted-artifacts>
+         <trust file=".*-javadoc[.]jar" regex="true"/>
+         <trust file=".*-sources[.]jar" regex="true"/>
+      </trusted-artifacts>
    </configuration>
    <components>
       <component group="aopalliance" name="aopalliance" version="1.0">
