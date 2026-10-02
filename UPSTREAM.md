@@ -6,6 +6,10 @@ PIM Gov had itself taken from PIM (gitlab.com/knoden/pim) at `5579971a`, trimmed
 kernel and hardened. PIM's only change to these modules since then (`80e1a80c`, the memory-recall
 fix) is already included. PIM, PimSupport and aisl-framework are not modified from here.
 
+PIM is archived as of 2026-10-02 (final merge `be91277b`) and receives no further changes, so there
+is nothing left to port from it; work that PIM has and these repos lack is moved over as part of
+the decomposition, not ported.
+
 The AISL framework comes from gitlab.com/knoden/aisl-core as published artifacts
 (`com.knoden.aisl:*:0.3.0`); this repo owns only the two skills it uses (`ai-core/src/main/aisl`).
 
@@ -117,7 +121,7 @@ The pimi loader, ported from PIM `e0afb800`'s `workspaces` module: `WorkspaceCla
 
 ## Upstream bugs fixed here
 
-Present in PIM at `5579971a`. The last column is where PIM Gov fixed it: entries in these six modules ship in this library; `server`/`not ported` entries are PIM Gov's server edge and stay there. All but the last are still open in PIM (it is not modified from here).
+Present in PIM at `5579971a`. The last column is where PIM Gov fixed it: entries in these six modules ship in this library; `server`/`not ported` entries are PIM Gov's server edge and stay there. PIM has since fixed three of them: the "save to memory" JSON entry (`80e1a80c`) and, in its final security patch before being archived on 2026-10-02, the per-profile conversation state (`257353be`, ported from here) and the remote operator commands (`4dbd9c4a`: it refuses `/reload`, `/restart-daemons` and `/status` at the STOMP bridge, keeping app slash commands client-sendable). The rest stay open in PIM for good.
 
 | Severity | Where upstream | Bug | Fixed here in |
 | --- | --- | --- | --- |
