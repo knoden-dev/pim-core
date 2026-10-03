@@ -93,7 +93,7 @@ public class AislSkillAdapter {
                                                          Map<String, String> paramOverrides, Class<T> responseType) {
         Object bean = resolveBean(skill);
         Method action = resolveActionMethod(bean, skill);
-        String input = flattenHistory(conversationHistory);
+        String input = flattenHistory(skill, conversationHistory);
 
         // Arg 0 is always the flattened user input; any declared @AislParam parameters follow
         // it. Each parameter's @AislParam.value() gives its semantic name — if paramOverrides
@@ -196,7 +196,7 @@ public class AislSkillAdapter {
      * oldest turns first - recency is what actually matters for a skill continuing its own prior
      * questions, so silently truncating old context is the right failure mode here, not throwing
      * or crashing the turn the way sending the raw unbounded history did. */
-    private String flattenHistory(List<com.knoden.pim.events.data.ConversationTurn> history) {
+    private String flattenHistory(String skill, List<com.knoden.pim.events.data.ConversationTurn> history) {
         List<String> kept = new ArrayList<>();
         int total = 0;
         for (int i = history.size() - 1; i >= 0; i--) {
@@ -206,7 +206,11 @@ public class AislSkillAdapter {
             if (total + addedLength > MAX_HISTORY_CHARS) {
                 if (kept.isEmpty()) {
                     // Even the single most recent message alone is over budget - include a
-                    // truncated tail of it rather than sending nothing at all.
+                    // truncated tail of it rather than sending nothing at all. Warned: the start
+                    // it drops can be what the skill needs most (PIM Assessor's question lost its
+                    // objective this way), so a caller should size its input to fit.
+                    log.warn("Skill {} input of {} characters cut to its last {}: the caller should send less",
+                            skill, line.length(), MAX_HISTORY_CHARS);
                     kept.add(line.substring(line.length() - MAX_HISTORY_CHARS));
                 }
                 break;
