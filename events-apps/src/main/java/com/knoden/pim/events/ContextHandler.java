@@ -102,4 +102,14 @@ public interface ContextHandler {
      * would otherwise drop as belonging to a conversation it has already left. A handler that says
      * true owns the conversation's lifetime and must not assume a fresh id after Save. */
     default boolean keepsConversationOnSave() { return false; }
+
+    /** The text on the button that saves: shown on Save while a conversation waits for it, and in
+     * linear mode (no conversation manager) on the button that sends what was typed, unless the
+     * app has a structured form. "SAVE" by default; e.g. Notes says "SAVE ENTRY". */
+    default String saveLabel() { return "SAVE"; }
+
+    /** Whether Close moves on to the next item of a queue the app curates (emails, articles)
+     * instead of ending the conversation: the button reads NEXT, and the UI clears only the
+     * display, keeping the conversation id. False by default. */
+    default boolean closeSkipsToNext() { return false; }
 }

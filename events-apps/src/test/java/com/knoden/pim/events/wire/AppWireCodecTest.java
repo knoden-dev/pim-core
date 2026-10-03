@@ -70,7 +70,7 @@ class AppWireCodecTest {
     void theKernelCodecRefusesFormFields() {
         ModuleDirectoryMessage.Response withForm = new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(
                 new ModuleDescriptor("contacts", "CONTACTS", List.of(), true, false, true,
-                        List.of(new TextFormField("name", "Name", true, false)), true, false, null)));
+                        List.of(new TextFormField("name", "Name", true, false)), true, false, null, null, null)));
         String json = AppWireCodec.build().writeValueAsString(withForm);
 
         assertThrows(JacksonException.class, () -> EventMessageWireCodec.build().readValue(json, EventMessage.class));
@@ -82,7 +82,8 @@ class AppWireCodecTest {
 
         ModuleDescriptor descriptor = new ModuleDescriptor("contacts", "CONTACTS",
                 List.of(new MenuOption("Add Contact", null, true)), true, false, true,
-                List.of(new TextFormField("name", "Name", true, false)), true, true, "/show contacts");
+                List.of(new TextFormField("name", "Name", true, false)), true, true, "/show contacts",
+                "ADD CONTACT", true);
         ModuleDirectoryMessage.Response original =
                 new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor));
 
@@ -102,6 +103,8 @@ class AppWireCodecTest {
         assertEquals(descriptor.options(), roundTrippedDescriptor.options());
         assertEquals("/show contacts", roundTrippedDescriptor.onOpenCommand());
         assertTrue(roundTrippedDescriptor.keepsConversationOnSave());
+        assertEquals("ADD CONTACT", roundTrippedDescriptor.saveLabel());
+        assertTrue(roundTrippedDescriptor.closeSkipsToNext());
         assertEquals(1, roundTrippedDescriptor.formFields().size());
         FormField roundTrippedField = roundTrippedDescriptor.formFields().get(0);
         assertInstanceOf(TextFormField.class, roundTrippedField);
@@ -113,12 +116,27 @@ class AppWireCodecTest {
     void readsADescriptorWithoutKeepsConversationOnSaveAsFalse() {
         JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
         ModuleDescriptor descriptor = new ModuleDescriptor("diary", "DIARY", List.of(), true, false, false,
-                List.of(), true, true, "");
+                List.of(), true, true, "", "SAVE", false);
         String json = mapper.writeValueAsString(new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor)))
                 .replace(",\"keepsConversationOnSave\":true", "");
 
         ModuleDirectoryMessage.Response response = (ModuleDirectoryMessage.Response) mapper.readValue(json, EventMessage.class);
 
         assertFalse(response.modules().get(0).keepsConversationOnSave());
+    }
+
+    @Test
+    void readsADescriptorWithoutLabelFieldsAsTheDefaults() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        ModuleDescriptor descriptor = new ModuleDescriptor("mail", "MAIL", List.of(), true, false, false,
+                List.of(), false, false, "", "SEND", true);
+        String json = mapper.writeValueAsString(new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor)))
+                .replace(",\"saveLabel\":\"SEND\"", "")
+                .replace(",\"closeSkipsToNext\":true", "");
+
+        ModuleDirectoryMessage.Response response = (ModuleDirectoryMessage.Response) mapper.readValue(json, EventMessage.class);
+
+        assertEquals("SAVE", response.modules().get(0).saveLabel());
+        assertFalse(response.modules().get(0).closeSkipsToNext());
     }
 }
