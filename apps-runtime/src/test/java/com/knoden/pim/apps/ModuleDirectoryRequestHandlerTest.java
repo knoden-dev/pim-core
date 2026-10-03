@@ -43,7 +43,7 @@ class ModuleDirectoryRequestHandlerTest {
     void onModuleDirectoryRequest_repliesWithLiveModuleDirectoryContents() {
         when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
         List<ModuleDescriptor> modules = List.of(
-                new ModuleDescriptor("contacts", "CONTACTS", List.of(), true, false, true, List.of(), true, false, ""));
+                new ModuleDescriptor("contacts", "CONTACTS", List.of(), true, false, true, List.of(), true, false, "", null, null));
         when(liveModuleDirectory.all()).thenReturn(modules);
         when(currentProfile.profileId()).thenReturn("verify-test");
         UUID correlationId = UUID.randomUUID();

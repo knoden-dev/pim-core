@@ -87,7 +87,8 @@ public class LiveModuleDirectory {
         return new ModuleDescriptor(module.getModuleId(), handler.getPanelTitle(), options,
                 handler.hasConversationManager(), handler.hasMarkdownRenderer(),
                 handler.hasStructuredForm(), handler.getFormFields(), handler.autoSaveOnAppExit(),
-                handler.keepsConversationOnSave(), handler.onOpenCommand());
+                handler.keepsConversationOnSave(), handler.onOpenCommand(),
+                handler.saveLabel(), handler.closeSkipsToNext());
     }
 
     private ClientContextHandler adapt(ContextHandler handler, ModuleDescriptor descriptor) {

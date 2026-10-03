@@ -1,0 +1,53 @@
+package com.knoden.pim.apps;
+
+import com.knoden.pim.events.ContextHandler;
+import com.knoden.pim.events.PimModule;
+import com.knoden.pim.events.messages.EventMessage;
+import com.knoden.pim.events.module.ModuleDescriptor;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class LiveModuleDirectoryTest {
+
+    @Test
+    void describesTheHandlersSaveLabelAndCloseBehavior() {
+        ContextHandler queue = new MinimalHandler() {
+            @Override public String saveLabel() { return "SEND"; }
+            @Override public boolean closeSkipsToNext() { return true; }
+        };
+
+        ModuleDescriptor descriptor = new LiveModuleDirectory(List.of(module("mail", queue))).all().get(0);
+
+        assertEquals("SEND", descriptor.saveLabel());
+        assertTrue(descriptor.closeSkipsToNext());
+    }
+
+    @Test
+    void aHandlerThatDeclaresNeitherGetsTheDefaults() {
+        ModuleDescriptor descriptor = new LiveModuleDirectory(List.of(module("notes", new MinimalHandler())))
+                .all().get(0);
+
+        assertEquals("SAVE", descriptor.saveLabel());
+        assertFalse(descriptor.closeSkipsToNext());
+    }
+
+    private static PimModule module(String id, ContextHandler handler) {
+        PimModule module = mock(PimModule.class);
+        when(module.getModuleId()).thenReturn(id);
+        when(module.getContextHandler()).thenReturn(handler);
+        return module;
+    }
+
+    private static class MinimalHandler implements ContextHandler {
+        @Override public String getPanelTitle() { return "TITLE"; }
+        @Override public List<String> getOptions() { return List.of(); }
+        @Override public EventMessage buildSaveMessage(String payload) { throw new UnsupportedOperationException(); }
+    }
+}
