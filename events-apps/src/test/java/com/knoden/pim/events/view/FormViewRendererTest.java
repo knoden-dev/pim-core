@@ -3,6 +3,7 @@ package com.knoden.pim.events.view;
 import com.knoden.pim.events.form.DateFormField;
 import com.knoden.pim.events.form.FormField;
 import com.knoden.pim.events.form.MultilineTextFormField;
+import com.knoden.pim.events.form.PasswordFormField;
 import com.knoden.pim.events.form.SelectFormField;
 import com.knoden.pim.events.form.TextFormField;
 import com.knoden.pim.events.form.TimeFormField;
@@ -37,6 +38,16 @@ class FormViewRendererTest {
                 .doesNotContain("<script");
         assertThat(html).contains("Description<span class=\"pf-req\">*</span>");
         assertThat(html).contains("Priority</label>");
+    }
+
+    // A re-shown form (after a validation error) must not put a passcode back into the page.
+    @Test
+    void render_PasswordIsMaskedAndNeverPrefilled() {
+        String html = FormViewRenderer.render("Diary",
+                List.of(new PasswordFormField("passcode", "Passcode", true)), Map.of("passcode", "hunter2"), "Try again");
+
+        assertThat(html).contains("<input class=\"pf-in\" type=\"password\" autocomplete=\"off\" data-k=\"passcode\" value=\"\">")
+                .doesNotContain("hunter2");
     }
 
     @Test

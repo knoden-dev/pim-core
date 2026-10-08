@@ -16,4 +16,5 @@ public interface FormFieldVisitor<R> {
     R visitEmail(EmailFormField field);
     R visitPhone(PhoneFormField field);
     R visitSelect(SelectFormField field);
+    R visitPassword(PasswordFormField field);
 }
