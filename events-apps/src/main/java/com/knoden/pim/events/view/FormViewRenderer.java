@@ -6,6 +6,7 @@ import com.knoden.pim.events.form.FormField;
 import com.knoden.pim.events.form.FormFieldVisitor;
 import com.knoden.pim.events.form.MultilineTextFormField;
 import com.knoden.pim.events.form.NumberFormField;
+import com.knoden.pim.events.form.PasswordFormField;
 import com.knoden.pim.events.form.PhoneFormField;
 import com.knoden.pim.events.form.SelectFormField;
 import com.knoden.pim.events.form.TextFormField;
@@ -128,6 +129,13 @@ public final class FormViewRenderer {
         @Override public String visitNumber(NumberFormField field) { return input("number", field, null); }
         @Override public String visitEmail(EmailFormField field) { return input("email", field, null); }
         @Override public String visitPhone(PhoneFormField field) { return input("tel", field, null); }
+
+        /** Masked and never pre-filled: a re-shown form (after a validation error) doesn't put
+         * the secret back into the page. */
+        @Override
+        public String visitPassword(PasswordFormField field) {
+            return "<input class=\"pf-in\" type=\"password\" autocomplete=\"off\" data-k=\"" + field.key() + "\" value=\"\">";
+        }
 
         /** Plain text box with a format hint - {@code type="date"} renders no usable picker in the
          * JavaFX WebView, and for the apps using this (Worklog) the field arrives pre-filled with
