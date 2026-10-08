@@ -100,6 +100,12 @@ subprojects {
                 }
                 pom {
                     url.set("https://gitlab.com/knoden/pim-core")
+                    licenses {
+                        license {
+                            name.set("GNU Affero General Public License v3.0")
+                            url.set("https://www.gnu.org/licenses/agpl-3.0.txt")
+                        }
+                    }
                     developers {
                         developer {
                             name.set("Knoden")
