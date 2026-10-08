@@ -14,12 +14,17 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
 
+import java.net.ConnectException;
+import java.net.UnknownHostException;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -84,6 +89,33 @@ class AiEventFlowIntegrationTest {
                 .doesNotContain("ollama");
     }
 
+    // The model server down (Ollama not running): say so, instead of a retry that can't help.
+    @Test
+    void submitWithTheModelServerUnreachableSaysSo() {
+        when(aiService.processQuery(conversationId, "hello", null))
+                .thenThrow(new IllegalStateException("I/O error", new ConnectException("Connection refused")));
+
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "hello"));
+
+        assertThat(capturedResponse().text())
+                .isEqualTo("I can't reach the AI engine right now, so I can't answer. "
+                        + "Please check that it's running, then try again.")
+                .doesNotContain("Connection refused");
+    }
+
+    @Test
+    void anEditionCanNameItsOwnEngineInTheUnreachableReply() {
+        when(environment.getProperty("pim.ai.unreachable-reply")).thenReturn("Start Ollama, then try again.");
+        DefaultAiEventService service = new DefaultAiEventService(
+                eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter);
+        when(aiService.processQuery(conversationId, "hello", null))
+                .thenThrow(new IllegalStateException(new UnknownHostException("ollama")));
+
+        service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "hello"));
+
+        assertThat(capturedResponse().text()).isEqualTo("Start Ollama, then try again.");
+    }
+
     @Test
     void personaCommandIsHandledLocallyWithNoModelRoundTrip() {
         aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona a historian"));
@@ -143,6 +175,27 @@ class AiEventFlowIntegrationTest {
     }
 
     @Test
+    void saveSaysWhenItIsDone() {
+        when(aiService.extractConversationHistory(conversationId)).thenReturn("[]");
+
+        aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
+
+        assertThat(narrations()).containsExactly("Remembering this conversation...", "Remembered.");
+    }
+
+    // Before, a failed save was only logged: the user saw "Remembering..." and believed it was saved.
+    @Test
+    void aFailedSaveTellsTheUser() {
+        doThrow(new IllegalStateException(new ConnectException("Connection refused")))
+                .when(aiService).persistMemoryProfile(conversationId);
+
+        aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
+
+        assertThat(narrations()).last().asString()
+                .startsWith("I couldn't remember this conversation. I can't reach the AI engine");
+    }
+
+    @Test
     void summarizeRepliesWithTheSummary() {
         when(aiService.generateSummary(conversationId)).thenReturn("Mock Summary");
 
@@ -160,6 +213,12 @@ class AiEventFlowIntegrationTest {
         aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "hello"));
 
         verifyNoInteractions(aiService);
+    }
+
+    private List<String> narrations() {
+        ArgumentCaptor<UiMessage.Activity> captor = ArgumentCaptor.forClass(UiMessage.Activity.class);
+        verify(eventPublisher, atLeastOnce()).publishEvent(captor.capture());
+        return captor.getAllValues().stream().map(UiMessage.Activity::text).toList();
     }
 
     private UiMessage.Response capturedResponse() {

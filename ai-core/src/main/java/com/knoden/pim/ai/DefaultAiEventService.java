@@ -15,6 +15,9 @@ import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,10 +36,14 @@ import java.util.Optional;
 public class DefaultAiEventService extends BaseEventService {
 
     private static final String RETRY_REPLY = "Sorry, I ran into a problem with that — could you try again?";
+    /** Said when the model server can't be reached at all; an edition can name its own engine. */
+    private static final String DEFAULT_UNREACHABLE_REPLY =
+            "I can't reach the AI engine right now, so I can't answer. Please check that it's running, then try again.";
 
     private final AiService aiService;
     private final ConversationSkillGate conversationSkillGate;
     private final AislSkillAdapter aislSkillAdapter;
+    private final String unreachableReply;
 
     public DefaultAiEventService(ApplicationEventPublisher publisher,
                                  Environment env,
@@ -48,6 +55,8 @@ public class DefaultAiEventService extends BaseEventService {
         this.conversationSkillGate = conversationSkillGate;
         this.aislSkillAdapter = aislSkillAdapter;
         conversationSkillGate.configureDefaultPersona(env.getProperty("pim.ai.conversation.persona"));
+        String configured = env.getProperty("pim.ai.unreachable-reply");
+        this.unreachableReply = configured == null || configured.isBlank() ? DEFAULT_UNREACHABLE_REPLY : configured;
     }
 
     @EventListener
@@ -67,7 +76,7 @@ public class DefaultAiEventService extends BaseEventService {
             send(new UiMessage.Response(message.conversationId(), aiResult, true));
         } catch (Exception e) {
             log.error("[Messenger] Processing disruption on query execution: {}", e.getMessage(), e);
-            send(new UiMessage.Response(message.conversationId(), RETRY_REPLY, true));
+            send(new UiMessage.Response(message.conversationId(), replyFor(e, RETRY_REPLY), true));
         }
     }
 
@@ -109,8 +118,12 @@ public class DefaultAiEventService extends BaseEventService {
             send(new StorageMessage.AiConversationSaveCommand(message.conversationId(), "ai_chat", messagesJson));
 
             log.info("[Messenger] Save dispatch complete for conversation: {}", message.conversationId());
+            narrate("ai", "Remembered.");
         } catch (Exception e) {
             log.error("[Messenger] Failed to persist conversation {}: {}", message.conversationId(), e.getMessage(), e);
+            // Without this the user sees only "Remembering..." and believes it was saved.
+            narrate("ai", "I couldn't remember this conversation. "
+                    + replyFor(e, "Sorry, something went wrong — could you try saving again?"));
         }
     }
 
@@ -124,7 +137,7 @@ public class DefaultAiEventService extends BaseEventService {
         } catch (Exception e) {
             log.error("[Messenger] Summary compilation failure for {}: {}", message.conversationId(), e.getMessage(), e);
             send(new UiMessage.Response(message.conversationId(),
-                    "Sorry, I couldn't put together a summary just now — could you try again?", true));
+                    replyFor(e, "Sorry, I couldn't put together a summary just now — could you try again?"), true));
         }
     }
 
@@ -163,7 +176,21 @@ public class DefaultAiEventService extends BaseEventService {
         } catch (RuntimeException e) {
             log.error("[Messenger] Skill '{}' failed for {}", request.skill(), request.conversationId(), e);
             send(new SkillMessage.Reply(request.conversationId(), request.skill(),
-                    "I encountered an error processing that. Could you please try again?", List.of(), false));
+                    replyFor(e, "I encountered an error processing that. Could you please try again?"), List.of(), false));
         }
+    }
+
+    /**
+     * The unreachable reply when the failure is a connection to the model server that couldn't be
+     * made (refused, unknown host, no route), otherwise the given one. Judged by the exception
+     * types in the cause chain, never by message text, and nothing of the exception reaches the user.
+     */
+    private String replyFor(Throwable failure, String otherwise) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ConnectException || t instanceof UnknownHostException || t instanceof NoRouteToHostException) {
+                return unreachableReply;
+            }
+        }
+        return otherwise;
     }
 }
