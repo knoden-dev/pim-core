@@ -57,8 +57,9 @@ class SkillInvokeTest {
     @Test
     void skillAnswer_isRepliedInTheSharedEnvelope_withTheParamsPassedThrough() {
         Map<String, String> params = Map.of("style", "noir");
-        when(adapter.invoke(eq("diaristSkill"), eq(history), eq(params)))
-                .thenReturn(new ConversationResponse("A long day, in shadows.", List.of("What made it long?"), false));
+        when(adapter.invokeWithJson(eq("diaristSkill"), eq(history), eq(params)))
+                .thenReturn(new AislSkillAdapter.SkillOutput(
+                        new ConversationResponse("A long day, in shadows.", List.of("What made it long?"), false), "{}"));
 
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "diaristSkill", history, params));
 
@@ -72,18 +73,40 @@ class SkillInvokeTest {
 
     @Test
     void noParams_areSentAsEmpty() {
-        when(adapter.invoke(eq("counselorSkill"), anyList(), eq(Map.of())))
-                .thenReturn(new ConversationResponse("ok", List.of(), true));
+        when(adapter.invokeWithJson(eq("counselorSkill"), anyList(), eq(Map.of())))
+                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("ok", List.of(), true), "{}"));
 
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "counselorSkill", history, null));
 
         assertThat(reply().finished()).isTrue();
     }
 
+    // A skill with fields of its own (Worklog's proposedIntent): the app reads them from the JSON.
+    @Test
+    void theSkillsWholeAnswerTravelsAsJson() {
+        String json = "{\"editedMarkdown\":\"Logged.\",\"proposedIntent\":{\"intentType\":\"LOG_WORK\"}}";
+        when(adapter.invokeWithJson(any(), anyList(), anyMap()))
+                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("Logged.", List.of(), false), json));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "workLogSkill", history, Map.of()));
+
+        assertThat(reply().skillJson()).isEqualTo(json);
+    }
+
+    @Test
+    void proseInsteadOfJson_carriesNoJson() {
+        when(adapter.invokeWithJson(any(), anyList(), anyMap()))
+                .thenThrow(new SkillOutputException("diaristSkill", "What made today feel so long?", new RuntimeException()));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "diaristSkill", history, Map.of()));
+
+        assertThat(reply().skillJson()).isNull();
+    }
+
     // Small local models often answer a clarifying question in plain prose; that prose is shown.
     @Test
     void proseInsteadOfJson_isRepliedAsText() {
-        when(adapter.invoke(any(), anyList(), anyMap()))
+        when(adapter.invokeWithJson(any(), anyList(), anyMap()))
                 .thenThrow(new SkillOutputException("diaristSkill", "What made today feel so long?", new RuntimeException()));
 
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "diaristSkill", history, Map.of()));
@@ -94,7 +117,7 @@ class SkillInvokeTest {
     // A failing skill still answers, so the app waiting on the reply doesn't sit out its timeout.
     @Test
     void failure_stillReplies() {
-        when(adapter.invoke(any(), anyList(), anyMap())).thenThrow(new IllegalStateException("no such skill"));
+        when(adapter.invokeWithJson(any(), anyList(), anyMap())).thenThrow(new IllegalStateException("no such skill"));
 
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "missingSkill", history, Map.of()));
 

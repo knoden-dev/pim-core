@@ -31,9 +31,20 @@ public sealed interface SkillMessage extends EventMessage
      * The skill's answer in the shared skill envelope: {@code text} for the user, up to a few
      * {@code followUpQuestions}, and whether the skill considers its task {@code finished}. On a
      * failure, {@code text} is a short message the app can show as is.
+     * <p>
+     * {@code skillJson} is the skill's whole answer as JSON, for a skill whose .aisl contract adds
+     * fields of its own beyond the envelope (Worklog's {@code proposedIntent}, say): the app that
+     * owns the skill reads them, so the AI module never needs an app's types. Null when the skill
+     * didn't answer in JSON (a failure, or plain prose kept as {@code text}).
      */
     record Reply(UUID conversationId, String skill, String text, List<String> followUpQuestions,
-                 boolean finished) implements SkillMessage {}
+                 boolean finished, String skillJson) implements SkillMessage {
+
+        /** A reply with no JSON: the envelope fields only. */
+        public Reply(UUID conversationId, String skill, String text, List<String> followUpQuestions, boolean finished) {
+            this(conversationId, skill, text, followUpQuestions, finished, null);
+        }
+    }
 
     /**
      * fromSkill/toSkill are the generated skill beans' names (e.g. "factFinderSkill"). toSkill is
