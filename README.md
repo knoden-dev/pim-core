@@ -21,8 +21,7 @@ It carries PIM Gov's hardening and its fixes for bugs still open in PIM: convers
 (profile, id) so one user can't reach another's by reusing an id, no `@Lob` content outside the
 tenant row, no fallback identity, no client-sendable operator commands. See `UPSTREAM.md`.
 
-**License:** not yet decided (derived from PIM, which is AGPL-3.0; a commercial license depends on
-the pending IP assignment). Until then the repo and its artifacts are private.
+Licensed AGPL-3.0 (`LICENSE`, `NOTICE`).
 
 ## Using it
 
