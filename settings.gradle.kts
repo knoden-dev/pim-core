@@ -27,11 +27,11 @@ pluginManagement {
 }
 
 // The AISL framework (com.knoden.aisl, from knoden/aisl-core) is Knoden's own library, published to
-// that project's GitLab package registry. Only that group resolves from there (exclusiveContent), so
-// every artifact still has exactly one source, and verification-metadata.xml pins its checksums
-// like any other. The registry is private: CI reads it with its job token (this project is on
-// aisl-core's job-token allowlist); a workstation passes a read_api token in PIM_GITLAB_TOKEN or
-// -PgitlabToken. With a mirror, the mirror proxies it too and nothing here is used.
+// that project's GitLab package registry. Only that group resolves from there (exclusiveContent),
+// so every artifact still has exactly one source, and verification-metadata.xml pins its checksums
+// like any other. The registry is public, so no token is needed; CI still sends its job token, and
+// a workstation may pass one in PIM_GITLAB_TOKEN or -PgitlabToken. With a mirror, the mirror
+// proxies it too and nothing here is used.
 val aislRegistry = "https://gitlab.com/api/v4/projects/86960067/packages/maven"
 val ciJobToken: String? = providers.environmentVariable("CI_JOB_TOKEN").orNull
 val gitlabToken: String? = providers.gradleProperty("gitlabToken")
