@@ -26,15 +26,18 @@
   never admit the `events.form` package in the kernel codec (`AppWireCodec` does that).
 - PIM, PimSupport and aisl-framework are never modified from here. Changes from PIM are ported
   deliberately and logged in `UPSTREAM.md`. The AISL framework comes from `aisl-core` releases.
-- Releases come only from a `v<major>.<minor>.<patch>` tag through CI; never publish from a
-  workstation, never republish a version. A breaking API change is a new minor version (0.x) or
-  major version (1.x+); say so in the tag message.
+- Development is local: build, test, merge, push. Tag a release (`v<major>.<minor>.<patch>`; CI
+  publishes it) only when another repo or a person needs the change, and batch fixes into it.
+  Never republish a version. A breaking API change is a new minor version (0.x) or major version
+  (1.x+); say so in the tag message.
 
-## Government security rules (non-negotiable)
-- **No outbound network by default.** No feature may call the internet unless an operator
+## Government security rules
+Each rule names its government source (NIST SP 800-53 control, SP 800-218 SSDF practice, FIPS);
+rules marked *our practice* are ours, not the government's.
+- **No outbound network by default.** *(NIST SP 800-53 CM-7)* No feature may call the internet unless an operator
   configures it. Local Ollama on the same host or network is the only default AI backend. Web
   search, MCP, cloud AI, cloud storage and model auto-download stay out of core.
-- **Every artifact comes from one place.** Maven Central / Plugin Portal by default, or the
+- **Every artifact comes from one place.** *(SP 800-218 PW.4; SP 800-53 SR-11)* Maven Central / Plugin Portal by default, or the
   internal mirror named by `PIM_MAVEN_MIRROR`. Knoden's own libraries (`com.knoden.aisl`) come
   only from their GitLab package registry, scoped with `exclusiveContent` so nothing else can
   resolve from there; use released versions only, and bump `aislVersion` deliberately. Never add `mavenLocal()`, jitpack, snapshot or
@@ -45,36 +48,36 @@
   release, refuses to run in CI, and never feeds a release. It stays strictly verified: if it
   needs an artifact only a sibling's own build uses, copy that sibling's pinned entry into the
   consumer's `gradle/verification-metadata.xml`.
-- **Every dependency change updates the pins.** After adding or bumping a dependency or plugin,
+- **Every dependency change updates the pins.** *(SP 800-218 PW.4; SP 800-53 SR-11)* After adding or bumping a dependency or plugin,
   regenerate `gradle.lockfile`s (`--write-locks`) and `gradle/verification-metadata.xml`
   (`--write-verification-metadata sha256`) from an **empty** `GRADLE_USER_HOME`; a warm cache
   silently omits entries. Include `:ui:resolveJavafxPlatforms` in that run so every desktop
   platform's JavaFX jars are pinned, not just the build host's. Prove it with a second build on another empty cache.
-- **The build stays clean.** `-Xlint:all -Werror` for Java and `--warning-mode fail` for Gradle.
+- **The build stays clean.** *(our practice)* `-Xlint:all -Werror` for Java and `--warning-mode fail` for Gradle.
   Fix warnings; don't suppress them without a comment explaining why.
-- **No IDE dependency.** Everything builds, tests and runs from a plain command line. No IDE files
+- **No IDE dependency.** *(our practice)* Everything builds, tests and runs from a plain command line. No IDE files
   in the repo.
-- **Secure defaults.** Bind to loopback unless configured; never leak stack traces, exception
+- **Secure defaults.** *(SP 800-53 CM-7, SC-8, SI-11)* Bind to loopback unless configured; never leak stack traces, exception
   names or server identity in responses; TLS on any non-loopback listener.
-- **Least exposure at the edge.** A client may only send message types explicitly marked as
+- **Least exposure at the edge.** *(SP 800-53 AC-3, AC-6, CM-7)* A client may only send message types explicitly marked as
   client-sendable (the `ClientRequest` allow-list pattern); REST endpoints get the same treatment.
-- **No fallback identity, no shared buckets.** Work with no authenticated profile must fail, never
+- **No fallback identity, no shared buckets.** *(SP 800-53 AC-3, IA-2)* Work with no authenticated profile must fail, never
   act as a default user. Any in-memory state keyed by a client-supplied id (conversation ids in
   particular) must also be keyed by the profile (`ScopedConversationId`), or one user can reach
   another's data by reusing the id.
-- **Schema changes only through migrations.** Add a new `db/migration/V<n>__*.sql`; never edit an
+- **Schema changes only through migrations.** *(SP 800-53 CM-3)* Add a new `db/migration/V<n>__*.sql`; never edit an
   applied one, never let Hibernate change the schema (`ddl-auto: validate`). Grant the application
   role only what it needs, in the migration.
-- **Verify on a real server.** Web-layer test slices (MockMvc) don't run the servlet error dispatch
+- **Verify on a real server.** *(our practice)* Web-layer test slices (MockMvc) don't run the servlet error dispatch
   or real TLS; security behavior must also be checked against a running server.
-- **Security-relevant actions are audited.** Logins, account and permission changes, refused
+- **Security-relevant actions are audited.** *(SP 800-53 AU-2, AU-3, AU-12)* Logins, account and permission changes, refused
   requests and administrative actions go through `AuditService`, in the same transaction as the
   change where there is one. A denial is audited even though the request fails. Never write
   secrets or conversation content into an audit entry.
-- **Crypto must be FIPS-capable.** Don't add a new crypto primitive or provider without checking
+- **Crypto must be FIPS-capable.** *(SP 800-53 SC-13; FIPS 140-3)* Don't add a new crypto primitive or provider without checking
   it can run on a FIPS 140-3 validated provider.
-- **No secrets in the repo**, including test fixtures. CI runs gitleaks on every pipeline.
-- **Every CI job is a gate.** Never mark a security job `allow_failure`.
+- **No secrets in the repo** *(SP 800-53 IA-5(7))*, including test fixtures. CI runs gitleaks on every pipeline.
+- **Every CI job is a gate.** *(our practice)* Never mark a security job `allow_failure`.
 
 ## Architecture rules (carried over from PIM)
 - **Modularity:** no direct dependencies between peer domain modules; cross-domain communication
