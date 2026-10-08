@@ -78,7 +78,7 @@ public abstract class BaseRagService implements RagService {
 
             return response;
         } catch (Exception e) {
-            log.error("Query failed: {}", question, e);
+            log.error("Query failed ({} characters)", question == null ? 0 : question.length(), e);
             stats.recordFailure("query_error: " + e.getMessage());
             throw e;
         }
