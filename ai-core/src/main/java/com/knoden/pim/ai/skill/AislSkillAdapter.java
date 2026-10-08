@@ -1,7 +1,9 @@
 package com.knoden.pim.ai.skill;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.knoden.aisl.annotation.AislParam;
 import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.aisl.runtime.dto.SkillRefinementResponse;
@@ -91,6 +93,30 @@ public class AislSkillAdapter {
      */
     public <T extends SkillRefinementResponse> T invoke(String skill, List<com.knoden.pim.events.data.ConversationTurn> conversationHistory,
                                                          Map<String, String> paramOverrides, Class<T> responseType) {
+        return this.<T>invokeParsed(skill, conversationHistory, paramOverrides, objectMapper.readerFor(responseType)).value();
+    }
+
+    /**
+     * The shared envelope plus the skill's whole answer as JSON (fence stripped, known key typos
+     * repaired), for {@code SkillMessage.Reply#skillJson}: an app reads its own skill's extra
+     * fields from it, so the AI module never needs the app's types.
+     */
+    public SkillOutput invokeWithJson(String skill, List<com.knoden.pim.events.data.ConversationTurn> conversationHistory,
+                                      Map<String, String> paramOverrides) {
+        // The envelope ignores the skill's own fields (they're why this variant exists); the JSON
+        // keeps them for the app.
+        Parsed<ConversationResponse> parsed = invokeParsed(skill, conversationHistory, paramOverrides,
+                objectMapper.readerFor(ConversationResponse.class).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES));
+        return new SkillOutput(parsed.value(), parsed.json());
+    }
+
+    /** A skill's parsed envelope and the JSON it was parsed from. */
+    public record SkillOutput(ConversationResponse response, String json) {}
+
+    private record Parsed<T>(T value, String json) {}
+
+    private <T extends SkillRefinementResponse> Parsed<T> invokeParsed(String skill, List<com.knoden.pim.events.data.ConversationTurn> conversationHistory,
+                                                                       Map<String, String> paramOverrides, ObjectReader reader) {
         Object bean = resolveBean(skill);
         Method action = resolveActionMethod(bean, skill);
         String input = flattenHistory(skill, conversationHistory);
@@ -114,10 +140,10 @@ public class AislSkillAdapter {
             String rawJson = invokeAction(bean, action, args, skill);
             String json = repairKnownKeyTypos(stripMarkdownFence(rawJson));
             try {
-                T parsed = objectMapper.readValue(json, responseType);
+                T parsed = reader.readValue(json);
                 Set<ConstraintViolation<T>> violations = validator.validate(parsed);
                 if (violations.isEmpty()) {
-                    return parsed;
+                    return new Parsed<>(parsed, json);
                 }
                 lastRawJson = rawJson;
                 lastFailure = new ConstraintViolationException(violations);

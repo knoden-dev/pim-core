@@ -66,6 +66,23 @@ class AislSkillAdapterTest {
         assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), true));
     }
 
+    // A skill with a field of its own beyond the envelope: the envelope still parses, and the
+    // whole cleaned-up answer comes back for the app that owns the skill.
+    @Test
+    void invokeWithJson_returnsTheEnvelopeAndTheSkillsOwnFields() {
+        FakeGeneratedSkill bean = new FakeGeneratedSkill("```json\n{\"editedMarkdown\":\"Logged it.\","
+                + "\"proposedIntent\":{\"intentType\":\"LOG_WORK\",\"description\":\"API\"},"
+                + "\"followUpQuestions\":[],\"skillFinished\":false}\n```");
+        when(context.getBean("workLogSkill")).thenReturn(bean);
+
+        AislSkillAdapter.SkillOutput output = adapter.invokeWithJson("workLogSkill", List.of(
+                new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "2h on the API")),
+                java.util.Map.of());
+
+        assertThat(output.response()).isEqualTo(new ConversationResponse("Logged it.", List.of(), false));
+        assertThat(output.json()).startsWith("{").contains("\"proposedIntent\"").doesNotContain("```");
+    }
+
     @Test
     void invoke_throwsWhenNoBeanRegisteredForSkill() {
         when(context.getBean("diaristSkill")).thenThrow(new NoSuchBeanDefinitionException("diaristSkill"));

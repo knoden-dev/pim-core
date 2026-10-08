@@ -162,9 +162,10 @@ public class DefaultAiEventService extends BaseEventService {
         if (!isActive()) return;
         Map<String, String> params = request.params() == null ? Map.of() : request.params();
         try {
-            ConversationResponse response = aislSkillAdapter.invoke(request.skill(), request.conversationHistory(), params);
+            AislSkillAdapter.SkillOutput output = aislSkillAdapter.invokeWithJson(request.skill(), request.conversationHistory(), params);
+            ConversationResponse response = output.response();
             send(new SkillMessage.Reply(request.conversationId(), request.skill(), response.editedMarkdown(),
-                    List.copyOf(response.followUpQuestions()), response.skillFinished()));
+                    List.copyOf(response.followUpQuestions()), response.skillFinished(), output.json()));
         } catch (SkillOutputException e) {
             // The model answered in prose instead of the JSON envelope - common with small local
             // models when a clarifying question is called for. That prose is usually a good answer.
