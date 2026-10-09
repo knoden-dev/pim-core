@@ -153,6 +153,30 @@ class AislSkillAdapterTest {
         assertThat(bean.callCount).isEqualTo(1);
     }
 
+    // Observed with gemma4 (Author): a complete reply one "}" short, its own object last.
+    @Test
+    void invokeWithJson_closesAReplyThatStopsShortOfItsLastBrace_withoutARetry() {
+        FakeGeneratedSkill bean = new FakeGeneratedSkill("{\"editedMarkdown\":\"Drafted {and} [kept].\","
+                + "\"followUpQuestions\":[\"Next?\"],\"skillFinished\":false,"
+                + "\"proposedIntent\":{\"intentType\":\"CREATE_SEGMENT\",\"content\":\"She said \\\"go}\\\".\"}\n");
+        when(context.getBean("authorSkill")).thenReturn(bean);
+
+        AislSkillAdapter.SkillOutput output = adapter.invokeWithJson("authorSkill", List.of(
+                new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")), java.util.Map.of());
+
+        assertThat(output.response()).isEqualTo(new ConversationResponse("Drafted {and} [kept].", List.of("Next?"), false));
+        assertThat(output.json()).endsWith("}}");
+        assertThat(bean.callCount).isEqualTo(1);
+    }
+
+    @Test
+    void closeUnclosed_leavesBalancedJsonAndATruncatedStringAlone() {
+        assertThat(AislSkillAdapter.closeUnclosed("{\"a\":[1,{\"b\":2}]}")).isEqualTo("{\"a\":[1,{\"b\":2}]}");
+        assertThat(AislSkillAdapter.closeUnclosed("{\"a\":[1,{\"b\":2")).isEqualTo("{\"a\":[1,{\"b\":2}]}");
+        // Cut off mid-string: real truncation, left for the retry.
+        assertThat(AislSkillAdapter.closeUnclosed("{\"a\":\"half a sent")).isEqualTo("{\"a\":\"half a sent");
+    }
+
     @Test
     void invoke_retriesOnceAfterMalformedJsonThenSucceeds() {
         FakeGeneratedSkill bean = new FakeGeneratedSkill(List.of(

@@ -18,9 +18,11 @@ import org.springframework.stereotype.Service;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +59,11 @@ public class AislSkillAdapter {
     // that before parsing rather than losing the whole response to an UnrecognizedPropertyException.
     private static final Pattern KNOWN_KEY_WITH_SUFFIX = Pattern.compile(
             "\"(editedMarkdown|followUpQuestions|skillFinished)[^\"]*\"\\s*:");
+
+    // Also observed (gemma4, Author's skill, whose own object comes last in its reply): a complete
+    // reply that stops one "}" short, the model closing the inner object and ending there. Brackets
+    // still open at the end, outside any string, are closed before parsing (see closeUnclosed). A
+    // reply cut off inside a string is not repaired: that is real truncation, and gets the retry.
 
     // Also observed: outright malformed JSON syntax (not just a mistyped key), which a retry has
     // reliably recovered from in practice — local models are non-deterministic enough that the
@@ -138,7 +145,7 @@ public class AislSkillAdapter {
         Exception lastFailure = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             String rawJson = invokeAction(bean, action, args, skill);
-            String json = repairKnownKeyTypos(stripMarkdownFence(rawJson));
+            String json = closeUnclosed(repairKnownKeyTypos(stripMarkdownFence(rawJson)));
             try {
                 T parsed = reader.readValue(json);
                 Set<ConstraintViolation<T>> violations = validator.validate(parsed);
@@ -188,6 +195,39 @@ public class AislSkillAdapter {
 
     private String repairKnownKeyTypos(String json) {
         return KNOWN_KEY_WITH_SUFFIX.matcher(json).replaceAll("\"$1\":");
+    }
+
+    /** Appends the closers for brackets still open at the end, unless the text ends inside a string. */
+    static String closeUnclosed(String json) {
+        Deque<Character> closers = new ArrayDeque<>();
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+            } else if (c == '"') {
+                inString = true;
+            } else if (c == '{') {
+                closers.push('}');
+            } else if (c == '[') {
+                closers.push(']');
+            } else if ((c == '}' || c == ']') && !closers.isEmpty()) {
+                closers.pop();
+            }
+        }
+        if (inString || closers.isEmpty()) {
+            return json;
+        }
+        StringBuilder closed = new StringBuilder(json);
+        closers.forEach(closed::append);
+        return closed.toString();
     }
 
     private Object resolveBean(String skill) {
