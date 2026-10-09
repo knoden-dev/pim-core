@@ -1,5 +1,8 @@
 package com.knoden.pim.ai;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.knoden.aisl.config.EnableAislSkills;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -143,5 +146,12 @@ public class AiConfiguration {
                 .ollamaApi(ollamaApi)
                 .options(OllamaEmbeddingOptions.builder().model(embeddingModel).build())
                 .build();
+    }
+
+    @Bean
+    public ObjectMapper objectMapper() {
+        return new ObjectMapper()
+                .registerModule(new JavaTimeModule())
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     }
 }
