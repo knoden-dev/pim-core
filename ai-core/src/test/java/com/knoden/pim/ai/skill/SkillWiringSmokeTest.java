@@ -89,9 +89,8 @@ class SkillWiringSmokeTest {
 
         // Jackson's own autoconfiguration needs spring-web's Jackson2ObjectMapperBuilder on the
         // classpath to fire; this narrow ai-module-only context doesn't have it, so
-        // AislSkillAdapter's and DefaultOutputConverterFactory's ObjectMapper dependency needs a manual
-        // bean here (the full PimApplication context gets one transitively, e.g. via
-        // spring-shell-starter).
+        // AislSkillAdapter's ObjectMapper dependency needs a manual bean here (the full
+        // PimApplication context gets one transitively, e.g. via spring-shell-starter).
         @Bean
         ObjectMapper objectMapper() {
             return new ObjectMapper();

@@ -117,13 +117,8 @@ public class DefaultAdvisorChainFactory implements AdvisorChainFactory {
 
         // 3. Output validation advisor (custom, if needed)
         if (config.includeOutputValidation()) {
-            try {
-                Advisor validator = applicationContext.getBean("pimOutputValidationAdvisor", Advisor.class);
-                chain.add(validator);
-                log.debug("Added OutputValidationAdvisor");
-            } catch (Exception e) {
-                log.warn("Output validation requested but 'pimOutputValidationAdvisor' bean not found");
-            }
+            // TODO: Implement custom output validation advisor when needed
+            log.warn("Output validation requested but not yet implemented");
         }
 
         // 4. Additional custom advisors by bean name

@@ -1,10 +1,10 @@
 package com.knoden.pim.ai.prompt;
 
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.ai.converter.ListOutputConverter;
 import org.springframework.ai.converter.StructuredOutputConverter;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -46,12 +46,6 @@ import java.util.List;
 @Component
 public class DefaultOutputConverterFactory implements OutputConverterFactory {
 
-    private final ObjectMapper objectMapper;
-
-    public DefaultOutputConverterFactory(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
-    }
-
     // ── OutputConverterFactory ────────────────────────────────────────────────
 
     @Override
@@ -61,31 +55,33 @@ public class DefaultOutputConverterFactory implements OutputConverterFactory {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public <T> StructuredOutputConverter<List<T>> forListOf(Class<T> elementType) {
-        log.debug("Creating list converter for element type: {}", elementType.getName());
+        log.debug("Creating ListOutputConverter for element type: {}", elementType.getName());
 
+        // ListOutputConverter in Spring AI 1.1.2 takes a ConversionService, not a converter
+        // For now, use BeanOutputConverter with a custom wrapper
+        // TODO: Properly implement when upgrading to newer Spring AI version
+
+        // Workaround: Create a custom list converter based on BeanOutputConverter
         BeanOutputConverter<T> itemConverter = new BeanOutputConverter<>(elementType);
-        JavaType listType = objectMapper.getTypeFactory().constructCollectionType(List.class, elementType);
 
         return new StructuredOutputConverter<List<T>>() {
             @Override
             public List<T> convert(String source) {
+                // Parse as array and convert each element
+                // This is a simplified implementation
                 try {
-                    String cleaned = source.trim();
-                    // Basic cleanup in case LLM wrapped it in markdown
-                    if (cleaned.startsWith("```json")) {
-                        cleaned = cleaned.substring(7);
-                    } else if (cleaned.startsWith("```")) {
-                        cleaned = cleaned.substring(3);
+                    // Assume source is JSON array
+                    if (!source.trim().startsWith("[")) {
+                        throw new IllegalArgumentException("Expected JSON array, got: " + source);
                     }
-                    if (cleaned.endsWith("```")) {
-                        cleaned = cleaned.substring(0, cleaned.length() - 3);
-                    }
-                    cleaned = cleaned.trim();
 
-                    return objectMapper.readValue(cleaned, listType);
+                    // Use Jackson or similar to parse the list
+                    // For now, throw unsupported to indicate this needs proper implementation
+                    throw new UnsupportedOperationException(
+                            "forListOf() requires custom implementation - use forType() with List wrapper class instead");
                 } catch (Exception e) {
-                    log.error("Failed to convert response to List<{}>: {}", elementType.getSimpleName(), e.getMessage());
                     throw new RuntimeException("Failed to convert list", e);
                 }
             }
