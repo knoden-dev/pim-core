@@ -166,16 +166,15 @@ public class DefaultKeyService implements KeyService {
                 throw new KeyStoreException("No secret found for key: " + key);
             }
 
-            // Handle both types of keys
-            if (keyEntry instanceof SecretData) {
-                // Our custom format
-                SecretData secretData = (SecretData) keyEntry;
+            // A secret read back in this run is still a SecretData; one read from the keystore file
+            // comes back as a plain key holding SecretData's encoded form (salt and ciphertext).
+            // Before 0.21.0 that form was the ciphertext alone, and this returned it as the secret.
+            if (keyEntry instanceof SecretData secretData) {
                 return secretData.decryptValue(keyStorePasswordBytes);
-            } else {
-                // Standard SecretKeySpec format
-                byte[] encodedKey = keyEntry.getEncoded();
-                return new String(encodedKey, StandardCharsets.UTF_8);
             }
+            return storedSecret(keyEntry.getEncoded())
+                    .map(stored -> stored.decryptValue(keyStorePasswordBytes))
+                    .orElseThrow(() -> new KeyStoreException("Not a stored secret: " + key));
 
         } catch (NoSuchAlgorithmException | UnrecoverableEntryException e) {
             log.error("Failed to retrieve secret: key={}", key, e);
@@ -227,6 +226,23 @@ public class DefaultKeyService implements KeyService {
         }
     }
 
+    /** The stored secret in {@code encoded} (see SecretData#getEncoded), or empty when it isn't
+     * one (a key stored some other way). */
+    private java.util.Optional<SecretData> storedSecret(byte[] encoded) {
+        if (encoded == null || encoded.length <= SecretData.MAGIC.length
+                || !Arrays.equals(Arrays.copyOf(encoded, SecretData.MAGIC.length), SecretData.MAGIC)) {
+            return java.util.Optional.empty();
+        }
+        int saltLength = encoded[SecretData.MAGIC.length] & 0xff;
+        int saltStart = SecretData.MAGIC.length + 1;
+        if (encoded.length < saltStart + saltLength) {
+            return java.util.Optional.empty();
+        }
+        String storedSalt = new String(encoded, saltStart, saltLength, StandardCharsets.UTF_8);
+        return java.util.Optional.of(new SecretData(
+                Arrays.copyOfRange(encoded, saltStart + saltLength, encoded.length), storedSalt));
+    }
+
     /**
      * Internal class for storing encrypted secrets.
      * Implements SecretKey to allow storage in KeyStore.
@@ -234,8 +250,16 @@ public class DefaultKeyService implements KeyService {
      */
     private class SecretData implements SecretKey {
         private static final long serialVersionUID = 1L;
+        /** Starts the encoded form: "PIMS" and a format version. Then the salt's length (one
+         * byte), the salt (UTF-8) and the ciphertext. */
+        private static final byte[] MAGIC = {'P', 'I', 'M', 'S', 1};
         private final byte[] encryptedData;
         private final String salt;
+
+        private SecretData(byte[] encryptedData, String salt) {
+            this.encryptedData = encryptedData;
+            this.salt = salt;
+        }
 
         SecretData(String value, String salt, byte[] password) {
             this.salt = salt;
@@ -285,9 +309,20 @@ public class DefaultKeyService implements KeyService {
             return null;
         }
 
+        /** What the keystore file keeps: {@link #MAGIC}, the salt and the ciphertext, so a reload
+         * can decrypt it (see DefaultKeyService#storedSecret). */
         @Override
         public byte[] getEncoded() {
-            return Arrays.copyOf(encryptedData, encryptedData.length);
+            byte[] saltBytes = salt.getBytes(StandardCharsets.UTF_8);
+            if (saltBytes.length > 255) {
+                throw new IllegalStateException("Salt too long");
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            out.writeBytes(MAGIC);
+            out.write(saltBytes.length);
+            out.writeBytes(saltBytes);
+            out.writeBytes(encryptedData);
+            return out.toByteArray();
         }
     }
 }

@@ -133,6 +133,7 @@ Present in PIM at `5579971a`. The last column is where PIM Gov fixed it: entries
 | Low | `storage` `StorageData` | Primary key is the storage key alone although rows are tenant-scoped: two profiles using the same key collide (an error, and a way to learn another profile uses a key) | not yet; nothing in the headless edition writes it |
 | Medium | `ai` `DefaultAiOrchestrationService.save` + the `QuestionAnswerAdvisor` in `chat` | "Save to memory" stores the conversation as JSON (roles, per-message timestamps), whose embedding scores below the advisor's 0.70 threshold even for the question it answers, so saved memories are never recalled in a later conversation (verified live) | `ai-core` transcript text + 0.55 threshold (also ported to PIM, `80e1a80c`) |
 | Medium | `ai` `DefaultAiOrchestrationService.chat` | With web search configured (PIM's default), the memory advisor is skipped in general chat, so saved memories are never recalled there (verified live) | `ai-core` 0.6.0 |
+| Medium | `security` `DefaultKeyService.storeSecret`/`getSecret` | A secret survives only until the key store is read back from its file: the file kept the ciphertext without its salt, and `getSecret` then returned the ciphertext as the secret (a reload test with real encryption shows it; nothing stored secrets yet) | `security` 0.21.0 (the stored form carries the salt) |
 
 ## Port log
 
