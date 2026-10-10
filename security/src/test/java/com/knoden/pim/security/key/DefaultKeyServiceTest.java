@@ -120,4 +120,30 @@ class DefaultKeyServiceTest {
         assertEquals(certificate, retrievedCert, "Retrieved certificate should match the original");
     }
 
+
+    /** A secret must survive a restart: the keystore is written to its file, and a new service
+     * reading that file gets the same secret back. Encryption here changes the bytes (reversed
+     * text), so handing back the stored ciphertext can't pass for the secret. */
+    @Test
+    void aSecret_readsBackAfterTheKeystoreIsReloaded() throws Exception {
+        CryptoService reversing = mock(CryptoService.class);
+        when(reversing.generateSalt()).thenReturn("test-salt");
+        when(reversing.encryptText(anyString(), anyString())).thenAnswer(inv -> Base64.getEncoder()
+                .encodeToString(new StringBuilder((String) inv.getArgument(0)).reverse().toString().getBytes()));
+        when(reversing.decryptText(anyString(), anyString())).thenAnswer(inv -> new StringBuilder(
+                new String(Base64.getDecoder().decode((String) inv.getArgument(0)))).reverse().toString());
+        byte[] password = "test-keystore-password".getBytes();
+        SecurityMode mode = mock(SecurityMode.class);
+        Path file = tempDir.resolve("reload.p12");
+        KeyStore first = KeyStore.getInstance("PKCS12");
+        first.load(null, null);
+        new DefaultKeyService(first, reversing, mode, file, password).storeSecret("im.token", "bot123:ABC");
+
+        KeyStore reloaded = KeyStore.getInstance("PKCS12");
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(file)) {
+            reloaded.load(in, new String(password).toCharArray());
+        }
+
+        assertEquals("bot123:ABC", new DefaultKeyService(reloaded, reversing, mode, file, password).getSecret("im.token"));
+    }
 }
