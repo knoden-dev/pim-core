@@ -139,4 +139,29 @@ class AppWireCodecTest {
         assertEquals("SAVE", response.modules().get(0).saveLabel());
         assertFalse(response.modules().get(0).closeSkipsToNext());
     }
+
+    @Test
+    void carriesTheNavLabelAndReadsItsAbsenceAsBlank() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        ModuleDescriptor descriptor = new ModuleDescriptor("rss", "RSS", List.of(), true, false, false,
+                List.of(), false, true, "", "SAVE", true, "RSS");
+        String json = mapper.writeValueAsString(new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor)));
+
+        ModuleDirectoryMessage.Response response = (ModuleDirectoryMessage.Response) mapper.readValue(json, EventMessage.class);
+        ModuleDirectoryMessage.Response older = (ModuleDirectoryMessage.Response) mapper.readValue(
+                json.replace(",\"navLabel\":\"RSS\"", ""), EventMessage.class);
+
+        assertEquals("RSS", response.modules().get(0).navLabel());
+        assertEquals("", older.modules().get(0).navLabel());
+    }
+
+    @Test
+    void roundTripsAnItemView() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        AppUiMessage.ItemView view = new AppUiMessage.ItemView(UUID.randomUUID(), "<p>An article</p>");
+
+        EventMessage read = mapper.readValue(mapper.writeValueAsString(view), EventMessage.class);
+
+        assertEquals(view, read);
+    }
 }

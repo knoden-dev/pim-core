@@ -112,4 +112,9 @@ public interface ContextHandler {
      * instead of ending the conversation: the button reads NEXT, and the UI clears only the
      * display, keeping the conversation id. False by default. */
     default boolean closeSkipsToNext() { return false; }
+
+    /** The app's name in the navigation (its button, the More menu). Blank, the default, means the
+     * UI derives it from the module id ("notes" reads "Notes"); an app whose name isn't a
+     * capitalized word sets it, e.g. RSS says "RSS". */
+    default String navLabel() { return ""; }
 }

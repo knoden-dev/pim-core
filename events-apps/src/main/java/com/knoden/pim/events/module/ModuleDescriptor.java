@@ -19,7 +19,8 @@ import java.util.List;
  * it reads as false, the behavior before the field existed. {@code saveLabel} and
  * {@code closeSkipsToNext} carry {@link com.knoden.pim.events.ContextHandler#saveLabel()} and
  * {@link com.knoden.pim.events.ContextHandler#closeSkipsToNext()} the same way: absent reads as
- * "SAVE" and false.
+ * "SAVE" and false. {@code navLabel} is {@link com.knoden.pim.events.ContextHandler#navLabel()};
+ * absent or blank reads as "", meaning the client derives the label from the module id.
  */
 public record ModuleDescriptor(
         String moduleId,
@@ -33,7 +34,8 @@ public record ModuleDescriptor(
         Boolean keepsConversationOnSave,
         String onOpenCommand,
         String saveLabel,
-        Boolean closeSkipsToNext) {
+        Boolean closeSkipsToNext,
+        String navLabel) {
 
     /** Normalizes a null {@code onOpenCommand} (e.g. an older wire payload that predates the field)
      * to "" so callers can treat it as "no default view" without a null check, and a null
@@ -45,5 +47,18 @@ public record ModuleDescriptor(
         keepsConversationOnSave = Boolean.TRUE.equals(keepsConversationOnSave);
         saveLabel = saveLabel == null || saveLabel.isBlank() ? "SAVE" : saveLabel;
         closeSkipsToNext = Boolean.TRUE.equals(closeSkipsToNext);
+        navLabel = navLabel == null ? "" : navLabel.strip();
+    }
+
+    /** A descriptor without a nav label (the client derives it from the module id): the shape
+     * before {@code navLabel} existed, kept so existing callers compile unchanged. */
+    public ModuleDescriptor(String moduleId, String panelTitle, List<MenuOption> options,
+                            boolean hasConversationManager, boolean hasMarkdownRenderer,
+                            boolean hasStructuredForm, List<FormField> formFields,
+                            boolean autoSaveOnAppExit, Boolean keepsConversationOnSave,
+                            String onOpenCommand, String saveLabel, Boolean closeSkipsToNext) {
+        this(moduleId, panelTitle, options, hasConversationManager, hasMarkdownRenderer,
+                hasStructuredForm, formFields, autoSaveOnAppExit, keepsConversationOnSave,
+                onOpenCommand, saveLabel, closeSkipsToNext, "");
     }
 }
