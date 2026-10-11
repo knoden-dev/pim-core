@@ -36,6 +36,7 @@ class SkillInvokeTest {
     @Mock private AiService aiService;
     @Mock private ConversationSkillGate gate;
     @Mock private AislSkillAdapter adapter;
+    @Mock private com.knoden.pim.ai.vector.AppMemoryService appMemoryService;
 
     private DefaultAiEventService service;
     private final UUID conversationId = UUID.randomUUID();
@@ -44,7 +45,7 @@ class SkillInvokeTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultAiEventService(publisher, new MockEnvironment(), aiService, gate, adapter);
+        service = new DefaultAiEventService(publisher, new MockEnvironment(), aiService, gate, adapter, appMemoryService);
     }
 
     private SkillMessage.Reply reply() {
