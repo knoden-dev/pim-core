@@ -73,7 +73,10 @@ public final class MemoryDocument {
         DOCUMENT_FILE,
         /** One discarded Notes post-it, archived on discard rather than lost outright
          * (see journal.notes + ai.DefaultNotesArchiveService). */
-        QUICK_NOTE
+        QUICK_NOTE,
+        /** One record an app asked the assistant to remember (MemoryMessage.Remember), e.g. a
+         * Diary entry; its app is the document's source. */
+        APP_RECORD
     }
 
     // ── Fields ─────────────────────────────────────────────────────────────────

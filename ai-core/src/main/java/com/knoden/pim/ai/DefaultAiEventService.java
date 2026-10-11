@@ -3,9 +3,11 @@ package com.knoden.pim.ai;
 import com.knoden.pim.ai.skill.AislSkillAdapter;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.skill.SkillOutputException;
+import com.knoden.pim.ai.vector.AppMemoryService;
 import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.pim.events.BaseEventService;
 import com.knoden.pim.events.messages.AiMessage;
+import com.knoden.pim.events.messages.MemoryMessage;
 import com.knoden.pim.events.messages.SkillMessage;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.events.messages.UiMessage;
@@ -43,17 +45,20 @@ public class DefaultAiEventService extends BaseEventService {
     private final AiService aiService;
     private final ConversationSkillGate conversationSkillGate;
     private final AislSkillAdapter aislSkillAdapter;
+    private final AppMemoryService appMemoryService;
     private final String unreachableReply;
 
     public DefaultAiEventService(ApplicationEventPublisher publisher,
                                  Environment env,
                                  AiService aiService,
                                  ConversationSkillGate conversationSkillGate,
-                                 AislSkillAdapter aislSkillAdapter) {
+                                 AislSkillAdapter aislSkillAdapter,
+                                 AppMemoryService appMemoryService) {
         super(publisher, env);
         this.aiService = aiService;
         this.conversationSkillGate = conversationSkillGate;
         this.aislSkillAdapter = aislSkillAdapter;
+        this.appMemoryService = appMemoryService;
         conversationSkillGate.configureDefaultPersona(env.getProperty("pim.ai.conversation.persona"));
         String configured = env.getProperty("pim.ai.unreachable-reply");
         this.unreachableReply = configured == null || configured.isBlank() ? DEFAULT_UNREACHABLE_REPLY : configured;
@@ -124,6 +129,30 @@ public class DefaultAiEventService extends BaseEventService {
             // Without this the user sees only "Remembering..." and believes it was saved.
             narrate("ai", "I couldn't remember this conversation. "
                     + replyFor(e, "Sorry, something went wrong — could you try saving again?"));
+        }
+    }
+
+    /** An app's record for the assistant to recall in conversation (see {@link MemoryMessage}).
+     * Silent: the app has already told the user what it saved. */
+    @EventListener
+    public void onRemember(MemoryMessage.Remember message) {
+        if (!isActive()) return;
+        try {
+            appMemoryService.remember(message.source(), message.key(), message.text());
+        } catch (Exception e) {
+            // Not the message: it would name the record. The app's own copy is unaffected.
+            log.warn("[Messenger] Couldn't remember a {} record ({})", message.source(), e.getClass().getSimpleName());
+        }
+    }
+
+    @EventListener
+    public void onForget(MemoryMessage.Forget message) {
+        if (!isActive()) return;
+        try {
+            appMemoryService.forget(message.source(), message.keys());
+        } catch (Exception e) {
+            log.error("[Messenger] Couldn't forget {} {} record(s) ({})",
+                    message.keys().size(), message.source(), e.getClass().getSimpleName());
         }
     }
 
