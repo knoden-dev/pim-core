@@ -52,6 +52,15 @@ public interface AppUiMessage extends UiMessage {
     record ViewContent(UUID conversationId, String html) implements AppUiMessage {}
 
     /**
+     * Any Module -&gt; UI: a {@link ViewContent} showing one item of a queue the app steps through
+     * (an article, an email), which the user can act on at once: the input row offers the app's
+     * save and next buttons straight away, as it does after a conversation reply, instead of
+     * SUBMIT and CLEAR. Same conversationId matching as {@link ViewContent}. Use {@link ViewContent}
+     * for anything else (a list, a "caught up" page).
+     */
+    record ItemView(UUID conversationId, String html) implements AppUiMessage {}
+
+    /**
      * Any Module -&gt; UI: show this form's HTML in the output area <b>and</b> make it the active
      * input surface. While it's shown the persistent omni text box is disabled; the SUBMIT button
      * (labelled {@code submitLabel}, e.g. "Log Work") collects the form's fields and CLEAR blanks
