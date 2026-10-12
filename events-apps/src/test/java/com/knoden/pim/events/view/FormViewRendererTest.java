@@ -1,6 +1,7 @@
 package com.knoden.pim.events.view;
 
 import com.knoden.pim.events.form.DateFormField;
+import com.knoden.pim.events.form.FileFormField;
 import com.knoden.pim.events.form.FormField;
 import com.knoden.pim.events.form.MultilineTextFormField;
 import com.knoden.pim.events.form.PasswordFormField;
@@ -48,6 +49,17 @@ class FormViewRendererTest {
 
         assertThat(html).contains("<input class=\"pf-in\" type=\"password\" autocomplete=\"off\" data-k=\"passcode\" value=\"\">")
                 .doesNotContain("hunter2");
+    }
+
+    // The button stays hidden until a client that can choose a file reveals it.
+    @Test
+    void render_FileIsATextBoxWithAHiddenBrowseButton() {
+        String html = FormViewRenderer.render("Documents",
+                List.of(new FileFormField("filePath", "File Path", true)), Map.of("filePath", "/home/a/b.txt"), null);
+
+        assertThat(html).contains("<div class=\"pf-file\"><input class=\"pf-in\" type=\"text\" data-k=\"filePath\" value=\"/home/a/b.txt\">"
+                + "<button type=\"button\" class=\"pf-browse\" hidden onclick=\"var p=window.pim.chooseFile();"
+                + "if(p){this.previousElementSibling.value=p;}\">Browse...</button></div>");
     }
 
     @Test

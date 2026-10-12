@@ -2,6 +2,7 @@ package com.knoden.pim.events.view;
 
 import com.knoden.pim.events.form.DateFormField;
 import com.knoden.pim.events.form.EmailFormField;
+import com.knoden.pim.events.form.FileFormField;
 import com.knoden.pim.events.form.FormField;
 import com.knoden.pim.events.form.FormFieldVisitor;
 import com.knoden.pim.events.form.MultilineTextFormField;
@@ -135,6 +136,20 @@ public final class FormViewRenderer {
         @Override
         public String visitPassword(PasswordFormField field) {
             return "<input class=\"pf-in\" type=\"password\" autocomplete=\"off\" data-k=\"" + field.key() + "\" value=\"\">";
+        }
+
+        /**
+         * The path in a plain text box, then a Browse button that starts {@code hidden}: a client
+         * that can choose a file reveals it and answers {@code window.pim.chooseFile()} with the
+         * chosen path, or nothing when cancelled. Not {@code type="file"}: a page never sees the
+         * chosen file's real path, and the app needs the path. The script names no field; it fills
+         * the box just before the button.
+         */
+        @Override
+        public String visitFile(FileFormField field) {
+            return "<div class=\"pf-file\">" + input("text", field, null)
+                    + "<button type=\"button\" class=\"pf-browse\" hidden onclick=\"var p=window.pim.chooseFile();"
+                    + "if(p){this.previousElementSibling.value=p;}\">Browse...</button></div>";
         }
 
         /** Plain text box with a format hint - {@code type="date"} renders no usable picker in the

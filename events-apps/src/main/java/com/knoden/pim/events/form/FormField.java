@@ -7,7 +7,7 @@ package com.knoden.pim.events.form;
  * comma-separated multi-value field into a Set); {@link #validate} only ever gates the dialog UI, it
  * never changes what reaches {@code buildFormSaveMessage}.
  * <p>
- * {@code permits AbstractFormField} closes this to exactly the seven concrete field types declared
+ * {@code permits AbstractFormField} closes this to exactly the concrete field types declared
  * there - see {@link AbstractFormField}'s own Javadoc for why that closure is deliberate.
  */
 public sealed interface FormField permits AbstractFormField {
