@@ -84,7 +84,7 @@ class WorkspaceStartupNarratorTest {
         verify(publisher, times(2)).publishEvent(events.capture());
         assertThat(events.getAllValues()).filteredOn(UiMessage.Activity.class::isInstance)
                 .extracting(event -> ((UiMessage.Activity) event).text())
-                .containsExactly("Loaded your diary pimi in your \"Just my diary\" workspace.");
+                .containsExactly("Loaded your diary app in your \"Just my diary\" workspace.");
     }
 
     @Test

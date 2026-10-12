@@ -41,8 +41,8 @@ public class WorkspaceStartupNarrator extends BaseEventService {
         if (!descriptors.isEmpty()) {
             String names = descriptors.stream().map(PimiDescriptor::name).collect(Collectors.joining(", "));
             narrate("pimi", descriptors.size() == 1
-                    ? "Loaded your " + names + " pimi in your \"" + result.workspaceName() + "\" workspace."
-                    : "Loaded " + descriptors.size() + " pimis in your \"" + result.workspaceName() + "\" workspace: " + names + ".");
+                    ? "Loaded your " + names + " app in your \"" + result.workspaceName() + "\" workspace."
+                    : "Loaded " + descriptors.size() + " apps in your \"" + result.workspaceName() + "\" workspace: " + names + ".");
             send(new ModuleColorMessage(colorsByModuleId(descriptors)));
         }
 
