@@ -281,9 +281,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * entries themselves. With a match, the saved text is "all you know" about the user, part by
      * part: worded more loosely, mistral-nemo answered the matched part of a two-part question and
      * guessed the other. Probed with {@link #GENERAL_GUIDANCE} on mistral-nemo and gemma4
-     * (2026-10-12): no invented personal detail in 38 answers about the user, and general questions
-     * answered. Left: mistral-nemo sometimes skips a how-to whose topic the user has saved ("how do
-     * I train a beagle" with a beagle saved); gemma4 answers those well.
+     * (2026-10-12): no invented personal detail in the answers about the user, world questions
+     * answered, and a how-to whose topic the user saved ("how do I train a beagle", a beagle saved)
+     * answered with it.
      */
     static String withMemories(String question, List<Document> memories, boolean toolsWired) {
         String elsewhere = toolsWired ? "your tools or your general knowledge" : "your general knowledge";
@@ -366,15 +366,19 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     /**
      * General chat's rules. The first sentences come first on purpose: the rest demands a concrete
      * fact in every sentence and calls anything else an evasion, which local models read as license
-     * to invent facts about the user ("you went to Paris last weekend"). Placed after it, the same
-     * rule was outweighed (mistral-nemo, probed 2026-10-12; see withMemories).
+     * to invent facts about the user ("you went to Paris last weekend"). Placed after it, a rule
+     * against that was outweighed; placed first but worded only about the user, mistral-nemo also
+     * refused world facts ("I don't have the population of Dover saved"). Naming both kinds of
+     * question, with examples of each, held on mistral-nemo and gemma4 (probed 2026-10-12; see
+     * withMemories).
      */
     static final String GENERAL_GUIDANCE = """
-                    Facts about the user themselves - their life, what they did, their people, pets, \
-                    plans and preferences - come only from what they saved in PIM or told you in this \
-                    conversation. When you don't have one, say plainly that you don't have it saved: \
-                    that is the right answer, not an evasion. Never invent one. Any other question you \
-                    answer fully, as follows. \
+                    There are two kinds of question. A question about the user's own life - what \
+                    they did, ate or wrote, their family, friends, pets, plans and preferences - you \
+                    answer only from what they saved in PIM or told you in this conversation; when you \
+                    don't have it, say you don't have it saved, and never invent it. Every other \
+                    question - places, history, science, numbers, how to do things - is about the \
+                    world: answer it fully, as follows. \
                     Answer directly and concisely. Do not write poetic or atmospheric prose — no \
                     scene-setting adjectives, no filler that just restates the question. When the \
                     user names or points back to a broad topic (e.g. "show demographics" after \

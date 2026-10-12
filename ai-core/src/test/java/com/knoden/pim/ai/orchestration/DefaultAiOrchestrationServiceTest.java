@@ -241,10 +241,12 @@ class DefaultAiOrchestrationServiceTest {
     @Test
     void generalGuidance_opensWithTheRuleAgainstInventingPersonalFacts() {
         // After the rest (which calls any non-fact an evasion), the rule was outweighed and
-        // mistral-nemo invented facts about the user; first, it held (probed 2026-10-12).
+        // mistral-nemo invented facts about the user; first, and naming world questions too so
+        // those aren't refused, it held (probed 2026-10-12).
         assertThat(DefaultAiOrchestrationService.GENERAL_GUIDANCE)
-                .startsWith("Facts about the user themselves")
-                .contains("Never invent one.");
+                .startsWith("There are two kinds of question.")
+                .contains("never invent it")
+                .contains("Every other question - places, history, science, numbers, how to do things - is about the world");
     }
 
     @Test
