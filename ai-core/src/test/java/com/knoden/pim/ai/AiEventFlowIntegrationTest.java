@@ -20,12 +20,14 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -183,6 +185,7 @@ class AiEventFlowIntegrationTest {
 
     @Test
     void saveCommitsToVectorStoreAndStorage() {
+        when(aiService.persistMemoryProfile(conversationId)).thenReturn(true);
         when(aiService.extractConversationHistory(conversationId)).thenReturn("[]");
 
         aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
@@ -193,11 +196,24 @@ class AiEventFlowIntegrationTest {
 
     @Test
     void saveSaysWhenItIsDone() {
+        when(aiService.persistMemoryProfile(conversationId)).thenReturn(true);
         when(aiService.extractConversationHistory(conversationId)).thenReturn("[]");
 
         aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
 
         assertThat(narrations()).containsExactly("Remembering this conversation...", "Remembered.");
+    }
+
+    // Before, a conversation whose only turn failed was "Remembered." though nothing was stored.
+    @Test
+    void savingAConversationWithNothingInItSaysSo() {
+        when(aiService.persistMemoryProfile(conversationId)).thenReturn(false);
+
+        aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
+
+        assertThat(narrations()).containsExactly("Remembering this conversation...",
+                "There's nothing to remember yet: this conversation has no answered question.");
+        verify(eventPublisher, never()).publishEvent(any(StorageMessage.AiConversationSaveCommand.class));
     }
 
     // Before, a failed save was only logged: the user saw "Remembering..." and believed it was saved.

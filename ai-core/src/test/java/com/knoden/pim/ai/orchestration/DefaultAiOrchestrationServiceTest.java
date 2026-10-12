@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -544,7 +545,7 @@ class DefaultAiOrchestrationServiceTest {
                 new org.springframework.ai.chat.messages.UserMessage("Remember that my favorite color is teal."),
                 new org.springframework.ai.chat.messages.AssistantMessage("Noted: teal.")));
 
-        orchestrationService.save(conversationId);
+        assertThat(orchestrationService.save(conversationId)).isTrue();
 
         verify(vectorStoreService).storeConversation(conversationId,
                 "User: Remember that my favorite color is teal.\nAssistant: Noted: teal.");
@@ -556,8 +557,20 @@ class DefaultAiOrchestrationServiceTest {
         UUID conversationId = UUID.randomUUID();
         when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
 
-        orchestrationService.save(conversationId);
+        assertThat(orchestrationService.save(conversationId)).isFalse();
 
         verify(vectorStoreService, never()).storeConversation(any(), any());
+    }
+
+    // Before, the error was only logged and the user was told "Remembered.".
+    @Test
+    void save_whenTheVectorStoreFails_throws() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(java.util.List.of(
+                new org.springframework.ai.chat.messages.UserMessage("Hi"),
+                new org.springframework.ai.chat.messages.AssistantMessage("Hello.")));
+        doThrow(new IllegalStateException("store down")).when(vectorStoreService).storeConversation(any(), any());
+
+        assertThatThrownBy(() -> orchestrationService.save(conversationId)).hasMessage("store down");
     }
 }

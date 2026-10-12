@@ -534,27 +534,26 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     @Override
-    public void save(UUID conversationId) {
+    public boolean save(UUID conversationId) {
         log.info("Explicit save boundary signal processed for session context: {}", conversationId);
 
-        try {
-            // Plain text, not the JSON form extractConversationHistory produces for the relational
-            // copy: JSON syntax and per-message timestamps dilute the embedding enough that the
-            // saved conversation scored below the retrieval threshold for the very question it
-            // answers (0.57 vs 0.72 for the same turns as a transcript).
-            String conversationText = transcriptText(conversationId);
-            if (conversationText.isBlank()) {
-                log.info("Nothing to save for conversation {}", conversationId);
-                return;
-            }
-
-            // Persist to vector store for long-term retrieval
-            commitToVectorStore(conversationId, conversationText);
-
-            log.info("Conversation {} successfully saved to vector store", conversationId);
-        } catch (Exception e) {
-            log.error("Failed to save conversation {}: {}", conversationId, e.getMessage(), e);
+        // Plain text, not the JSON form extractConversationHistory produces for the relational
+        // copy: JSON syntax and per-message timestamps dilute the embedding enough that the
+        // saved conversation scored below the retrieval threshold for the very question it
+        // answers (0.57 vs 0.72 for the same turns as a transcript).
+        String conversationText = transcriptText(conversationId);
+        if (conversationText.isBlank()) {
+            // A turn is stored only once its reply arrives, so a failed turn leaves nothing here.
+            log.info("Nothing to save for conversation {}", conversationId);
+            return false;
         }
+
+        // Persist to vector store for long-term retrieval. A failure propagates: the caller
+        // tells the user, who would otherwise believe the conversation was remembered.
+        commitToVectorStore(conversationId, conversationText);
+
+        log.info("Conversation {} successfully saved to vector store", conversationId);
+        return true;
     }
 
     @Override
@@ -644,15 +643,12 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             return;
         }
 
-        try {
-            if (vectorStoreService != null) {
-                vectorStoreService.storeConversation(conversationId, conversationText);
-                log.info("Successfully indexed conversation {} logs into Vector Store database records", conversationId);
-            } else {
-                log.warn("VectorStoreService is null - cannot commit to vector store.");
-            }
-        } catch (Exception e) {
-            log.error("Failed to execute long term vector storage indexing transaction for {}: {}", conversationId, e.getMessage());
+        // No catch: save()'s caller tells the user it failed instead of saying "Remembered.".
+        if (vectorStoreService != null) {
+            vectorStoreService.storeConversation(conversationId, conversationText);
+            log.info("Successfully indexed conversation {} logs into Vector Store database records", conversationId);
+        } else {
+            log.warn("VectorStoreService is null - cannot commit to vector store.");
         }
     }
 }
