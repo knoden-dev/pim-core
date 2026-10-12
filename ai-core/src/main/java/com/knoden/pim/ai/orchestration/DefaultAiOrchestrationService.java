@@ -10,11 +10,11 @@ import com.knoden.pim.ai.vector.MemoryDocument;
 import com.knoden.pim.profile.CurrentProfile;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.prompt.PromptTemplate;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -138,7 +138,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         log.info("Executing chat step for conversation ID: {} context='{}'", conversationId, context);
 
         var history = conversationStore.get(conversationId);
-        var requestSpec = this.chatClient.prompt().user(input);
+        var requestSpec = this.chatClient.prompt();
 
         // Build combined system prompt from context directive + conversation history
         StringBuilder systemText = new StringBuilder();
@@ -196,59 +196,25 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     ChatTurn.USER_INPUT_KEY, input));
         }
 
-        // Long-term memory via Spring AI's QuestionAnswerAdvisor. Always in general chat, the
-        // conversation the user saves memories from, whether or not tools are wired: skipping it
-        // whenever a search tool was attached meant nothing saved was ever recalled there
-        // (verified live). Skipped in an app context that has tools of its own: the advisor's
-        // "fall back to general knowledge" wording competes with that app's tool-use instructions.
+        // Long-term memory: the user's own saved memories that match the question, searched here
+        // rather than by Spring AI's QuestionAnswerAdvisor, so a question nothing matches carries a
+        // plain "nothing saved matches" note instead of an empty context block (see
+        // withMemories). Always in general chat, the conversation the user saves memories from,
+        // whether or not tools are wired: skipping it whenever a search tool was attached meant
+        // nothing saved was ever recalled there (verified live). Skipped in an app context that
+        // has tools of its own: memory wording competes with that app's tool-use instructions.
         boolean useMemory = context == null || !toolsWired;
+        VectorStore memoryStore = hasVectorStoreService() && vectorStoreService != null ? vectorStoreService.getVectorStore() : null;
         if (!useMemory) {
             log.debug("Long-term memory not consulted in context '{}' (the app's own tools answer there)", context);
-        } else if (hasVectorStoreService() && vectorStoreService != null) {
-            var vectorStore = vectorStoreService.getVectorStore();
-            if (vectorStore != null) {
-                log.info("Embedding QuestionAnswerAdvisor to conversation {} for semantic history lookup.", conversationId);
-
-                // vectorStore is the raw, shared Spring AI VectorStore (unlike VectorStoreService's
-                // own store()/searchByType() methods, it has no built-in profile scoping), so the
-                // tenant filter has to be applied here explicitly or this advisor would surface
-                // every profile's memories as RAG context - see MemoryDocument.FIELD_USER_ID.
-                var tenantFilter = new FilterExpressionBuilder()
-                        .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
-                        .build();
-                SearchRequest dynamicSearch = SearchRequest.builder()
-                        .similarityThreshold(MEMORY_SIMILARITY_THRESHOLD)
-                        .topK(4)
-                        .filterExpression(tenantFilter)
-                        .build();
-
-                PromptTemplate customRagPrompt = PromptTemplate.builder()
-                        .template("""
-                                Context information is below.
-                                ---------------------
-                                {question_answer_context}
-                                ---------------------
-                                User Question: {query}
-
-                                Given the context information above, try to answer the user's question.
-                                If the context does not contain sufficient information to answer, %s
-                                """.formatted(toolsWired
-                                ? "you may use your tools or your general knowledge to provide a helpful response."
-                                : "you may use your general knowledge to provide a helpful response."))
-                        .build();
-
-                var ragAdvisor = QuestionAnswerAdvisor.builder(vectorStore)
-                        .searchRequest(dynamicSearch)
-                        .promptTemplate(customRagPrompt)
-                        .build();
-
-                requestSpec.advisors(ragAdvisor);
-                log.debug("QuestionAnswerAdvisor configured with topK=4, threshold={}", MEMORY_SIMILARITY_THRESHOLD);
-            } else {
-                log.warn("VectorStore not initialized. Proceeding with volatile local chat memory only.");
-            }
+            requestSpec.user(input);
+        } else if (memoryStore != null) {
+            List<Document> memories = recallMemories(memoryStore, input);
+            log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
+            requestSpec.user(withMemories(input, memories, toolsWired));
         } else {
-            log.warn("VectorStoreService unavailable. Proceeding with volatile local chat memory only.");
+            log.warn("VectorStore unavailable. Proceeding with volatile local chat memory only.");
+            requestSpec.user(input);
         }
 
         log.debug("Calling LLM with input: {}", input);
@@ -290,6 +256,50 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * ignore context that doesn't fit, and retrieval is always limited to the user's own memories.
      */
     static final double MEMORY_SIMILARITY_THRESHOLD = 0.55;
+
+    /** The acting profile's memories closest to the question (at most four, above the threshold).
+     * The store is shared by every profile, so the profile filter is applied here explicitly; see
+     * MemoryDocument.FIELD_USER_ID. */
+    private List<Document> recallMemories(VectorStore store, String question) {
+        SearchRequest search = SearchRequest.builder()
+                .query(question)
+                .similarityThreshold(MEMORY_SIMILARITY_THRESHOLD)
+                .topK(4)
+                .filterExpression(new FilterExpressionBuilder()
+                        .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                        .build())
+                .build();
+        List<Document> found = store.similaritySearch(search);
+        return found == null ? List.of() : found;
+    }
+
+    /**
+     * The user's question with what their saved memories say about it. With none matching, the
+     * question carries a note saying so instead of an empty context block: shown an empty block
+     * and allowed general knowledge (the old QuestionAnswerAdvisor prompt), local models invented
+     * personal details ("you ate fish and chips, your dog is Max"), and some invented the saved
+     * entries themselves. With a match, the saved text is "all you know" about the user, part by
+     * part: worded more loosely, mistral-nemo answered the matched part of a two-part question and
+     * guessed the other. Probed with {@link #GENERAL_GUIDANCE} on mistral-nemo and gemma4
+     * (2026-10-12): no invented personal detail in 38 answers about the user, and general questions
+     * answered. Left: mistral-nemo sometimes skips a how-to whose topic the user has saved ("how do
+     * I train a beagle" with a beagle saved); gemma4 answers those well.
+     */
+    static String withMemories(String question, List<Document> memories, boolean toolsWired) {
+        String elsewhere = toolsWired ? "your tools or your general knowledge" : "your general knowledge";
+        if (memories.isEmpty()) {
+            return question + "\n\n(Nothing the user saved in PIM matches this. If the question is about the user "
+                    + "themselves - their life, what they did, their people, pets or plans - tell them you don't have "
+                    + "that saved, and don't guess. Otherwise answer from " + elsewhere + ".)";
+        }
+        String saved = memories.stream().map(Document::getText).collect(Collectors.joining("\n\n"));
+        return question + "\n\nEverything the user saved in PIM that may relate to this (some may not fit):\n"
+                + "---------------------\n" + saved + "\n---------------------\n"
+                + "If the question is about the user themselves - their life, what they did, their people, pets or "
+                + "plans - this is all you know about them: answer only from it, and for each part it doesn't answer "
+                + "say you don't have that saved; never fill a gap with a guess. If the question isn't about the user "
+                + "(how to do something, a fact about the world), answer it fully from " + elsewhere + " as usual.";
+    }
 
     /** Said instead of a blank reply - PIM's voice: first person, short, and asks for what would help. */
     static final String EMPTY_ANSWER_FALLBACK = "I couldn't work that one out - could you say it another way?";
@@ -353,7 +363,18 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + "as a date or time argument.\n\n";
     }
 
-    private static final String GENERAL_GUIDANCE = """
+    /**
+     * General chat's rules. The first sentences come first on purpose: the rest demands a concrete
+     * fact in every sentence and calls anything else an evasion, which local models read as license
+     * to invent facts about the user ("you went to Paris last weekend"). Placed after it, the same
+     * rule was outweighed (mistral-nemo, probed 2026-10-12; see withMemories).
+     */
+    static final String GENERAL_GUIDANCE = """
+                    Facts about the user themselves - their life, what they did, their people, pets, \
+                    plans and preferences - come only from what they saved in PIM or told you in this \
+                    conversation. When you don't have one, say plainly that you don't have it saved: \
+                    that is the right answer, not an evasion. Never invent one. Any other question you \
+                    answer fully, as follows. \
                     Answer directly and concisely. Do not write poetic or atmospheric prose — no \
                     scene-setting adjectives, no filler that just restates the question. When the \
                     user names or points back to a broad topic (e.g. "show demographics" after \

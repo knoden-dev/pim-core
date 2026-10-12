@@ -206,11 +206,45 @@ class DefaultAiOrchestrationServiceTest {
 
     @Test
     void testChat_generalChatWithTools_stillConsultsLongTermMemory() {
-        // Regression: the memory advisor was skipped whenever any tool was wired, so with web
-        // search on, a memory saved in general chat was never recalled there (verified live).
+        // Regression: memory was skipped whenever any tool was wired, so with web search on, a
+        // memory saved in general chat was never recalled there (verified live). Nothing matches
+        // here (the mocked store finds nothing), so the question says so instead of inviting a guess.
         var requestSpec = generalChatRequest(generalTools("", false), "What is my favorite color?", null);
 
-        verify(requestSpec).advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class));
+        verify(vectorStoreService.getVectorStore()).similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class));
+        verify(requestSpec).user(DefaultAiOrchestrationService.withMemories("What is my favorite color?", java.util.List.of(), true));
+    }
+
+    @Test
+    void withMemories_nothingSaved_saysSoInsteadOfAnEmptyContextBlock() {
+        String prompt = DefaultAiOrchestrationService.withMemories("What is my dog called?", java.util.List.of(), false);
+
+        assertThat(prompt).startsWith("What is my dog called?\n\n(Nothing the user saved in PIM matches this.")
+                .contains("tell them you don't have that saved, and don't guess")
+                .contains("Otherwise answer from your general knowledge.")
+                .doesNotContain("---");
+    }
+
+    @Test
+    void withMemories_savedMemories_areQuotedWithTheNoGuessingRule() {
+        String prompt = DefaultAiOrchestrationService.withMemories("What is my dog called?",
+                java.util.List.of(new org.springframework.ai.document.Document("My dog is a beagle named Biscuit."),
+                        new org.springframework.ai.document.Document("Dentist on Thursday.")), true);
+
+        assertThat(prompt).startsWith("What is my dog called?\n\nEverything the user saved in PIM")
+                .contains("---------------------\nMy dog is a beagle named Biscuit.\n\nDentist on Thursday.\n---------------------")
+                .contains("this is all you know about them")
+                .contains("never fill a gap with a guess")
+                .endsWith("answer it fully from your tools or your general knowledge as usual.");
+    }
+
+    @Test
+    void generalGuidance_opensWithTheRuleAgainstInventingPersonalFacts() {
+        // After the rest (which calls any non-fact an evasion), the rule was outweighed and
+        // mistral-nemo invented facts about the user; first, it held (probed 2026-10-12).
+        assertThat(DefaultAiOrchestrationService.GENERAL_GUIDANCE)
+                .startsWith("Facts about the user themselves")
+                .contains("Never invent one.");
     }
 
     @Test
@@ -229,7 +263,7 @@ class DefaultAiOrchestrationServiceTest {
         ArgumentCaptor<Object[]> toolsCaptor = ArgumentCaptor.forClass(Object[].class);
         verify(requestSpec).tools(toolsCaptor.capture());
         assertThat(toolsCaptor.getValue()).containsExactly(calendarTools, search.provider());
-        verify(requestSpec, never()).advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class));
+        verify(requestSpec).user("book a meeting tomorrow"); // no memory in an app context with tools of its own
     }
 
     @Test
