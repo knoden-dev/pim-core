@@ -11,14 +11,14 @@ package com.knoden.pim.events.form;
  * interface. Immutability is preserved the ordinary way instead - private final fields, set only in
  * the constructor, no setters.
  * <p>
- * {@code sealed ... permits} closes the field-type vocabulary to these seven - see
+ * {@code sealed ... permits} closes the field-type vocabulary to these - see
  * {@link FormFieldVisitor}'s Javadoc for why that closure matters, and the "add a form field type"
  * rule in the PIM forms design notes: a new leaf is added here, in {@code events}, never inside a
  * {@code pimi-*} module (which physically cannot extend a sealed base it isn't permitted to).
  */
 public abstract sealed class AbstractFormField implements FormField
         permits TextFormField, MultilineTextFormField, NumberFormField, DateFormField,
-        TimeFormField, EmailFormField, PhoneFormField, SelectFormField, PasswordFormField {
+        TimeFormField, EmailFormField, PhoneFormField, SelectFormField, PasswordFormField, FileFormField {
 
     private final String key;
     private final String label;
