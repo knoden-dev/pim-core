@@ -28,10 +28,30 @@ import java.util.Properties;
  * content as well as being inferable from the filename, same belt-and-suspenders as
  * {@code pimi.properties}/{@link PimiPackageReader} - falls back to the filename stem if the
  * content is missing or blank.
+ * <p>
+ * {@code name} is what the user typed ("Just my diary"); the id is that name made file-safe
+ * ("just-my-diary") and is what screens showed before the name was stored. A manifest without one
+ * (written before, or by the two-argument constructor) is named by its id.
  */
-public record WorkspaceManifest(String id, List<String> pimiIds) {
+public record WorkspaceManifest(String id, String name, List<String> pimiIds) {
 
     private static final int CURRENT_VERSION = 1;
+
+    public WorkspaceManifest {
+        if (name == null || name.isBlank()) {
+            name = id;
+        }
+    }
+
+    /** A workspace named by its id. */
+    public WorkspaceManifest(String id, List<String> pimiIds) {
+        this(id, id, pimiIds);
+    }
+
+    /** The same workspace, keeping its id and name, with these pimis. */
+    public WorkspaceManifest withPimiIds(List<String> pimiIds) {
+        return new WorkspaceManifest(id, name, pimiIds);
+    }
 
     public static Optional<WorkspaceManifest> readFrom(Path path, String fallbackId) {
         if (!Files.isRegularFile(path)) {
@@ -54,7 +74,7 @@ public record WorkspaceManifest(String id, List<String> pimiIds) {
         List<String> pimiIds = pimiIdsRaw.isBlank()
                 ? List.of()
                 : Arrays.stream(pimiIdsRaw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
-        return Optional.of(new WorkspaceManifest(id, pimiIds));
+        return Optional.of(new WorkspaceManifest(id, p.getProperty("pim.workspace.name"), pimiIds));
     }
 
     public void writeTo(Path path) throws IOException {
@@ -62,6 +82,7 @@ public record WorkspaceManifest(String id, List<String> pimiIds) {
         Properties p = new Properties();
         p.setProperty("pim.workspace.version", String.valueOf(CURRENT_VERSION));
         p.setProperty("pim.workspace.id", id);
+        p.setProperty("pim.workspace.name", name);
         p.setProperty("pim.workspace.pimiIds", String.join(",", pimiIds));
 
         Path tmp = Files.createTempFile(path.getParent(), "workspace-manifest", ".properties.tmp");
