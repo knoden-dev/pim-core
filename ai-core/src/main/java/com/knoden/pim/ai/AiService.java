@@ -30,8 +30,10 @@ public interface AiService {
 
     /**
      * Distills volatile conversational memory and writes it back to long-term storage.
+     *
+     * @return false when the conversation has nothing to save yet (no completed turn)
      */
-    void persistMemoryProfile(UUID conversationId);
+    boolean persistMemoryProfile(UUID conversationId);
 
     /**
      * Compiles a summarized narrative text block from volatile memory segments.

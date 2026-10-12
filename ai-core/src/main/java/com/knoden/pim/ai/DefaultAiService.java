@@ -110,12 +110,12 @@ public class DefaultAiService extends BaseAiService {
     }
 
     @Override
-    public void persistMemoryProfile(UUID conversationId) {
-        if (orchestrationService != null) {
-            orchestrationService.save(conversationId);
-        } else {
-            log.warn("OrchestrationService not available. Cannot persist to vector store.");
+    public boolean persistMemoryProfile(UUID conversationId) {
+        if (orchestrationService == null) {
+            // Not "nothing to save": the user would believe there was nothing worth keeping.
+            throw new IllegalStateException("OrchestrationService not available. Cannot persist to vector store.");
         }
+        return orchestrationService.save(conversationId);
     }
 
     @Override

@@ -116,7 +116,10 @@ public class DefaultAiEventService extends BaseEventService {
         narrate("ai", "Remembering this conversation...");
         try {
             // Tier 3: commit to the vector store for semantic retrieval.
-            aiService.persistMemoryProfile(message.conversationId());
+            if (!aiService.persistMemoryProfile(message.conversationId())) {
+                narrate("ai", "There's nothing to remember yet: this conversation has no answered question.");
+                return;
+            }
 
             // Tier 2: commit to the relational database through the storage module.
             String messagesJson = aiService.extractConversationHistory(message.conversationId());
