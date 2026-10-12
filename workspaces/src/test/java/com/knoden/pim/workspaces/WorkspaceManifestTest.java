@@ -21,6 +21,32 @@ class WorkspaceManifestTest {
     }
 
     @Test
+    void writeThenRead_keepsTheNameTheUserTyped(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("just-my-diary.properties");
+        new WorkspaceManifest("just-my-diary", "Just my diary", List.of("diary")).writeTo(path);
+
+        assertThat(WorkspaceManifest.readFrom(path, "fallback")).get()
+                .extracting(WorkspaceManifest::name).isEqualTo("Just my diary");
+    }
+
+    // Manifests written before the name was stored.
+    @Test
+    void readFrom_noName_isNamedByItsId(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("personal.properties");
+        java.nio.file.Files.writeString(path,
+                "pim.workspace.version=1\npim.workspace.id=personal\npim.workspace.pimiIds=diary\n");
+
+        assertThat(WorkspaceManifest.readFrom(path, "fallback")).get()
+                .extracting(WorkspaceManifest::name).isEqualTo("personal");
+    }
+
+    @Test
+    void withPimiIds_keepsIdAndName() {
+        assertThat(new WorkspaceManifest("work", "Work stuff", List.of("notes")).withPimiIds(List.of("notes", "plan")))
+                .isEqualTo(new WorkspaceManifest("work", "Work stuff", List.of("notes", "plan")));
+    }
+
+    @Test
     void readFrom_missingFile_returnsEmpty(@TempDir Path tempDir) {
         assertThat(WorkspaceManifest.readFrom(tempDir.resolve("nope.properties"), "fallback")).isEmpty();
     }
