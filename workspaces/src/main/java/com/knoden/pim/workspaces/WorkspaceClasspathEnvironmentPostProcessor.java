@@ -155,7 +155,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
         if (!descriptors.isEmpty() || !refused.isEmpty()) {
             environment.getPropertySources().addFirst(new MapPropertySource(LOADED_PROPERTY_SOURCE, Map.of(LOADED_KEY,
-                    new WorkspaceLoadResult(workspaceId, List.copyOf(descriptors), List.copyOf(refused)))));
+                    new WorkspaceLoadResult(workspaceId, manifest.get().name(), List.copyOf(descriptors), List.copyOf(refused)))));
         }
     }
 

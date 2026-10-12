@@ -73,6 +73,20 @@ class WorkspaceStartupNarratorTest {
         assertThat(colorMessage.colorsByModuleId()).isEmpty();
     }
 
+    // Before, the line named the file id ("just-my-diary"), not the name the user typed.
+    @Test
+    void onApplicationStarted_namesTheWorkspaceAsTheUserTypedIt() {
+        givenLoadResult(new WorkspaceLoadResult("just-my-diary", "Just my diary", List.of(descriptor("diary", "")), List.of()));
+
+        narrator.onApplicationStarted();
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(publisher, times(2)).publishEvent(events.capture());
+        assertThat(events.getAllValues()).filteredOn(UiMessage.Activity.class::isInstance)
+                .extracting(event -> ((UiMessage.Activity) event).text())
+                .containsExactly("Loaded your diary pimi in your \"Just my diary\" workspace.");
+    }
+
     @Test
     void onApplicationStarted_refusedPimis_areNarratedWithoutAColorMessage() {
         givenLoadResult(new WorkspaceLoadResult("home", List.of(), List.of("mail", "task")));

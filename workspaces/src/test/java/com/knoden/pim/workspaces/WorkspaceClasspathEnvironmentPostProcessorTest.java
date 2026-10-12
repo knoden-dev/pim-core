@@ -64,8 +64,21 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         assertThat(onClassPath("diary")).isFalse();
         WorkspaceLoadResult result = loadResult();
         assertThat(result.workspaceId()).isEqualTo("home");
+        assertThat(result.workspaceName()).isEqualTo("home");
         assertThat(result.descriptors()).extracting(PimiDescriptor::id).containsExactly("notes");
         assertThat(result.refusedPimiIds()).containsExactly("diary");
+    }
+
+    @Test
+    void theLoadResultCarriesTheWorkspaceName() throws IOException {
+        new WorkspaceManifest("just-my-diary", "Just my diary", List.of("notes"))
+                .writeTo(workspacesDir.resolve("just-my-diary.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        run();
+
+        assertThat(loadResult().workspaceName()).isEqualTo("Just my diary");
     }
 
     // An application's own pimis (e.g. the ones it ships with) in an additional folder.
