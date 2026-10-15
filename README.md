@@ -42,7 +42,7 @@ exclusiveContent {
 mavenCentral()
 ```
 
-Both registries are public, so no token is needed (PIM Gov's `settings.gradle.kts` has the full
+Both registries are public, so no token is needed (pim-desktop's `settings.gradle.kts` has the full
 block). An air-gapped mirror must proxy both registries.
 
 ## Build and release
