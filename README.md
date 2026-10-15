@@ -25,30 +25,29 @@ Licensed AGPL-3.0 (`LICENSE`, `NOTICE`).
 
 ## Using it
 
-The artifacts are in this project's private GitLab package registry, and depend on
+The artifacts are in this project's public GitLab package registry, and depend on
 `com.knoden.aisl:aisl-runtime` from `knoden/aisl-core`'s. Resolve each Knoden group only from its
 own registry, and everything else only from Maven Central:
 
 ```kotlin
 // settings.gradle.kts
 exclusiveContent {
-    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/<pim-core id>/packages/maven") /* + token */ } }
+    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/<pim-core id>/packages/maven") } }
     filter { includeGroup("com.knoden.pim.core") }
 }
 exclusiveContent {
-    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/86960067/packages/maven") /* + token */ } }
+    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/86960067/packages/maven") } }
     filter { includeGroup("com.knoden.aisl") }
 }
 mavenCentral()
 ```
 
-CI reads them with its job token (the consuming project must be on both registries' job-token
-allowlists); a workstation uses a `read_api` token in `PIM_GITLAB_TOKEN` (see PIM Gov's
-`settings.gradle.kts` for the full block). An air-gapped mirror must proxy both registries.
+Both registries are public, so no token is needed (pim-desktop's `settings.gradle.kts` has the full
+block). An air-gapped mirror must proxy both registries.
 
 ## Build and release
 
-Requires JDK 25 installed locally and `PIM_GITLAB_TOKEN` (to fetch aisl-core).
+Requires JDK 25 installed locally.
 
 ```bash
 ./gradlew build cyclonedxBom
