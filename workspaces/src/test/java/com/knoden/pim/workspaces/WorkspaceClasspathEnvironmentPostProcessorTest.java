@@ -64,7 +64,7 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         assertThat(onClassPath("diary")).isFalse();
         WorkspaceLoadResult result = loadResult();
         assertThat(result.workspaceId()).isEqualTo("home");
-        assertThat(result.workspaceName()).isEqualTo("home");
+        assertThat(result.workspaceName()).isEqualTo("Home");
         assertThat(result.descriptors()).extracting(PimiDescriptor::id).containsExactly("notes");
         assertThat(result.refusedPimiIds()).containsExactly("diary");
     }

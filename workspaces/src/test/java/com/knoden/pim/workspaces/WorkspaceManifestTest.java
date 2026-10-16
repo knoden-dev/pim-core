@@ -29,15 +29,35 @@ class WorkspaceManifestTest {
                 .extracting(WorkspaceManifest::name).isEqualTo("Just my diary");
     }
 
-    // Manifests written before the name was stored.
+    // Manifests written before the name was stored (pim-desktop #5).
     @Test
-    void readFrom_noName_isNamedByItsId(@TempDir Path tempDir) throws IOException {
-        Path path = tempDir.resolve("personal.properties");
+    void readFrom_noName_isNamedAfterItsIdMadeReadable(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("just-my-diary.properties");
         java.nio.file.Files.writeString(path,
-                "pim.workspace.version=1\npim.workspace.id=personal\npim.workspace.pimiIds=diary\n");
+                "pim.workspace.version=1\npim.workspace.id=just-my-diary\npim.workspace.pimiIds=diary\n");
 
         assertThat(WorkspaceManifest.readFrom(path, "fallback")).get()
-                .extracting(WorkspaceManifest::name).isEqualTo("personal");
+                .extracting(WorkspaceManifest::name).isEqualTo("Just my diary");
+    }
+
+    // PIM Desktop 0.20 to 0.22 rewrote such a manifest (adding a newly bundled app) with its id as
+    // its name.
+    @Test
+    void readFrom_nameThatIsJustTheId_isNamedAfterItsIdMadeReadable(@TempDir Path tempDir) throws IOException {
+        Path path = tempDir.resolve("home.properties");
+        java.nio.file.Files.writeString(path, "pim.workspace.version=1\npim.workspace.id=home\n"
+                + "pim.workspace.name=home\npim.workspace.pimiIds=diary,notes\n");
+
+        assertThat(WorkspaceManifest.readFrom(path, "fallback")).get()
+                .extracting(WorkspaceManifest::name).isEqualTo("Home");
+    }
+
+    @Test
+    void nameFromId_spacesTheWordsAndCapitalizesTheFirst() {
+        assertThat(WorkspaceManifest.nameFromId("just-my-diary")).isEqualTo("Just my diary");
+        assertThat(WorkspaceManifest.nameFromId("my-week-2")).isEqualTo("My week 2");
+        assertThat(WorkspaceManifest.nameFromId("work")).isEqualTo("Work");
+        assertThat(new WorkspaceManifest("work", List.of()).name()).isEqualTo("Work");
     }
 
     @Test
