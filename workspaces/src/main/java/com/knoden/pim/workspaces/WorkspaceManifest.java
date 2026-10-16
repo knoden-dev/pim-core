@@ -30,8 +30,10 @@ import java.util.Properties;
  * content is missing or blank.
  * <p>
  * {@code name} is what the user typed ("Just my diary"); the id is that name made file-safe
- * ("just-my-diary") and is what screens showed before the name was stored. A manifest without one
- * (written before, or by the two-argument constructor) is named by its id.
+ * ("just-my-diary"). A manifest without a name (written before names were stored, or by the
+ * two-argument constructor) is named after its id made readable ("Just my diary"), and so is one
+ * whose stored name is just its id: PIM Desktop rewrote older manifests with the id as their name.
+ * The typed name of such a workspace is gone; this is the closest one (pim-desktop #5).
  */
 public record WorkspaceManifest(String id, String name, List<String> pimiIds) {
 
@@ -39,13 +41,13 @@ public record WorkspaceManifest(String id, String name, List<String> pimiIds) {
 
     public WorkspaceManifest {
         if (name == null || name.isBlank()) {
-            name = id;
+            name = nameFromId(id);
         }
     }
 
-    /** A workspace named by its id. */
+    /** A workspace named after its id. */
     public WorkspaceManifest(String id, List<String> pimiIds) {
-        this(id, id, pimiIds);
+        this(id, null, pimiIds);
     }
 
     /** The same workspace, keeping its id and name, with these pimis. */
@@ -74,7 +76,14 @@ public record WorkspaceManifest(String id, String name, List<String> pimiIds) {
         List<String> pimiIds = pimiIdsRaw.isBlank()
                 ? List.of()
                 : Arrays.stream(pimiIdsRaw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
-        return Optional.of(new WorkspaceManifest(id, p.getProperty("pim.workspace.name"), pimiIds));
+        String name = p.getProperty("pim.workspace.name");
+        return Optional.of(new WorkspaceManifest(id, id.equals(name) ? null : name, pimiIds));
+    }
+
+    /** The id made readable: "just-my-diary" is "Just my diary", "home" is "Home". */
+    static String nameFromId(String id) {
+        String words = id == null ? "" : id.replace('-', ' ').strip();
+        return words.isEmpty() ? id : Character.toUpperCase(words.charAt(0)) + words.substring(1);
     }
 
     public void writeTo(Path path) throws IOException {
