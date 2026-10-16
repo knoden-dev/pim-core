@@ -59,7 +59,7 @@ build_and_test:
       - "*/build/reports/tests/"
     reports:
       junit: "*/build/test-results/test/*.xml"
-    expire_in: 90 days
+    expire_in: 7 days
 
 # Fails the pipeline on ANY known vulnerability in a locked dependency, from the OSV database
 # (osv.dev: GitHub security advisories, NVD and others). Needs no API key. Every finding must be
@@ -91,7 +91,7 @@ dependency_scan:
     when: always
     paths:
       - build/reports/dependency-check-report.*
-    expire_in: 90 days
+    expire_in: 7 days
 
 # Publishes com.knoden.pim.core:pim-<module> for every module to this project's package registry, only
 # from a v<version> tag (v0.1.0 -> 0.1.0), and only after every gate above has passed. The version
