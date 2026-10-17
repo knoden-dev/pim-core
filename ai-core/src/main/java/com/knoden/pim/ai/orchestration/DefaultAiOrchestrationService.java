@@ -583,13 +583,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Override
     public String summarize(UUID conversationId) {
         log.info("Generating contextual summary execution payload for conversation {}", conversationId);
-        try {
-            String historyText = extractConversationHistory(conversationId);
-            return chat(conversationId, "Summarize the core takeaways of this log sequence concisely:\n" + historyText);
-        } catch (Exception e) {
-            log.error("Failed to generate session summary framework for {}", conversationId, e);
-            return "Summary generation failed.";
-        }
+        // No catch: the caller logs the failure and tells the user, unreachable engine included.
+        String historyText = extractConversationHistory(conversationId);
+        return chat(conversationId, "Summarize the core takeaways of this log sequence concisely:\n" + historyText);
     }
 
     /** The conversation as "User: ..." / "Assistant: ..." lines, the form that's embedded for recall. */

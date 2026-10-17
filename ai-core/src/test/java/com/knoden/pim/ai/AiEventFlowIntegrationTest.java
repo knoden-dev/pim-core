@@ -108,6 +108,31 @@ class AiEventFlowIntegrationTest {
                 .doesNotContain("Connection refused");
     }
 
+    // Ollama stopped is an operating condition, not a bug: one warning line per turn, no stack trace.
+    @Test
+    void anUnreachableModelServerIsLoggedAsOneLineWithoutAStackTrace() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(DefaultAiEventService.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            when(aiService.processQuery(conversationId, "hello", null))
+                    .thenThrow(new IllegalStateException("I/O error", new ConnectException("Connection refused")));
+
+            aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "hello"));
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.WARN);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).endsWith("the AI engine can't be reached");
+        });
+    }
+
     @Test
     void anAppsRecords_goToItsMemory_andAFailureStaysInTheAiModule() {
         aiEventService.onRemember(new com.knoden.pim.events.messages.MemoryMessage.Remember("diary", "k1", "A walk."));
@@ -142,6 +167,17 @@ class AiEventFlowIntegrationTest {
         verifyNoInteractions(aiService);
         assertThat(capturedResponse().text()).isEqualTo("Persona set to \"a historian\" for this conversation.");
         assertThat(conversationSkillGate.resolvePersona(conversationId)).contains("a historian");
+    }
+
+    // Before, a bare "/persona" went to the model as ordinary text.
+    @Test
+    void barePersonaCommandExplainsItselfWithNoModelRoundTrip() {
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona  "));
+
+        verifyNoInteractions(aiService);
+        assertThat(capturedResponse().text())
+                .isEqualTo("Say who I should be after /persona, for example: /persona a patient teacher");
+        assertThat(conversationSkillGate.resolvePersona(conversationId)).isEmpty();
     }
 
     @Test
@@ -237,6 +273,17 @@ class AiEventFlowIntegrationTest {
         UiMessage.Response response = capturedResponse();
         assertThat(response.conversationId()).isEqualTo(conversationId);
         assertThat(response.text()).isEqualTo("Mock Summary");
+    }
+
+    // Before, the orchestration swallowed this into "Summary generation failed.".
+    @Test
+    void summarizeWithTheModelServerUnreachableSaysSo() {
+        when(aiService.generateSummary(conversationId))
+                .thenThrow(new IllegalStateException(new ConnectException("Connection refused")));
+
+        aiEventService.onAiMessageSummarize(new AiMessage.Summarize(conversationId));
+
+        assertThat(capturedResponse().text()).startsWith("I can't reach the AI engine");
     }
 
     @Test

@@ -531,11 +531,13 @@ class DefaultAiOrchestrationServiceTest {
         // Verify interaction
     }
 
+    // A failure reaches the caller, which tells the user (e.g. that the AI engine is down)
+    // instead of answering "Summary generation failed.".
     @Test
-    void testSummarize() {
+    void summarize_letsAFailureReachTheCaller() {
         UUID conversationId = UUID.randomUUID();
-        orchestrationService.summarize(conversationId);
-        // Verify interaction
+        assertThatThrownBy(() -> orchestrationService.summarize(conversationId))
+                .isInstanceOf(RuntimeException.class);
     }
 
     @Test

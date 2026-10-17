@@ -124,7 +124,7 @@ public class DefaultAiService extends BaseAiService {
             return orchestrationService.summarize(conversationId);
         }
         log.warn("OrchestrationService not available. Cannot generate summary.");
-        return "Summary generation not available.";
+        return "I can't make summaries in this setup.";
     }
 
     @Override
