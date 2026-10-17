@@ -144,6 +144,17 @@ class AiEventFlowIntegrationTest {
         assertThat(conversationSkillGate.resolvePersona(conversationId)).contains("a historian");
     }
 
+    // Before, a bare "/persona" went to the model as ordinary text.
+    @Test
+    void barePersonaCommandExplainsItselfWithNoModelRoundTrip() {
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona  "));
+
+        verifyNoInteractions(aiService);
+        assertThat(capturedResponse().text())
+                .isEqualTo("Say who I should be after /persona, for example: /persona a patient teacher");
+        assertThat(conversationSkillGate.resolvePersona(conversationId)).isEmpty();
+    }
+
     @Test
     void configuredDefaultPersonaAppliesWhenNoCommandIssued() {
         when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
@@ -237,6 +248,17 @@ class AiEventFlowIntegrationTest {
         UiMessage.Response response = capturedResponse();
         assertThat(response.conversationId()).isEqualTo(conversationId);
         assertThat(response.text()).isEqualTo("Mock Summary");
+    }
+
+    // Before, the orchestration swallowed this into "Summary generation failed.".
+    @Test
+    void summarizeWithTheModelServerUnreachableSaysSo() {
+        when(aiService.generateSummary(conversationId))
+                .thenThrow(new IllegalStateException(new ConnectException("Connection refused")));
+
+        aiEventService.onAiMessageSummarize(new AiMessage.Summarize(conversationId));
+
+        assertThat(capturedResponse().text()).startsWith("I can't reach the AI engine");
     }
 
     @Test

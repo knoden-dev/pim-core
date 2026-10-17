@@ -24,7 +24,10 @@ import java.util.regex.Pattern;
 @Service
 public class ConversationSkillGate {
 
-    private static final Pattern PERSONA_COMMAND = Pattern.compile("^/persona\\s+(.+)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PERSONA_COMMAND = Pattern.compile("^/persona(?:\\s+(.*))?$", Pattern.CASE_INSENSITIVE);
+
+    static final String PERSONA_USAGE =
+            "Say who I should be after /persona, for example: /persona a patient teacher";
 
     // Keyed by profile AND conversation id, like the conversation store: a client-chosen id alone
     // would let one profile set or clear another profile's persona.
@@ -52,15 +55,19 @@ public class ConversationSkillGate {
 
     /**
      * If {@code input} is a {@code /persona <name>} command (e.g. "/persona a gardener"), stores
-     * it for this conversation and returns a local confirmation — no AI round-trip. Returns empty
-     * for a normal conversational turn.
+     * it for this conversation and returns a local confirmation — no AI round-trip. A bare
+     * {@code /persona} gets the usage instead of going to the model as text. Returns empty for a
+     * normal conversational turn.
      */
     public Optional<String> trySetPersona(UUID conversationId, String input) {
         Matcher matcher = PERSONA_COMMAND.matcher(input.trim());
         if (!matcher.matches()) {
             return Optional.empty();
         }
-        String persona = matcher.group(1).trim();
+        String persona = matcher.group(1) == null ? "" : matcher.group(1).trim();
+        if (persona.isEmpty()) {
+            return Optional.of(PERSONA_USAGE);
+        }
         personaByConversation.put(key(conversationId), persona);
         return Optional.of("Persona set to \"" + persona + "\" for this conversation.");
     }

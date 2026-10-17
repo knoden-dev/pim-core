@@ -80,7 +80,7 @@ public class DefaultAiEventService extends BaseEventService {
 
             send(new UiMessage.Response(message.conversationId(), aiResult, true));
         } catch (Exception e) {
-            log.error("[Messenger] Processing disruption on query execution: {}", e.getMessage(), e);
+            logFailure("Processing disruption on query execution for " + message.conversationId(), e);
             send(new UiMessage.Response(message.conversationId(), replyFor(e, RETRY_REPLY), true));
         }
     }
@@ -128,7 +128,7 @@ public class DefaultAiEventService extends BaseEventService {
             log.info("[Messenger] Save dispatch complete for conversation: {}", message.conversationId());
             narrate("ai", "Remembered.");
         } catch (Exception e) {
-            log.error("[Messenger] Failed to persist conversation {}: {}", message.conversationId(), e.getMessage(), e);
+            logFailure("Failed to persist conversation " + message.conversationId(), e);
             // Without this the user sees only "Remembering..." and believes it was saved.
             narrate("ai", "I couldn't remember this conversation. "
                     + replyFor(e, "Sorry, something went wrong — could you try saving again?"));
@@ -167,7 +167,7 @@ public class DefaultAiEventService extends BaseEventService {
             String summaryText = aiService.generateSummary(message.conversationId());
             send(new UiMessage.Response(message.conversationId(), summaryText, true));
         } catch (Exception e) {
-            log.error("[Messenger] Summary compilation failure for {}: {}", message.conversationId(), e.getMessage(), e);
+            logFailure("Summary compilation failure for " + message.conversationId(), e);
             send(new UiMessage.Response(message.conversationId(),
                     replyFor(e, "Sorry, I couldn't put together a summary just now — could you try again?"), true));
         }
@@ -207,7 +207,7 @@ public class DefaultAiEventService extends BaseEventService {
                             : "I had trouble putting that into a structured response — could you rephrase, or add a bit more detail?",
                     List.of(), false));
         } catch (RuntimeException e) {
-            log.error("[Messenger] Skill '{}' failed for {}", request.skill(), request.conversationId(), e);
+            logFailure("Skill '" + request.skill() + "' failed for " + request.conversationId(), e);
             send(new SkillMessage.Reply(request.conversationId(), request.skill(),
                     replyFor(e, "I encountered an error processing that. Could you please try again?"), List.of(), false));
         }
@@ -219,11 +219,27 @@ public class DefaultAiEventService extends BaseEventService {
      * types in the cause chain, never by message text, and nothing of the exception reaches the user.
      */
     private String replyFor(Throwable failure, String otherwise) {
+        return isUnreachable(failure) ? unreachableReply : otherwise;
+    }
+
+    private static boolean isUnreachable(Throwable failure) {
         for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ConnectException || t instanceof UnknownHostException || t instanceof NoRouteToHostException) {
-                return unreachableReply;
+                return true;
             }
         }
-        return otherwise;
+        return false;
+    }
+
+    /**
+     * An unreachable model server is an operating condition, not a bug: one warning line, no stack
+     * trace (it repeats on every turn while Ollama is stopped). Anything else is logged in full.
+     */
+    private static void logFailure(String what, Throwable failure) {
+        if (isUnreachable(failure)) {
+            log.warn("[Messenger] {}: the AI engine can't be reached", what);
+        } else {
+            log.error("[Messenger] {}", what, failure);
+        }
     }
 }
