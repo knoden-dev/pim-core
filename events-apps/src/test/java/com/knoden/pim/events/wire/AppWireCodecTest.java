@@ -67,6 +67,16 @@ class AppWireCodecTest {
     }
 
     @Test
+    void carriesAFormDialogAndAFormRejection() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        AppUiMessage.FormDialog dialog = new AppUiMessage.FormDialog(UUID.randomUUID(), "Add Chapter", "<div></div>", "Save Chapter");
+        AppUiMessage.FormRejected rejected = new AppUiMessage.FormRejected(UUID.randomUUID(), "Chapter title is required");
+
+        assertEquals(dialog, mapper.readValue(mapper.writeValueAsString(dialog), UiMessage.class));
+        assertEquals(rejected, mapper.readValue(mapper.writeValueAsString(rejected), UiMessage.class));
+    }
+
+    @Test
     void theKernelCodecRefusesFormFields() {
         ModuleDirectoryMessage.Response withForm = new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(
                 new ModuleDescriptor("contacts", "CONTACTS", List.of(), true, false, true,
@@ -81,7 +91,7 @@ class AppWireCodecTest {
         JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
 
         ModuleDescriptor descriptor = new ModuleDescriptor("contacts", "CONTACTS",
-                List.of(new MenuOption("Add Contact", null, true)), true, false, true,
+                List.of(new MenuOption("Add Contact", "/show contacts new")), true, false, true,
                 List.of(new TextFormField("name", "Name", true, false)), true, true, "/show contacts",
                 "ADD CONTACT", true);
         ModuleDirectoryMessage.Response original =

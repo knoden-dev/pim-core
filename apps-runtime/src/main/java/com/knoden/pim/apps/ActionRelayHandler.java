@@ -1,7 +1,9 @@
 package com.knoden.pim.apps;
 
 import com.knoden.pim.events.BaseEventService;
+import com.knoden.pim.events.form.FormField;
 import com.knoden.pim.events.messages.ActionRelayMessage;
+import com.knoden.pim.events.messages.AppUiMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -55,11 +57,20 @@ public class ActionRelayHandler extends BaseEventService {
         send(liveModuleDirectory.get(relay.moduleId()).buildFormSaveMessage(relay.fieldValues()));
     }
 
+    /** A remote client's form submit is checked here, with the same rule the desktop applies
+     * locally ({@link FormField#firstError}), so the browser carries no copy of the field rules;
+     * a refusal goes back to the form as {@link AppUiMessage.FormRejected}. */
     @EventListener
     public void onFormSubmit(ActionRelayMessage.FormSubmit relay) {
         if (!isActive()) return;
         log.info("Relaying FormSubmit action for moduleId={} in its conversation", relay.moduleId());
-        send(liveModuleDirectory.get(relay.moduleId()).buildFormSubmitMessage(relay.conversationId(), relay.fieldValues()));
+        ClientContextHandler handler = liveModuleDirectory.get(relay.moduleId());
+        String error = FormField.firstError(handler.getFormFields(), relay.fieldValues());
+        if (error != null) {
+            send(new AppUiMessage.FormRejected(relay.conversationId(), error));
+            return;
+        }
+        send(handler.buildFormSubmitMessage(relay.conversationId(), relay.fieldValues()));
     }
 
     @EventListener

@@ -88,9 +88,10 @@ public final class FormViewRenderer {
         html.append("<div class=\"pf-bar\"><span class=\"pf-bar-title\">")
                 .append(OutputAreaHtml.escape(panelTitle)).append("</span></div>");
 
-        if (error != null && !error.isBlank()) {
-            html.append("<div class=\"pf-error\">").append(OutputAreaHtml.escape(error)).append("</div>");
-        }
+        // Always present, hidden when empty: a client shows a FormRejected's error here in place.
+        boolean hasError = error != null && !error.isBlank();
+        html.append("<div class=\"pf-error\"").append(hasError ? "" : " hidden").append(">")
+                .append(hasError ? OutputAreaHtml.escape(error) : "").append("</div>");
 
         boolean anySuggestions = false;
         for (FormField field : fields) {

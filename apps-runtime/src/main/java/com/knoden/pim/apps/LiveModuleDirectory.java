@@ -11,7 +11,6 @@ import org.springframework.stereotype.Component;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
@@ -73,15 +72,14 @@ public class LiveModuleDirectory {
 
     private ModuleDescriptor describe(PimModule module) {
         ContextHandler handler = module.getContextHandler();
-        Set<String> formTriggerLabels = Set.copyOf(handler.getFormTriggerOptions());
         Map<String, String> optionCommands = handler.getOptionCommands();
         Map<String, List<String>> optionSubmenus = handler.getOptionSubmenus();
         List<MenuOption> options = handler.getOptions().stream()
                 .map(option -> {
                     List<MenuOption> children = optionSubmenus.getOrDefault(option, List.of()).stream()
-                            .map(child -> new MenuOption(child, optionCommands.get(child), formTriggerLabels.contains(child)))
+                            .map(child -> new MenuOption(child, optionCommands.get(child)))
                             .toList();
-                    return new MenuOption(option, optionCommands.get(option), formTriggerLabels.contains(option), children);
+                    return new MenuOption(option, optionCommands.get(option), children);
                 })
                 .toList();
         return new ModuleDescriptor(module.getModuleId(), handler.getPanelTitle(), options,

@@ -90,4 +90,14 @@ class FormFieldValidationTest {
         assertThat(field.validate("a@b.com, c@d.com")).isNull();
         assertThat(field.validate("a@b.com, bad")).isEqualTo("Email(s) must be a valid email");
     }
+
+    @Test
+    void firstError_isTheFirstFieldThatRefusesItsValue_aMissingKeyCountingAsBlank() {
+        List<FormField> fields = List.of(new TextFormField("heading", "Chapter title", true, false),
+                new DateFormField("on", "Date", true, false));
+
+        assertThat(FormField.firstError(fields, java.util.Map.of("on", "2026-10-17"))).isEqualTo("Chapter title is required");
+        assertThat(FormField.firstError(fields, java.util.Map.of("heading", "The Walk", "on", "soon"))).isNotNull();
+        assertThat(FormField.firstError(fields, java.util.Map.of("heading", "The Walk", "on", "2026-10-17"))).isNull();
+    }
 }

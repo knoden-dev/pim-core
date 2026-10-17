@@ -56,11 +56,6 @@ public interface ContextHandler {
         return buildFormSaveMessage(fieldValues);
     }
 
-    /** Which of {@link #getOptions()}'s labels should open the structured-form dialog on click
-     * instead of being submitted as free text (the UI layer's MenuOption#opensForm reads this).
-     * Only meaningful when {@link #hasStructuredForm()} is true. */
-    default List<String> getFormTriggerOptions() { return List.of(); }
-
     /** Maps an {@link #getOptions()} label to a literal command string to send on click (the UI
      * layer's MenuOption#command reads this), instead of submitting the label itself as free text
      * — e.g. Calendar's "View Day" -&gt; "/show day". Labels with no entry here fall back to being
@@ -70,7 +65,7 @@ public interface ContextHandler {
     /** Maps a parent {@link #getOptions()} label to an ordered list of child option labels,
      * rendered as a one-level submenu instead of the parent itself being directly actionable
      * (e.g. Mail's "Accounts" -&gt; Scan, configured account names). Each child label still resolves
-     * through the same {@link #getOptionCommands()}/{@link #getFormTriggerOptions()} maps as any
+     * through the same {@link #getOptionCommands()} map as any
      * top-level option; the parent gets no entry in either since clicking it only opens the
      * submenu. */
     default Map<String, List<String>> getOptionSubmenus() { return Map.of(); }
