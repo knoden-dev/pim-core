@@ -1,6 +1,7 @@
 package com.knoden.pim.events.view;
 
 import com.knoden.pim.events.form.DateFormField;
+import com.knoden.pim.events.form.DateTimeFormField;
 import com.knoden.pim.events.form.EmailFormField;
 import com.knoden.pim.events.form.FileFormField;
 import com.knoden.pim.events.form.FormField;
@@ -160,6 +161,9 @@ public final class FormViewRenderer {
 
         /** Plain text box with a format hint, same reasoning as {@link #visitDate}. */
         @Override public String visitTime(TimeFormField field) { return input("text", field, "HH:mm"); }
+
+        /** Plain text box with a format hint, same reasoning as {@link #visitDate}. */
+        @Override public String visitDateTime(DateTimeFormField field) { return input("text", field, "YYYY-MM-DD HH:mm"); }
 
         @Override
         public String visitMultilineText(MultilineTextFormField field) {

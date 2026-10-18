@@ -62,15 +62,16 @@ public interface AppUiMessage extends UiMessage {
 
     /**
      * A form an app shows: its HTML (from {@code events.view.FormViewRenderer}, every control a
-     * {@code .pf-in} keyed by {@code data-k}) and the label of the button that submits it. The two
-     * kinds differ only in how the client frames the same HTML - in the output area
+     * {@code .pf-in} keyed by {@code data-k}) and the label of the button that submits it. An app's
+     * own forms differ only in how the client frames the same HTML - in the output area
      * ({@link FormView}) or in a popup ({@link FormDialog}) - and both are submitted the same way:
      * the client collects the {@code .pf-in} values and sends the context's
      * {@code buildFormSubmitMessage}, after checking them against its {@code getFormFields()}
      * ({@link com.knoden.pim.events.form.FormField#firstError}); a refused submit comes back as
-     * {@link FormRejected}.
+     * {@link FormRejected}. A skill's {@link AdHocForm} is collected the same way but goes back as
+     * {@link ActionRelayMessage.AdHocFormSubmit}, checked by the engine.
      */
-    sealed interface Form extends AppUiMessage permits FormView, FormDialog {
+    sealed interface Form extends AppUiMessage permits FormView, FormDialog, AdHocForm {
         UUID conversationId();
         String html();
         String submitLabel();
@@ -98,6 +99,15 @@ public interface AppUiMessage extends UiMessage {
      * page button both send the command its Messenger answers with this, so there is one form.
      */
     record FormDialog(UUID conversationId, String title, String html, String submitLabel) implements Form {}
+
+    /**
+     * Any Module -&gt; UI: a form a skill generated to ask for several details at once, shown like a
+     * {@link FormDialog}. It is used once: the client sends its values back as
+     * {@link ActionRelayMessage.AdHocFormSubmit} with this {@code formId}, which the engine checks
+     * against the fields it made the form from, and the answers become the user's next turn in the
+     * conversation. Cancel just closes it. An app's own stored forms never come this way.
+     */
+    record AdHocForm(UUID conversationId, UUID formId, String title, String html, String submitLabel) implements Form {}
 
     /**
      * UI-side check refused a form submit (a required field empty, a date that isn't one): show

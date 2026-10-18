@@ -59,6 +59,17 @@ class FormFieldValidationTest {
     }
 
     @Test
+    void dateTimeField_TakesIsoOrASpaceBetweenDateAndTime() {
+        DateTimeFormField field = new DateTimeFormField("start", "Start", true, false);
+
+        assertThat(field.validate("2026-10-27T14:30")).isNull();
+        assertThat(field.validate("2026-10-27 14:30")).isNull();
+        assertThat(field.validate("2026-10-27")).isEqualTo("Start must be a valid date and time (YYYY-MM-DD HH:mm)");
+        assertThat(field.validate("next Tuesday")).isEqualTo("Start must be a valid date and time (YYYY-MM-DD HH:mm)");
+        assertThat(DateTimeFormField.parse(" 2026-10-27 14:30 ")).isEqualTo(java.time.LocalDateTime.of(2026, 10, 27, 14, 30));
+    }
+
+    @Test
     void emailField_RejectsMalformedAddress() {
         EmailFormField field = new EmailFormField("email", "Email", false, false);
 

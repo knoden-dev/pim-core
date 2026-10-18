@@ -51,7 +51,7 @@ class AislSkillAdapterTest {
         assertThat(bean.lastInput).isEqualTo("USER: Today was good");
         assertThat(bean.lastPerson).isEmpty();
         assertThat(bean.lastStyle).isEmpty();
-        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of("more?"), false));
+        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of("more?"), false, null));
     }
 
     @Test
@@ -63,7 +63,7 @@ class AislSkillAdapterTest {
         ConversationResponse response = adapter.invoke("diaristSkill", List.of(
                 new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")));
 
-        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), true));
+        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), true, null));
     }
 
     // A skill with a field of its own beyond the envelope: the envelope still parses, and the
@@ -79,8 +79,27 @@ class AislSkillAdapterTest {
                 new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "2h on the API")),
                 java.util.Map.of());
 
-        assertThat(output.response()).isEqualTo(new ConversationResponse("Logged it.", List.of(), false));
+        assertThat(output.response()).isEqualTo(new ConversationResponse("Logged it.", List.of(), false, null));
         assertThat(output.json()).startsWith("{").contains("\"proposedIntent\"").doesNotContain("```");
+    }
+
+    // A form as local models write it (the probe of 2026-10-18): fenced, a type outside the list,
+    // a field with no options; it parses as given and the AI module sorts out what is usable.
+    @Test
+    void invokeWithJson_parsesTheFormASkillAskedFor() {
+        FakeGeneratedSkill bean = new FakeGeneratedSkill("```json\n{\"form\":{\"title\":\"New meeting\",\"fields\":["
+                + "{\"name\":\"title\",\"label\":\"What is it?\",\"type\":\"text\",\"required\":true,\"options\":[],\"value\":null},"
+                + "{\"name\":\"start\",\"label\":\"When?\",\"type\":\"datetime\",\"required\":true}]},"
+                + "\"editedMarkdown\":\"A few details are needed.\",\"followUpQuestions\":[\"What is it?\"],\"skillFinished\":false}\n```");
+        when(context.getBean("calendarSkill")).thenReturn(bean);
+
+        ConversationResponse.AskForm form = adapter.invokeWithJson("calendarSkill", List.of(
+                new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "Set up a meeting")),
+                java.util.Map.of()).response().form();
+
+        assertThat(form.title()).isEqualTo("New meeting");
+        assertThat(form.fields()).extracting(ConversationResponse.AskField::type).containsExactly("text", "datetime");
+        assertThat(form.fields().get(1).options()).isNull();
     }
 
     @Test
@@ -120,7 +139,7 @@ class AislSkillAdapterTest {
         ConversationResponse response = adapter.invoke("diaristSkill", List.of(
                 new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")));
 
-        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), false));
+        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), false, null));
         assertThat(bean.callCount).isEqualTo(2);
     }
 
@@ -149,7 +168,7 @@ class AislSkillAdapterTest {
         ConversationResponse response = adapter.invoke("diaristSkill", List.of(
                 new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")));
 
-        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), false));
+        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), false, null));
         assertThat(bean.callCount).isEqualTo(1);
     }
 
@@ -164,7 +183,7 @@ class AislSkillAdapterTest {
         AislSkillAdapter.SkillOutput output = adapter.invokeWithJson("authorSkill", List.of(
                 new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")), java.util.Map.of());
 
-        assertThat(output.response()).isEqualTo(new ConversationResponse("Drafted {and} [kept].", List.of("Next?"), false));
+        assertThat(output.response()).isEqualTo(new ConversationResponse("Drafted {and} [kept].", List.of("Next?"), false, null));
         assertThat(output.json()).endsWith("}}");
         assertThat(bean.callCount).isEqualTo(1);
     }
@@ -187,7 +206,7 @@ class AislSkillAdapterTest {
         ConversationResponse response = adapter.invoke("diaristSkill", List.of(
                 new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")));
 
-        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), false));
+        assertThat(response).isEqualTo(new ConversationResponse("draft", List.of(), false, null));
         assertThat(bean.callCount).isEqualTo(2);
     }
 

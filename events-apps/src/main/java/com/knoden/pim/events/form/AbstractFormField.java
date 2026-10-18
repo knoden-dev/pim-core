@@ -18,7 +18,7 @@ package com.knoden.pim.events.form;
  */
 public abstract sealed class AbstractFormField implements FormField
         permits TextFormField, MultilineTextFormField, NumberFormField, DateFormField,
-        TimeFormField, EmailFormField, PhoneFormField, SelectFormField, PasswordFormField, FileFormField {
+        TimeFormField, DateTimeFormField, EmailFormField, PhoneFormField, SelectFormField, PasswordFormField, FileFormField {
 
     private final String key;
     private final String label;

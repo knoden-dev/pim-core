@@ -47,6 +47,18 @@ class AppWireCodecTest {
     }
 
     @Test
+    void carriesAnAdHocFormAndItsAnswers() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        AppUiMessage.AdHocForm form = new AppUiMessage.AdHocForm(UUID.randomUUID(), UUID.randomUUID(),
+                "New meeting", "<div class=\"pf\"></div>", "Send");
+        ActionRelayMessage.AdHocFormSubmit answers = new ActionRelayMessage.AdHocFormSubmit("calendar",
+                form.conversationId(), form.formId(), java.util.Map.of("title", "Dentist"));
+
+        assertEquals(form, mapper.readValue(mapper.writeValueAsString(form), UiMessage.class));
+        assertEquals(answers, mapper.readValue(mapper.writeValueAsString(answers), EventMessage.class));
+    }
+
+    @Test
     void carriesASaveWithItsConversation() {
         JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
         ActionRelayMessage.SaveInConversation original =
