@@ -65,6 +65,11 @@ subprojects {
         isReproducibleFileOrder = true
     }
 
+    // The license travels with every jar (classes, sources, javadoc), not only with the repository.
+    tasks.withType<Jar>().configureEach {
+        metaInf { from(rootProject.files("LICENSE", "NOTICE")) }
+    }
+
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
     }
