@@ -109,6 +109,15 @@ class FormViewRendererTest {
         assertThat(html).contains("<div class=\"pf-error\">Start time is required</div>");
     }
 
+    // A client shows a FormRejected's error in place, so the slot is there even with no error.
+    @Test
+    void withNoError_theErrorSlotIsThereButHidden() {
+        String html = FormViewRenderer.render("Author", List.of(new TextFormField("heading", "Chapter title", true, false)),
+                Map.of(), null);
+
+        assertThat(html).contains("<div class=\"pf-error\" hidden></div>");
+    }
+
     @Test
     void render_EscapesFieldDerivedText() {
         List<FormField> nasty = List.of(new TextFormField("x", "A <b> & \"q\"", false, false));

@@ -61,6 +61,22 @@ public interface AppUiMessage extends UiMessage {
     record ItemView(UUID conversationId, String html) implements AppUiMessage {}
 
     /**
+     * A form an app shows: its HTML (from {@code events.view.FormViewRenderer}, every control a
+     * {@code .pf-in} keyed by {@code data-k}) and the label of the button that submits it. The two
+     * kinds differ only in how the client frames the same HTML - in the output area
+     * ({@link FormView}) or in a popup ({@link FormDialog}) - and both are submitted the same way:
+     * the client collects the {@code .pf-in} values and sends the context's
+     * {@code buildFormSubmitMessage}, after checking them against its {@code getFormFields()}
+     * ({@link com.knoden.pim.events.form.FormField#firstError}); a refused submit comes back as
+     * {@link FormRejected}.
+     */
+    sealed interface Form extends AppUiMessage permits FormView, FormDialog {
+        UUID conversationId();
+        String html();
+        String submitLabel();
+    }
+
+    /**
      * Any Module -&gt; UI: show this form's HTML in the output area <b>and</b> make it the active
      * input surface. While it's shown the persistent omni text box is disabled; the SUBMIT button
      * (labelled {@code submitLabel}, e.g. "Log Work") collects the form's fields and CLEAR blanks
@@ -73,7 +89,22 @@ public interface AppUiMessage extends UiMessage {
      * banner (values preserved) on failure, or hands a valid map to {@code buildFormSaveMessage}.
      * conversationId is matched against the active session the same way {@link UiMessage.Response} is.
      */
-    record FormView(UUID conversationId, String html, String submitLabel) implements AppUiMessage {}
+    record FormView(UUID conversationId, String html, String submitLabel) implements Form {}
+
+    /**
+     * Any Module -&gt; UI: show this form in a popup titled {@code title}, with {@code submitLabel}
+     * and Cancel buttons; the output area and the omni box stay as they are. The popup closes on a
+     * submit and reopens with the error on a {@link FormRejected}. An app's menu entry and its
+     * page button both send the command its Messenger answers with this, so there is one form.
+     */
+    record FormDialog(UUID conversationId, String title, String html, String submitLabel) implements Form {}
+
+    /**
+     * UI-side check refused a form submit (a required field empty, a date that isn't one): show
+     * {@code error} on the form that was submitted, with its values kept. Sent by the engine for a
+     * remote client's submit, so the browser needs no copy of the field rules.
+     */
+    record FormRejected(UUID conversationId, String error) implements AppUiMessage {}
 
     /**
      * Any Module -&gt; UI: open this local file with the operating system's default handler for

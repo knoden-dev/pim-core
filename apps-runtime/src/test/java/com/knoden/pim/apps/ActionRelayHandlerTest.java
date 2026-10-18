@@ -1,6 +1,8 @@
 package com.knoden.pim.apps;
 
+import com.knoden.pim.events.form.TextFormField;
 import com.knoden.pim.events.messages.ActionRelayMessage;
+import com.knoden.pim.events.messages.AppUiMessage;
 import com.knoden.pim.events.messages.AiMessage;
 import com.knoden.pim.events.messages.EventMessage;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -98,6 +101,22 @@ class ActionRelayHandlerTest {
 
         verify(publisher).publishEvent(built);
         verify(realHandler, never()).buildFormSaveMessage(fieldValues);
+    }
+
+    // The browser has no copy of the field rules: the engine checks a remote submit and says why.
+    @Test
+    void onFormSubmit_withAFieldThatRefusesItsValue_rejectsItAndBuildsNothing() {
+        when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
+        ClientContextHandler realHandler = mock(ClientContextHandler.class);
+        UUID conversationId = UUID.randomUUID();
+        Map<String, String> fieldValues = Map.of("text", "Their was a dog.");
+        when(liveModuleDirectory.get("author")).thenReturn(realHandler);
+        when(realHandler.getFormFields()).thenReturn(List.of(new TextFormField("heading", "Chapter title", true, false)));
+
+        handler.onFormSubmit(new ActionRelayMessage.FormSubmit("author", conversationId, fieldValues));
+
+        verify(publisher).publishEvent(new AppUiMessage.FormRejected(conversationId, "Chapter title is required"));
+        verify(realHandler, never()).buildFormSubmitMessage(conversationId, fieldValues);
     }
 
     @Test
