@@ -5,6 +5,7 @@ import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.skill.SkillOutputException;
 import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.pim.events.data.ConversationTurn;
+import com.knoden.pim.events.data.FormRequest;
 import com.knoden.pim.events.messages.SkillMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,7 +61,7 @@ class SkillInvokeTest {
         Map<String, String> params = Map.of("style", "noir");
         when(adapter.invokeWithJson(eq("diaristSkill"), eq(history), eq(params)))
                 .thenReturn(new AislSkillAdapter.SkillOutput(
-                        new ConversationResponse("A long day, in shadows.", List.of("What made it long?"), false), "{}"));
+                        new ConversationResponse("A long day, in shadows.", List.of("What made it long?"), false, null), "{}"));
 
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "diaristSkill", history, params));
 
@@ -75,7 +76,7 @@ class SkillInvokeTest {
     @Test
     void noParams_areSentAsEmpty() {
         when(adapter.invokeWithJson(eq("counselorSkill"), anyList(), eq(Map.of())))
-                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("ok", List.of(), true), "{}"));
+                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("ok", List.of(), true, null), "{}"));
 
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "counselorSkill", history, null));
 
@@ -87,11 +88,47 @@ class SkillInvokeTest {
     void theSkillsWholeAnswerTravelsAsJson() {
         String json = "{\"editedMarkdown\":\"Logged.\",\"proposedIntent\":{\"intentType\":\"LOG_WORK\"}}";
         when(adapter.invokeWithJson(any(), anyList(), anyMap()))
-                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("Logged.", List.of(), false), json));
+                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("Logged.", List.of(), false, null), json));
 
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "workLogSkill", history, Map.of()));
 
         assertThat(reply().skillJson()).isEqualTo(json);
+    }
+
+    // Several details missing: the form asks them, so the questions the model repeated as
+    // follow-ups are dropped; a field the model gave no name is left out.
+    @Test
+    void aFormComesWithTheReply_andItsQuestionsAreNotAskedTwice() {
+        ConversationResponse.AskForm form = new ConversationResponse.AskForm("New meeting", java.util.Arrays.asList(
+                new ConversationResponse.AskField("title", "What is it?", "text", true, null, "Dentist"),
+                new ConversationResponse.AskField(" ", "Nameless", "text", false, null, null),
+                null,
+                new ConversationResponse.AskField("start", "When?", "datetime", true, List.of(), null)));
+        when(adapter.invokeWithJson(any(), anyList(), anyMap())).thenReturn(new AislSkillAdapter.SkillOutput(
+                new ConversationResponse("A few details are needed.", List.of("What is it?", "When?"), false, form), "{}"));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "calendarSkill", history, Map.of()));
+
+        SkillMessage.Reply reply = reply();
+        assertThat(reply.followUpQuestions()).isEmpty();
+        assertThat(reply.form().title()).isEqualTo("New meeting");
+        assertThat(reply.form().fields()).extracting(FormRequest.Field::name).containsExactly("title", "start");
+        assertThat(reply.form().fields().getFirst().value()).isEqualTo("Dentist");
+    }
+
+    // A form with nothing usable in it is no form: the reply keeps its follow-ups.
+    @Test
+    void aFormWithNoNamedFields_isNoForm() {
+        ConversationResponse.AskForm form = new ConversationResponse.AskForm("Empty",
+                List.of(new ConversationResponse.AskField(null, "Who?", "text", true, null, null)));
+        when(adapter.invokeWithJson(any(), anyList(), anyMap())).thenReturn(new AislSkillAdapter.SkillOutput(
+                new ConversationResponse("Who is it with?", List.of("Who?"), false, form), "{}"));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "calendarSkill", history, Map.of()));
+
+        SkillMessage.Reply reply = reply();
+        assertThat(reply.form()).isNull();
+        assertThat(reply.followUpQuestions()).containsExactly("Who?");
     }
 
     @Test

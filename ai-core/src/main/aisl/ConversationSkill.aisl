@@ -73,6 +73,23 @@ Do not include conversational text before or after the JSON."
         field(editedMarkdown) = String
         field(followUpQuestions) = List<String>
         field(skillFinished) = boolean
+        // An ad hoc form, when the skill needs several details at once (see FormRequest). Every
+        // part is nullable: it comes from the model, and the AI module keeps only what is usable.
+        field(form) = AskForm?
+
+        object(AskForm) {
+            field(title) = String?
+            field(fields) = List<AskField>?
+        }
+
+        object(AskField) {
+            field(name) = String?
+            field(label) = String?
+            field(type) = String?
+            field(required) = boolean
+            field(options) = List<String>?
+            field(value) = String?
+        }
     }
 
     action clarify {

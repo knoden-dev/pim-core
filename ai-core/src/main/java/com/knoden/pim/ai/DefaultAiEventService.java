@@ -1,10 +1,12 @@
 package com.knoden.pim.ai;
 
 import com.knoden.pim.ai.skill.AislSkillAdapter;
+import com.knoden.pim.ai.skill.AskForms;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.skill.SkillOutputException;
 import com.knoden.pim.ai.vector.AppMemoryService;
 import com.knoden.pim.events.data.ConversationResponse;
+import com.knoden.pim.events.data.FormRequest;
 import com.knoden.pim.events.BaseEventService;
 import com.knoden.pim.events.messages.AiMessage;
 import com.knoden.pim.events.messages.MemoryMessage;
@@ -196,8 +198,11 @@ public class DefaultAiEventService extends BaseEventService {
         try {
             AislSkillAdapter.SkillOutput output = aislSkillAdapter.invokeWithJson(request.skill(), request.conversationHistory(), params);
             ConversationResponse response = output.response();
+            FormRequest form = AskForms.from(response.form());
+            // Models repeat a form's questions as follow-ups; the form already asks them.
+            List<String> followUps = form == null ? List.copyOf(response.followUpQuestions()) : List.of();
             send(new SkillMessage.Reply(request.conversationId(), request.skill(), response.editedMarkdown(),
-                    List.copyOf(response.followUpQuestions()), response.skillFinished(), output.json()));
+                    followUps, response.skillFinished(), output.json(), form));
         } catch (SkillOutputException e) {
             // The model answered in prose instead of the JSON envelope - common with small local
             // models when a clarifying question is called for. That prose is usually a good answer.

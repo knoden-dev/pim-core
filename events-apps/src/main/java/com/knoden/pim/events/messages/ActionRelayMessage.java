@@ -16,7 +16,8 @@ import java.util.UUID;
  */
 public sealed interface ActionRelayMessage extends ClientRequest
         permits ActionRelayMessage.Save, ActionRelayMessage.SaveInConversation, ActionRelayMessage.FormSave,
-        ActionRelayMessage.FormSubmit, ActionRelayMessage.Submit, ActionRelayMessage.Clear, ActionRelayMessage.Close {
+        ActionRelayMessage.FormSubmit, ActionRelayMessage.AdHocFormSubmit, ActionRelayMessage.Submit,
+        ActionRelayMessage.Clear, ActionRelayMessage.Close {
 
     record Save(String moduleId, String payload) implements ActionRelayMessage {}
 
@@ -33,6 +34,12 @@ public sealed interface ActionRelayMessage extends ClientRequest
      * record (Documents' Edit form) knows which one by the conversation. A client that only sends
      * {@link FormSave} still gets the conversation-less save. */
     record FormSubmit(String moduleId, UUID conversationId, Map<String, String> fieldValues) implements ActionRelayMessage {}
+
+    /** The values of an {@link AppUiMessage.AdHocForm}, local and remote alike: the engine checks
+     * them against the fields that form was made from (kept for this profile and conversation
+     * only) and hands them to the app as the user's next turn ({@code buildSubmitMessage}). */
+    record AdHocFormSubmit(String moduleId, UUID conversationId, UUID formId, Map<String, String> fieldValues)
+            implements ActionRelayMessage {}
 
     record Submit(String moduleId, UUID conversationId, String payload) implements ActionRelayMessage {}
 

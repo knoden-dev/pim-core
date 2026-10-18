@@ -1,6 +1,7 @@
 package com.knoden.pim.events.messages;
 
 import com.knoden.pim.events.data.ConversationTurn;
+import com.knoden.pim.events.data.FormRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -36,13 +37,23 @@ public sealed interface SkillMessage extends EventMessage
      * fields of its own beyond the envelope (Worklog's {@code proposedIntent}, say): the app that
      * owns the skill reads them, so the AI module never needs an app's types. Null when the skill
      * didn't answer in JSON (a failure, or plain prose kept as {@code text}).
+     * <p>
+     * {@code form} is set when the skill needs several details from the user: an ad hoc form
+     * asking for all of them at once, which the app layer shows and whose answers come back as the
+     * user's next turn. A reply with a form has no {@code followUpQuestions}: the form asks them.
      */
     record Reply(UUID conversationId, String skill, String text, List<String> followUpQuestions,
-                 boolean finished, String skillJson) implements SkillMessage {
+                 boolean finished, String skillJson, FormRequest form) implements SkillMessage {
 
         /** A reply with no JSON: the envelope fields only. */
         public Reply(UUID conversationId, String skill, String text, List<String> followUpQuestions, boolean finished) {
-            this(conversationId, skill, text, followUpQuestions, finished, null);
+            this(conversationId, skill, text, followUpQuestions, finished, null, null);
+        }
+
+        /** A reply with no form. */
+        public Reply(UUID conversationId, String skill, String text, List<String> followUpQuestions,
+                     boolean finished, String skillJson) {
+            this(conversationId, skill, text, followUpQuestions, finished, skillJson, null);
         }
     }
 

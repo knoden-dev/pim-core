@@ -13,6 +13,7 @@ public interface FormFieldVisitor<R> {
     R visitNumber(NumberFormField field);
     R visitDate(DateFormField field);
     R visitTime(TimeFormField field);
+    R visitDateTime(DateTimeFormField field);
     R visitEmail(EmailFormField field);
     R visitPhone(PhoneFormField field);
     R visitSelect(SelectFormField field);
