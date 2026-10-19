@@ -23,6 +23,13 @@ tenant row, no fallback identity, no client-sendable operator commands. See `UPS
 
 Licensed AGPL-3.0 (`LICENSE`, `NOTICE`).
 
+## Where it comes from
+
+The shared engine in this repository is part of the successor to the original **Knoden PIM** (<https://gitlab.com/knoden/pim>), which was
+archived in October 2026. That repository is kept exactly as it is, as the historical version: its
+code, releases and downloads stay available and still run, but it gets no more changes.
+Development continues here and in the other `knoden/pim-*` repositories.
+
 ## Using it
 
 The artifacts are in this project's public GitLab package registry, and depend on
