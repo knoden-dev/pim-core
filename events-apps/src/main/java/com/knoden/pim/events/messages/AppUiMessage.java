@@ -101,11 +101,13 @@ public interface AppUiMessage extends UiMessage {
     record FormDialog(UUID conversationId, String title, String html, String submitLabel) implements Form {}
 
     /**
-     * Any Module -&gt; UI: a form a skill generated to ask for several details at once, shown like a
-     * {@link FormDialog}. It is used once: the client sends its values back as
-     * {@link ActionRelayMessage.AdHocFormSubmit} with this {@code formId}, which the engine checks
-     * against the fields it made the form from, and the answers become the user's next turn in the
-     * conversation. Cancel just closes it. An app's own stored forms never come this way.
+     * Any Module -&gt; UI: a form a skill generated to ask for several details at once, shown in the
+     * conversation, under the AI's reply (pages, not popups). It is used once: the client sends its
+     * values back as {@link ActionRelayMessage.AdHocFormSubmit} with this {@code formId}, which the
+     * engine checks against the fields it made the form from, and the answers become the user's
+     * next turn in the conversation. A refusal comes back as this same form (same {@code formId})
+     * filled with what was typed and the error shown, to show in place of the one sent; a form no
+     * longer open is a {@link FormRejected}. An app's own stored forms never come this way.
      */
     record AdHocForm(UUID conversationId, UUID formId, String title, String html, String submitLabel) implements Form {}
 
