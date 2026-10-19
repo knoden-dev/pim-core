@@ -11,8 +11,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Worker: the fields of every ad hoc form still open, so its submit is checked against the fields
- * it was made from and nothing else. Conversation and form ids come from clients, so a form is
+ * Worker: the title and fields of every ad hoc form still open, so its submit is checked against
+ * the fields it was made from and nothing else, and a refusal can show the same form again. Conversation and form ids come from clients, so a form is
  * always kept under its profile too: another profile sending the same ids finds nothing. A form is
  * taken out when it is answered; one left unanswered (cancelled, or the window closed) is dropped
  * once its profile has {@link #MAX_OPEN_PER_PROFILE} newer ones, so the store stays small.
@@ -24,10 +24,17 @@ public class AdHocFormStore {
 
     private record Key(String profileId, UUID conversationId, UUID formId) {}
 
-    private final Map<Key, List<FormField>> open = new LinkedHashMap<>();
+    /** An open form: its title and the fields it was made from. */
+    public record OpenForm(String title, List<FormField> fields) {
+        public OpenForm {
+            fields = List.copyOf(fields);
+        }
+    }
 
-    public synchronized void put(String profileId, UUID conversationId, UUID formId, List<FormField> fields) {
-        open.put(new Key(profileId, conversationId, formId), List.copyOf(fields));
+    private final Map<Key, OpenForm> open = new LinkedHashMap<>();
+
+    public synchronized void put(String profileId, UUID conversationId, UUID formId, OpenForm form) {
+        open.put(new Key(profileId, conversationId, formId), form);
         long count = open.keySet().stream().filter(k -> k.profileId().equals(profileId)).count();
         for (Iterator<Key> oldest = open.keySet().iterator(); count > MAX_OPEN_PER_PROFILE && oldest.hasNext(); ) {
             if (oldest.next().profileId().equals(profileId)) {
@@ -37,8 +44,8 @@ public class AdHocFormStore {
         }
     }
 
-    /** The form's fields, if this profile has it open in that conversation. */
-    public synchronized Optional<List<FormField>> get(String profileId, UUID conversationId, UUID formId) {
+    /** The form, if this profile has it open in that conversation. */
+    public synchronized Optional<OpenForm> get(String profileId, UUID conversationId, UUID formId) {
         return Optional.ofNullable(open.get(new Key(profileId, conversationId, formId)));
     }
 

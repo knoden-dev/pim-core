@@ -60,30 +60,34 @@ public class AdHocFormHandler extends BaseEventService {
         List<FormField> fields = AdHocForms.fields(request);
         String title = request.title() == null || request.title().isBlank() ? DEFAULT_TITLE : request.title().strip();
         UUID formId = UUID.randomUUID();
-        store.put(profileId.get(), reply.conversationId(), formId, fields);
+        store.put(profileId.get(), reply.conversationId(), formId, new AdHocFormStore.OpenForm(title, fields));
         send(new AppUiMessage.AdHocForm(reply.conversationId(), formId, title,
                 FormViewRenderer.render(title, fields, AdHocForms.values(request), null), SUBMIT_LABEL));
     }
 
     /** Checked against the fields this profile's form was made from, with the rule every form
-     * uses ({@link FormField#firstError}); a refusal goes back to the form. Answered once only. */
+     * uses ({@link FormField#firstError}). A refusal sends the same form back (same formId) filled
+     * with what was typed and the error above it, so a client only ever shows a form it was given,
+     * in the conversation. Answered once only; a form no longer open is a {@code FormRejected}. */
     @EventListener
     public void onSubmit(ActionRelayMessage.AdHocFormSubmit submit) {
         if (!isActive()) return;
         Optional<String> profileId = currentProfile.boundProfileId();
-        Optional<List<FormField>> fields = profileId.flatMap(id -> store.get(id, submit.conversationId(), submit.formId()));
-        if (fields.isEmpty()) {
+        Optional<AdHocFormStore.OpenForm> form = profileId.flatMap(id -> store.get(id, submit.conversationId(), submit.formId()));
+        if (form.isEmpty()) {
             send(new AppUiMessage.FormRejected(submit.conversationId(), NO_LONGER_OPEN));
             return;
         }
-        String error = FormField.firstError(fields.get(), submit.fieldValues());
+        List<FormField> fields = form.get().fields();
+        String error = FormField.firstError(fields, submit.fieldValues());
         if (error != null) {
-            send(new AppUiMessage.FormRejected(submit.conversationId(), error));
+            send(new AppUiMessage.AdHocForm(submit.conversationId(), submit.formId(), form.get().title(),
+                    FormViewRenderer.render(form.get().title(), fields, submit.fieldValues(), error), SUBMIT_LABEL));
             return;
         }
         store.remove(profileId.get(), submit.conversationId(), submit.formId());
         log.info("Relaying an ad hoc form's answers to moduleId={} in its conversation", submit.moduleId());
         send(liveModuleDirectory.get(submit.moduleId()).buildSubmitMessage(submit.conversationId(),
-                AdHocForms.answers(fields.get(), submit.fieldValues())));
+                AdHocForms.answers(fields, submit.fieldValues())));
     }
 }

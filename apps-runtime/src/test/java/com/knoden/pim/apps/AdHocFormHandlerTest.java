@@ -107,13 +107,17 @@ class AdHocFormHandlerTest {
     }
 
     @Test
-    void answersThatBreakTheFormsRules_goBackToTheForm() {
+    void answersThatBreakTheFormsRules_comeBackAsTheSameFormFilledWithTheError() {
         AppUiMessage.AdHocForm form = shown();
 
         handler.onSubmit(new ActionRelayMessage.AdHocFormSubmit("calendar", conversationId, form.formId(),
                 Map.of("title", "Dentist", "start", "next Tuesday")));
 
-        assertThat(lastSent(AppUiMessage.FormRejected.class).error()).startsWith("When? must be a valid date and time");
+        AppUiMessage.AdHocForm again = lastSent(AppUiMessage.AdHocForm.class);
+        assertThat(again).isNotSameAs(form);
+        assertThat(again.formId()).isEqualTo(form.formId());
+        assertThat(again.title()).isEqualTo(form.title());
+        assertThat(again.html()).contains("When? must be a valid date and time").contains("Dentist").contains("next Tuesday");
         verify(liveModuleDirectory, never()).get(any());
     }
 
@@ -135,10 +139,10 @@ class AdHocFormHandlerTest {
         AdHocFormStore store = new AdHocFormStore();
         UUID first = UUID.randomUUID();
         UUID others = UUID.randomUUID();
-        store.put("sam", conversationId, first, List.of());
-        store.put("alex", conversationId, others, List.of());
+        store.put("sam", conversationId, first, new AdHocFormStore.OpenForm("A", List.of()));
+        store.put("alex", conversationId, others, new AdHocFormStore.OpenForm("A", List.of()));
         for (int i = 0; i < AdHocFormStore.MAX_OPEN_PER_PROFILE; i++) {
-            store.put("sam", conversationId, UUID.randomUUID(), List.of());
+            store.put("sam", conversationId, UUID.randomUUID(), new AdHocFormStore.OpenForm("A", List.of()));
         }
 
         assertThat(store.get("sam", conversationId, first)).isEmpty();
