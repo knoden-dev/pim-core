@@ -38,6 +38,18 @@ class LiveModuleDirectoryTest {
         assertFalse(descriptor.closeSkipsToNext());
     }
 
+    @Test
+    void leavesOutAModuleNotShownToTheProfileAsking() {
+        ContextHandler adminsOnly = new MinimalHandler() {
+            @Override public boolean shownToCurrentProfile() { return false; }
+        };
+
+        List<ModuleDescriptor> modules = new LiveModuleDirectory(
+                List.of(module("notes", new MinimalHandler()), module("accounts", adminsOnly))).all();
+
+        assertEquals(List.of("notes"), modules.stream().map(ModuleDescriptor::moduleId).toList());
+    }
+
     private static PimModule module(String id, ContextHandler handler) {
         PimModule module = mock(PimModule.class);
         when(module.getModuleId()).thenReturn(id);
