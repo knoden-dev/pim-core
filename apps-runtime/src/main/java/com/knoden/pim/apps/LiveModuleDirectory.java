@@ -9,9 +9,9 @@ import com.knoden.pim.events.module.ModuleDescriptor;
 import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -38,20 +38,24 @@ import java.util.stream.Collectors;
 public class LiveModuleDirectory {
 
     /** "ai" always sorts first (the nav bar's far-left slot - see ModernHudView's index-0-selected
-     * default), everything else alphabetically after it - same ordering guarantee as
+     * default), then the everyday apps alphabetically, then the administration apps
+     * ({@link ContextHandler#administration()}) alphabetically - the same "ai" first as
      * {@code ModuleRegistry} (pim-ui)'s own {@code NAV_ORDER}, kept in sync by hand since it's one line in
      * each of two otherwise-unrelated classes. Plain PimModule beans have no natural order of
      * their own (Spring's injection order isn't a promise), so without this all() would silently
      * hash-order the nav bar and, worse, pick a non-"ai" context as the default-selected one. */
-    private static final Comparator<String> NAV_ORDER =
-            Comparator.comparing((String id) -> !"ai".equals(id)).thenComparing(Comparator.naturalOrder());
+    private static final Comparator<PimModule> NAV_ORDER =
+            Comparator.comparing((PimModule module) -> !"ai".equals(module.getModuleId()))
+                    .thenComparing(module -> module.getContextHandler().administration())
+                    .thenComparing(PimModule::getModuleId);
 
     private final Map<String, PimModule> modulesById;
 
     public LiveModuleDirectory(List<PimModule> modules) {
         this.modulesById = modules.stream()
+                .sorted(NAV_ORDER)
                 .collect(Collectors.toMap(PimModule::getModuleId, Function.identity(), (a, b) -> a,
-                        () -> new TreeMap<>(NAV_ORDER)));
+                        LinkedHashMap::new));
     }
 
     public boolean hasAny() {

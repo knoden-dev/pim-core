@@ -50,6 +50,20 @@ class LiveModuleDirectoryTest {
         assertEquals(List.of("notes"), modules.stream().map(ModuleDescriptor::moduleId).toList());
     }
 
+    @Test
+    void listsAiFirstAndAdministrationAppsLast() {
+        ContextHandler administration = new MinimalHandler() {
+            @Override public boolean administration() { return true; }
+        };
+
+        List<ModuleDescriptor> modules = new LiveModuleDirectory(List.of(module("notes", new MinimalHandler()),
+                module("accounts", administration), module("author", new MinimalHandler()),
+                module("ai", new MinimalHandler()))).all();
+
+        assertEquals(List.of("ai", "author", "notes", "accounts"),
+                modules.stream().map(ModuleDescriptor::moduleId).toList());
+    }
+
     private static PimModule module(String id, ContextHandler handler) {
         PimModule module = mock(PimModule.class);
         when(module.getModuleId()).thenReturn(id);
