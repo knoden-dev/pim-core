@@ -62,10 +62,12 @@ public class LiveModuleDirectory {
         return !modulesById.isEmpty();
     }
 
-    /** The modules shown to the profile bound to this thread ({@link ContextHandler#shownToCurrentProfile}). */
+    /** The modules shown to the profile bound to this thread ({@link ContextHandler#shownToCurrentProfile}),
+     * any it must see first ({@link ContextHandler#opensFirst}) ahead of the rest. */
     public List<ModuleDescriptor> all() {
         return modulesById.values().stream()
                 .filter(module -> module.getContextHandler().shownToCurrentProfile())
+                .sorted(Comparator.comparing((PimModule module) -> !module.getContextHandler().opensFirst()))
                 .map(this::describe)
                 .toList();
     }

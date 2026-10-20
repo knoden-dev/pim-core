@@ -124,4 +124,9 @@ public interface ContextHandler {
      * directory lists those after the everyday apps, so nobody lands on one by default. False by
      * default. */
     default boolean administration() { return false; }
+
+    /** Whether the profile asking must see this app before any other (first-run setup, while it's
+     * pending): the module directory lists it first, ahead of "ai", so a client opens on it.
+     * Asked with that profile bound, like {@link #shownToCurrentProfile()}. False by default. */
+    default boolean opensFirst() { return false; }
 }

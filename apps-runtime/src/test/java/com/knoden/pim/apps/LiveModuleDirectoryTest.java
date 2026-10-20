@@ -64,6 +64,19 @@ class LiveModuleDirectoryTest {
                 modules.stream().map(ModuleDescriptor::moduleId).toList());
     }
 
+    @Test
+    void anAppTheProfileMustSeeFirstIsListedAheadOfAi() {
+        ContextHandler setup = new MinimalHandler() {
+            @Override public boolean opensFirst() { return true; }
+            @Override public boolean administration() { return true; }
+        };
+
+        List<ModuleDescriptor> modules = new LiveModuleDirectory(List.of(module("notes", new MinimalHandler()),
+                module("setup", setup), module("ai", new MinimalHandler()))).all();
+
+        assertEquals(List.of("setup", "ai", "notes"), modules.stream().map(ModuleDescriptor::moduleId).toList());
+    }
+
     private static PimModule module(String id, ContextHandler handler) {
         PimModule module = mock(PimModule.class);
         when(module.getModuleId()).thenReturn(id);

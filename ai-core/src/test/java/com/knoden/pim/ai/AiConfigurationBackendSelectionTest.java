@@ -41,7 +41,7 @@ class AiConfigurationBackendSelectionTest {
     void hostedIsTheDefaultWhenBackendTypeIsUnset() {
         contextRunner.run(context -> {
             assertThat(context).hasSingleBean(ChatModel.class);
-            assertThat(context.getBean(ChatModel.class)).isInstanceOf(OllamaChatModel.class);
+            assertThat(context.getBean(ChatModel.class)).isInstanceOf(ChosenModelChatModel.class);
         });
     }
 
@@ -67,10 +67,10 @@ class AiConfigurationBackendSelectionTest {
         @Bean
         ChatModel chatModel() {
             OllamaApi ollamaApi = OllamaApi.builder().baseUrl("http://localhost:11434").build();
-            return OllamaChatModel.builder()
+            return new ChosenModelChatModel(OllamaChatModel.builder()
                     .ollamaApi(ollamaApi)
                     .options(OllamaChatOptions.builder().model("mistral-nemo:latest").build())
-                    .build();
+                    .build(), new ChatModelChoice("mistral-nemo:latest"));
         }
 
         @ConditionalOnProperty(name = "pim.ai.backend.type", havingValue = "REMOTE")

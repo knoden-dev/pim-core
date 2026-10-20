@@ -105,15 +105,21 @@ public class AiConfiguration {
 
     // matchIfMissing = true so every existing deployment/test that never sets
     // pim.ai.backend.type keeps this exact bean, unchanged - "Hosted model" is the default.
+    /** The Ollama model PIM answers with, changeable while it runs (see ChosenModelChatModel). */
+    @Bean
+    public ChatModelChoice chatModelChoice() {
+        return new ChatModelChoice(model);
+    }
+
     @ConditionalOnProperty(name = "pim.ai.backend.type", havingValue = "HOSTED", matchIfMissing = true)
     @Primary
     @Bean
-    public ChatModel chatModel(OllamaApi ollamaApi) {
-        return OllamaChatModel.builder()
+    public ChatModel chatModel(OllamaApi ollamaApi, ChatModelChoice chatModelChoice) {
+        return new ChosenModelChatModel(OllamaChatModel.builder()
                 .ollamaApi(ollamaApi)
                 .options(OllamaChatOptions.builder().model(model).numPredict(numPredict)
                         .temperature(temperature).numCtx(numCtx).build())
-                .build();
+                .build(), chatModelChoice);
     }
 
     /**
