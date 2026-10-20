@@ -112,4 +112,11 @@ public interface ContextHandler {
      * UI derives it from the module id ("notes" reads "Notes"); an app whose name isn't a
      * capitalized word sets it, e.g. RSS says "RSS". */
     default String navLabel() { return ""; }
+
+    /** Whether the module directory lists this app for the profile asking (it runs with that
+     * profile bound): true by default. An app for some accounts only - the server's account
+     * administration - says false for the others, so their navigation never shows it. Hiding is
+     * presentation, not access control: the app's Messenger must still refuse the others' requests,
+     * since a client can send any module's actions. */
+    default boolean shownToCurrentProfile() { return true; }
 }

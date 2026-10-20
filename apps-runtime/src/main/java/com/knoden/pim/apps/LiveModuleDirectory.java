@@ -58,8 +58,12 @@ public class LiveModuleDirectory {
         return !modulesById.isEmpty();
     }
 
+    /** The modules shown to the profile bound to this thread ({@link ContextHandler#shownToCurrentProfile}). */
     public List<ModuleDescriptor> all() {
-        return modulesById.values().stream().map(this::describe).toList();
+        return modulesById.values().stream()
+                .filter(module -> module.getContextHandler().shownToCurrentProfile())
+                .map(this::describe)
+                .toList();
     }
 
     public ClientContextHandler get(String moduleId) {
