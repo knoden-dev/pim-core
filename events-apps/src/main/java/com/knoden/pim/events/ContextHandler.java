@@ -119,4 +119,9 @@ public interface ContextHandler {
      * presentation, not access control: the app's Messenger must still refuse the others' requests,
      * since a client can send any module's actions. */
     default boolean shownToCurrentProfile() { return true; }
+
+    /** Whether this is an administration app (the server's account administration): the module
+     * directory lists those after the everyday apps, so nobody lands on one by default. False by
+     * default. */
+    default boolean administration() { return false; }
 }
