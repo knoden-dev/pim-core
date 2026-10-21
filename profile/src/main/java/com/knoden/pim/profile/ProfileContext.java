@@ -26,6 +26,23 @@ public final class ProfileContext {
         CURRENT.remove();
     }
 
+    /** Runs {@code work} with {@code profileId} bound, then restores what this thread had before
+     * (even on an exception). For work that no client request started; see {@link ProfileSweep}. */
+    public static void runAs(String profileId, Runnable work) {
+        java.util.Objects.requireNonNull(profileId, "profileId");
+        String previous = CURRENT.get();
+        CURRENT.set(profileId);
+        try {
+            work.run();
+        } finally {
+            if (previous != null) {
+                CURRENT.set(previous);
+            } else {
+                CURRENT.remove();
+            }
+        }
+    }
+
     /** Whether the current unit of work arrived over the STOMP remote gateway rather than the
      * local desktop UI - see this class's own Javadoc for why that's exactly what a bound value
      * here means. A file-path-accepting command (import a contacts/calendar file, export mail,
