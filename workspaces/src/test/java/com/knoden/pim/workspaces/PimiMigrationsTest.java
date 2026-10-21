@@ -1,5 +1,7 @@
 package com.knoden.pim.workspaces;
 
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.Configuration;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +24,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PimiMigrationsTest {
 
@@ -42,24 +45,17 @@ class PimiMigrationsTest {
     }
 
     private Path pimi(Path dir, String id, Map<String, String> scripts) throws IOException {
+        return pimi(dir, id, scripts, Map.of());
+    }
+
+    /** ... and the given grants under db/pimi-grants/<id>/. */
+    private Path pimi(Path dir, String id, Map<String, String> scripts, Map<String, String> grants) throws IOException {
         Files.createDirectories(dir);
         Path path = dir.resolve(id + ".pimi");
         try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(path))) {
-            // Directory entries, as Gradle's jar tasks write them: Flyway finds a location in a
-            // jar through its directory entry.
-            if (!scripts.isEmpty()) {
-                String entry = "";
-                for (String part : (PimiMigrations.LOCATION_PREFIX + id + "/").split("/")) {
-                    entry += part + "/";
-                    jar.putNextEntry(new JarEntry(entry));
-                    jar.closeEntry();
-                }
-            }
-            for (Map.Entry<String, String> script : scripts.entrySet()) {
-                jar.putNextEntry(new JarEntry(PimiMigrations.LOCATION_PREFIX + id + "/" + script.getKey()));
-                jar.write(script.getValue().getBytes(StandardCharsets.UTF_8));
-                jar.closeEntry();
-            }
+            List<String> directories = new ArrayList<>();
+            write(jar, directories, PimiMigrations.LOCATION_PREFIX + id + "/", scripts);
+            write(jar, directories, PimiMigrations.GRANTS_PREFIX + id + "/", grants);
             jar.putNextEntry(new JarEntry("pimi.properties"));
             jar.write(("id=" + id + "\nname=" + id + "\n").getBytes(StandardCharsets.UTF_8));
             jar.closeEntry();
@@ -67,11 +63,38 @@ class PimiMigrationsTest {
         return path;
     }
 
+    private static void write(JarOutputStream jar, List<String> directories, String folder, Map<String, String> scripts)
+            throws IOException {
+        if (scripts.isEmpty()) {
+            return;
+        }
+        // Directory entries, as Gradle's jar tasks write them: Flyway finds a location in a jar
+        // through its directory entry.
+        String entry = "";
+        for (String part : folder.split("/")) {
+            entry += part + "/";
+            if (!directories.contains(entry)) {
+                directories.add(entry);
+                jar.putNextEntry(new JarEntry(entry));
+                jar.closeEntry();
+            }
+        }
+        for (Map.Entry<String, String> script : scripts.entrySet()) {
+            jar.putNextEntry(new JarEntry(folder + script.getKey()));
+            jar.write(script.getValue().getBytes(StandardCharsets.UTF_8));
+            jar.closeEntry();
+        }
+    }
+
     private static PimiDescriptor descriptor(String id, Path path) {
         return new PimiDescriptor(id, id, "1.0.0", "", "", "", "", path, null, null);
     }
 
     private void migrate(Path... pimis) throws IOException {
+        migrate(null, pimis);
+    }
+
+    private void migrate(Configuration base, Path... pimis) throws IOException {
         List<URL> urls = new ArrayList<>();
         List<PimiDescriptor> descriptors = new ArrayList<>();
         for (Path pimi : pimis) {
@@ -80,7 +103,7 @@ class PimiMigrationsTest {
             descriptors.add(descriptor(id, pimi));
         }
         try (URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]), getClass().getClassLoader())) {
-            new PimiMigrations(descriptors, dataSource, loader).migrate();
+            new PimiMigrations(descriptors, base, dataSource, loader).migrate();
         }
     }
 
@@ -145,6 +168,72 @@ class PimiMigrationsTest {
         migrate(pimi("hello", Map.of()));
 
         assertThat(tables()).doesNotContain("pimi_hello_schema_history");
+    }
+
+    /** An edition with a separate application role: what it may do with each pimi table. */
+    private Configuration withAppRole() throws SQLException {
+        try (Connection connection = dataSource.getConnection()) {
+            connection.createStatement().execute("CREATE USER pim_app PASSWORD 'not-a-secret'");
+        }
+        return Flyway.configure().dataSource(dataSource).placeholders(Map.of("appRole", "pim_app")).load()
+                .getConfiguration();
+    }
+
+    private List<String> privilegesOfTheAppRole(String table) throws SQLException {
+        List<String> privileges = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection();
+             ResultSet rs = connection.createStatement().executeQuery("SELECT privilege_type FROM "
+                     + "information_schema.table_privileges WHERE lower(grantee) = 'pim_app' AND table_name = '"
+                     + table + "' ORDER BY privilege_type")) {
+            while (rs.next()) {
+                privileges.add(rs.getString(1));
+            }
+        }
+        return privileges;
+    }
+
+    private static final Map<String, String> NOTES = Map.of("V1__notes.sql", "CREATE TABLE notes_record (id UUID PRIMARY KEY);");
+    private static final Map<String, String> NOTES_GRANTS = Map.of("R__notes_grants.sql",
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON notes_record TO ${appRole};");
+
+    // The tables come from the application's configuration (its migration role), not the app's own connection.
+    @Test
+    void migratesWithTheApplicationsFlywayConfiguration() throws Exception {
+        JdbcDataSource applications = new JdbcDataSource();
+        applications.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        JdbcDataSource connection = dataSource;
+        dataSource = applications;
+
+        migrate(Flyway.configure().dataSource(applications).load().getConfiguration(), pimi("notes", NOTES));
+
+        assertThat(tables()).contains("notes_record");
+        dataSource = connection;
+        assertThat(tables()).doesNotContain("notes_record");
+    }
+
+    @Test
+    void withAnAppRole_thePimisGrantsRun() throws Exception {
+        migrate(withAppRole(), pimi(tempDir, "notes", NOTES, NOTES_GRANTS));
+
+        assertThat(privilegesOfTheAppRole("notes_record")).containsExactly("DELETE", "INSERT", "SELECT", "UPDATE");
+    }
+
+    @Test
+    void withAnAppRole_aPimiWithTablesButNoGrants_stopsStartup() throws Exception {
+        Configuration base = withAppRole();
+        Path notes = pimi("notes", NOTES);
+
+        assertThatThrownBy(() -> migrate(base, notes))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("no grants");
+    }
+
+    // PIM Desktop: one role, no placeholder; a pimi's grants (which name ${appRole}) never run.
+    @Test
+    void withoutAnAppRole_theGrantsAreNotRun() throws Exception {
+        migrate(Flyway.configure().dataSource(dataSource).load().getConfiguration(),
+                pimi(tempDir, "notes", NOTES, NOTES_GRANTS));
+
+        assertThat(tables()).contains("notes_record");
     }
 
     @Test

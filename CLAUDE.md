@@ -21,6 +21,9 @@
   (`db/pimi/<id>/`, run by `PimiMigrations` with a per-pimi history table), never from Hibernate;
   the same "never edit an applied migration" rule applies to them. Keep them out of
   `db/migration`: an application's own Flyway scans that recursively and would run them too.
+  They run with the application's Flyway configuration (on a server, the migration owner, never the
+  role the application connects as); where that defines `${appRole}`, each pimi also brings that
+  role's grants, DML only, at `db/pimi-grants/<id>/`, or it refuses to start.
 - **The kernel stays HTML-free by type.** HTML, form and view replies are `AppUiMessage`s in
   `events-apps`; never add an HTML-carrying type to `events-wire`/`events-core`'s `UiMessage`, and
   never admit the `events.form` package in the kernel codec (`AppWireCodec` does that).

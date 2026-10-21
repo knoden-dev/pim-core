@@ -1,5 +1,6 @@
 package com.knoden.pim.workspaces;
 
+import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -17,7 +18,8 @@ import java.util.List;
  * the pimis' tables. The application's own migrations (Spring Boot's {@code flywayInitializer})
  * always run first: on a fresh database, pimi tables created before them would leave a non-empty
  * schema without the application's history table, and its Flyway would refuse to start (seen live
- * in pim-desktop). Without Flyway on the class path this configuration is skipped entirely.
+ * in pim-desktop). The pimis migrate with the application's Flyway configuration, so with its role
+ * and placeholders. Without Flyway on the class path this configuration is skipped entirely.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnClass(name = "org.flywaydb.core.Flyway")
@@ -29,8 +31,8 @@ public class PimiMigrationsConfiguration {
     static final String APPLICATION_MIGRATIONS = "flywayInitializer";
 
     @Bean(name = BEAN_NAME, initMethod = "migrate")
-    public PimiMigrations pimiMigrations(Environment environment, ObjectProvider<DataSource> dataSource,
-                                         BeanFactory beanFactory) {
+    public PimiMigrations pimiMigrations(Environment environment, ObjectProvider<Flyway> applicationFlyway,
+                                         ObjectProvider<DataSource> dataSource, BeanFactory beanFactory) {
         if (beanFactory.containsBean(APPLICATION_MIGRATIONS)) {
             beanFactory.getBean(APPLICATION_MIGRATIONS);
         }
@@ -38,8 +40,10 @@ public class PimiMigrationsConfiguration {
                 .map(WorkspaceLoadResult::descriptors)
                 .orElse(List.of());
         DataSource source = dataSource.getIfAvailable();
+        Flyway flyway = applicationFlyway.getIfAvailable();
         // Pimis sit on the context class loader the loader installed; Flyway finds their scripts there.
-        return new PimiMigrations(source == null ? List.of() : loaded, source,
+        return new PimiMigrations(source == null ? List.of() : loaded,
+                flyway == null ? null : flyway.getConfiguration(), source,
                 Thread.currentThread().getContextClassLoader());
     }
 
