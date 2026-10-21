@@ -25,6 +25,7 @@ class ClientRequestTest {
         List<Class<?>> internal = List.of(
                 AiMessage.Summarize.class, AiMessage.ExtractResponse.class,
                 ClientSessionMessage.Started.class,
+                ProfileMessage.Suspended.class, ProfileMessage.Resumed.class,
                 StorageMessage.AiConversationSaveCommand.class,
                 UiMessage.Response.class, UiMessage.Notification.class, UiMessage.Activity.class);
 
