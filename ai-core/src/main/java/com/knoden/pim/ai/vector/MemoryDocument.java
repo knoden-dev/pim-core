@@ -23,6 +23,8 @@ import java.util.UUID;
  *   <li>{@value #FIELD_CONVERSATION_ID} — conversation UUID (may be null)</li>
  *   <li>{@value #FIELD_TIMESTAMP}       — ISO-8601 creation time</li>
  *   <li>{@value #FIELD_SOURCE}          — free-form source label</li>
+ *   <li>{@value #FIELD_CITATION}        — optional; how an answer names this text, e.g.
+ *       {@code Lease, page 4} (an extra field, set with {@link Builder#metadata})</li>
  * </ul>
  *
  * <h2>Construction</h2>
@@ -38,6 +40,11 @@ public final class MemoryDocument {
     public static final String FIELD_CONVERSATION_ID = "conversationId";
     public static final String FIELD_TIMESTAMP       = "timestamp";
     public static final String FIELD_SOURCE          = "source";
+    /** How an answer names this text, e.g. {@code Lease, page 4}. Chat's memory recall names every
+     * recalled text that has one in the reply's "Sources:" line, and recalls a
+     * {@link MemoryType#DOCUMENT_FILE} passage only with one: an answer from a user's document must
+     * say which document it came from. */
+    public static final String FIELD_CITATION        = "citation";
 
     // ── Memory types ───────────────────────────────────────────────────────────
 

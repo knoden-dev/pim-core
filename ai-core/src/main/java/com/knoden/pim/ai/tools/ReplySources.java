@@ -16,7 +16,8 @@ import java.util.Set;
  * orchestrator appends them to the reply ({@link #appendTo(String)}).
  *
  * <p>Only what a tool actually returned to the model is listed - never a guess at what the model
- * used - so the line reads "Sources:" for the material the answer was given.
+ * used - so the line reads "Sources:" for the material the answer was given. The orchestrator adds
+ * the citations of recalled memories the same way (see MemoryDocument.FIELD_CITATION).
  */
 public final class ReplySources {
 
