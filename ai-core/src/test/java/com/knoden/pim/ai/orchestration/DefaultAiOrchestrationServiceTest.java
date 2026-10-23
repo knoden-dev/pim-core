@@ -240,6 +240,50 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void withMemories_aCitedMemory_isLabeledWithItsCitation() {
+        String prompt = DefaultAiOrchestrationService.withMemories("How much is the rent?",
+                java.util.List.of(passage("The monthly rent is $1,450.", "Lease, page 2")), false);
+
+        assertThat(prompt).contains("---------------------\n[Lease, page 2] The monthly rent is $1,450.\n---------------------");
+    }
+
+    @Test
+    void citable_dropsADocumentPassageWithoutACitation_keepsEverythingElse() {
+        var cited = passage("The monthly rent is $1,450.", "Lease, page 2");
+        var uncited = passage("The deposit is $2,900.", null);
+        var fact = new org.springframework.ai.document.Document("My dog is a beagle named Biscuit.",
+                Map.of(com.knoden.pim.ai.vector.MemoryDocument.FIELD_TYPE, "FACT"));
+
+        assertThat(DefaultAiOrchestrationService.citable(java.util.List.of(cited, uncited, fact)))
+                .containsExactly(cited, fact);
+    }
+
+    @Test
+    void testChat_generalChatRecallingADocumentPassage_namesItsSourceWithoutAToolCall() {
+        // Live (0.26.3 .deb, mistral-nemo): "How much is the rent?" was answered from a recalled
+        // lease passage with no Documents tool call, so no source was named.
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(vectorStoreService.getVectorStore().similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class)))
+                .thenReturn(java.util.List.of(passage("The monthly rent is $1,450.", "Lease, page 2")));
+        when(requestSpec.call().content()).thenReturn("Your rent is $1,450 a month.");
+
+        String reply = orchestrationService.chat(conversationId, "How much is the rent?", null);
+
+        assertThat(reply).isEqualTo("Your rent is $1,450 a month.\n\nSources: Lease, page 2");
+    }
+
+    private static org.springframework.ai.document.Document passage(String text, String citation) {
+        var builder = com.knoden.pim.ai.vector.MemoryDocument.builder()
+                .type(com.knoden.pim.ai.vector.MemoryDocument.MemoryType.DOCUMENT_FILE).userId("alice").text(text);
+        if (citation != null) {
+            builder.metadata(com.knoden.pim.ai.vector.MemoryDocument.FIELD_CITATION, citation);
+        }
+        return builder.build().toDocument();
+    }
+
+    @Test
     void generalGuidance_opensWithTheRuleAgainstInventingPersonalFacts() {
         // After the rest (which calls any non-fact an evasion), the rule was outweighed and
         // mistral-nemo invented facts about the user; first, and naming world questions too so

@@ -209,8 +209,17 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             log.debug("Long-term memory not consulted in context '{}' (the app's own tools answer there)", context);
             requestSpec.user(input);
         } else if (memoryStore != null) {
-            List<Document> memories = recallMemories(memoryStore, input);
+            List<Document> memories = citable(recallMemories(memoryStore, input));
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
+            // Recalled text is material the answer was given, as a tool's would be: named in the
+            // reply whether or not the model calls a tool (live, mistral-nemo answered a lease's
+            // rent from recalled passages without calling the Documents tool, and named no source).
+            memories.forEach(memory -> {
+                String citation = citation(memory);
+                if (citation != null) {
+                    sources.add(citation);
+                }
+            });
             requestSpec.user(withMemories(input, memories, toolsWired));
         } else {
             log.warn("VectorStore unavailable. Proceeding with volatile local chat memory only.");
@@ -273,6 +282,21 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         return found == null ? List.of() : found;
     }
 
+    /** The recalled memories that may be offered: a document passage only with its citation
+     * (see MemoryDocument.FIELD_CITATION), since an answer built on it must name its document. */
+    static List<Document> citable(List<Document> memories) {
+        return memories.stream()
+                .filter(memory -> citation(memory) != null
+                        || !MemoryDocument.MemoryType.DOCUMENT_FILE.name().equals(memory.getMetadata().get(MemoryDocument.FIELD_TYPE)))
+                .toList();
+    }
+
+    /** The memory's citation, or null when it has none. */
+    static String citation(Document memory) {
+        Object citation = memory.getMetadata().get(MemoryDocument.FIELD_CITATION);
+        return citation == null || citation.toString().isBlank() ? null : citation.toString().strip();
+    }
+
     /**
      * The user's question with what their saved memories say about it. With none matching, the
      * question carries a note saying so instead of an empty context block: shown an empty block
@@ -292,7 +316,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     + "themselves - their life, what they did, their people, pets or plans - tell them you don't have "
                     + "that saved, and don't guess. Otherwise answer from " + elsewhere + ".)";
         }
-        String saved = memories.stream().map(Document::getText).collect(Collectors.joining("\n\n"));
+        String saved = memories.stream()
+                .map(memory -> citation(memory) == null ? memory.getText() : "[" + citation(memory) + "] " + memory.getText())
+                .collect(Collectors.joining("\n\n"));
         return question + "\n\nEverything the user saved in PIM that may relate to this (some may not fit):\n"
                 + "---------------------\n" + saved + "\n---------------------\n"
                 + "If the question is about the user themselves - their life, what they did, their people, pets or "
