@@ -4,8 +4,10 @@ import com.knoden.pim.events.form.FormField;
 import com.knoden.pim.events.form.TextFormField;
 import com.knoden.pim.events.messages.ActionRelayMessage;
 import com.knoden.pim.events.messages.AppUiMessage;
+import com.knoden.pim.events.messages.ClientRequest;
 import com.knoden.pim.events.messages.EventMessage;
 import com.knoden.pim.events.messages.ModuleDirectoryMessage;
+import com.knoden.pim.events.messages.UploadMessage;
 import com.knoden.pim.events.module.MenuOption;
 import com.knoden.pim.events.module.ModuleDescriptor;
 import com.knoden.pim.events.messages.UiMessage;
@@ -65,6 +67,19 @@ class AppWireCodecTest {
                 new ActionRelayMessage.SaveInConversation("compliance", UUID.randomUUID(), "AC-7");
 
         assertEquals(original, mapper.readValue(mapper.writeValueAsString(original), EventMessage.class));
+    }
+
+    @Test
+    void carriesAnUploadTicketRequestAndItsTicket() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        UploadMessage.TicketRequested request = new UploadMessage.TicketRequested(UUID.randomUUID());
+        UploadMessage.TicketIssued issued = new UploadMessage.TicketIssued(request.correlationId(), "t0k3n", null);
+
+        assertEquals(request, mapper.readValue(mapper.writeValueAsString(request), EventMessage.class));
+        assertEquals(issued, mapper.readValue(mapper.writeValueAsString(issued), EventMessage.class));
+        // Only the request is client-sendable: a client can't hand itself a ticket.
+        assertTrue(ClientRequest.class.isAssignableFrom(UploadMessage.TicketRequested.class));
+        assertFalse(ClientRequest.class.isAssignableFrom(UploadMessage.TicketIssued.class));
     }
 
     @Test
