@@ -212,12 +212,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             List<Document> memories = citable(recallMemories(memoryStore, input));
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
             // Recalled text is material the answer was given, as a tool's would be: named in the
-            // reply whether or not the model calls a tool (live, mistral-nemo answered a lease's
-            // rent from recalled passages without calling the Documents tool, and named no source).
+            // reply, when the reply draws on it, whether or not the model calls a tool (live,
+            // mistral-nemo answered a lease's rent from recalled passages without calling the
+            // Documents tool, and named no source).
             memories.forEach(memory -> {
                 String citation = citation(memory);
                 if (citation != null) {
-                    sources.add(citation);
+                    sources.add(citation, memory.getText());
                 }
             });
             requestSpec.user(withMemories(input, memories, toolsWired));
@@ -244,7 +245,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         response = stripLeakedToolCallJson(response, conversationId);
         response = stripLeakedToolCallPseudocode(response, conversationId);
         response = redactSearchProviderName(response);
-        response = sources.appendTo(response);
+        response = sources.appendTo(response, input);
         if (response.isBlank()) {
             // Never hand the user a blank reply - whether the model said nothing (a dropped tool
             // call, see the WARN above) or said only tool-call text that was stripped out.
