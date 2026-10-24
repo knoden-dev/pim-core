@@ -112,14 +112,41 @@ class DefaultCredentialServiceTest {
                 LocalDateTime.now().minusMinutes(5), LocalDateTime.now().minusDays(1));
         when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(existing));
         when(passwordService.verifyPassword("s3cret!!!", "encoded-hash")).thenReturn(true);
-        when(credentialRepository.save(any(CredentialRecord.class))).thenAnswer(inv -> inv.getArgument(0));
 
         boolean verified = service.verifyCredential("alice", "s3cret!!!");
 
         assertThat(verified).isTrue();
-        ArgumentCaptor<CredentialRecord> captor = ArgumentCaptor.forClass(CredentialRecord.class);
-        verify(credentialRepository).save(captor.capture());
-        assertThat(captor.getValue().getFailedAttempts()).isZero();
+        verify(credentialRepository).clearFailedAttempts(1L);
+        verify(credentialRepository, never()).save(any(CredentialRecord.class));
+    }
+
+    // Found live (PIM Gov, 2026-10-24): two sign-ins of one user at the same moment both saved the
+    // record, and the second failed on its version - one device's connection was refused.
+    @Test
+    void verifyCredential_correctPasswordWithNothingToClear_writesNothing() {
+        CredentialRecord existing = record(1L, "alice", "encoded-hash", 0, null, LocalDateTime.now().minusDays(1));
+        when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(existing));
+        when(passwordService.verifyPassword("s3cret!!!", "encoded-hash")).thenReturn(true);
+
+        assertThat(service.verifyCredential("alice", "s3cret!!!")).isTrue();
+
+        verify(credentialRepository, never()).save(any(CredentialRecord.class));
+        verify(credentialRepository, never()).clearFailedAttempts(any());
+        verify(credentialRepository, never()).upgradePasswordHash(any(), any(), any(), any());
+    }
+
+    @Test
+    void verifyCredential_olderHash_isUpgradedOnlyIfStillTheSame() {
+        CredentialRecord existing = record(1L, "alice", "old-hash", 0, null, LocalDateTime.now().minusDays(1));
+        when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(existing));
+        when(passwordService.verifyPassword("s3cret!!!", "old-hash")).thenReturn(true);
+        when(passwordEncoder.upgradeEncoding("old-hash")).thenReturn(true);
+        when(passwordEncoder.encode("s3cret!!!")).thenReturn("new-hash");
+
+        assertThat(service.verifyCredential("alice", "s3cret!!!")).isTrue();
+
+        verify(credentialRepository).upgradePasswordHash(eq(1L), eq("old-hash"), eq("new-hash"), any(LocalDateTime.class));
+        verify(credentialRepository, never()).save(any(CredentialRecord.class));
     }
 
     @Test
@@ -127,14 +154,13 @@ class DefaultCredentialServiceTest {
         CredentialRecord existing = record(1L, "alice", "encoded-hash", 0, null, LocalDateTime.now().minusDays(1));
         when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(existing));
         when(passwordService.verifyPassword("wrong", "encoded-hash")).thenReturn(false);
-        when(credentialRepository.save(any(CredentialRecord.class))).thenAnswer(inv -> inv.getArgument(0));
 
         boolean verified = service.verifyCredential("alice", "wrong");
 
         assertThat(verified).isFalse();
-        ArgumentCaptor<CredentialRecord> captor = ArgumentCaptor.forClass(CredentialRecord.class);
-        verify(credentialRepository).save(captor.capture());
-        assertThat(captor.getValue().getFailedAttempts()).isEqualTo(1);
+        // One atomic increment, so parallel wrong guesses are all counted toward the lockout.
+        verify(credentialRepository).recordFailedAttempt(eq(1L), any(LocalDateTime.class));
+        verify(credentialRepository, never()).save(any(CredentialRecord.class));
     }
 
     @Test

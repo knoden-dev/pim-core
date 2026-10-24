@@ -134,19 +134,21 @@ public abstract class BaseCredentialService implements CredentialService {
                 return false;
             }
 
+            // Only what changes is written, each in one atomic statement (see CredentialRepository):
+            // saving the whole record made two sign-ins at the same moment conflict.
             if (passwordService.verifyPassword(password, credential.getPasswordHash())) {
+                if (credential.getFailedAttempts() != 0 || credential.getLastFailedAttempt() != null) {
+                    credentialRepository.clearFailedAttempts(credential.getId());
+                }
                 if (needsRehash(credential.getPasswordHash())) {
                     // Upgrade an older hash (e.g. BCrypt) to the configured algorithm, now that the
                     // plaintext is at hand. Leaves the password-expiry clock alone.
-                    credential.setPasswordHash(generateEncodedPassword(password));
+                    credentialRepository.upgradePasswordHash(credential.getId(), credential.getPasswordHash(),
+                            generateEncodedPassword(password), LocalDateTime.now());
                 }
-                credential.resetFailedAttempts();
-                credential.setUpdatedAt(LocalDateTime.now());
-                persist(credential);
                 return true;
             } else {
-                credential.recordFailedAttempt();
-                persist(credential);
+                credentialRepository.recordFailedAttempt(credential.getId(), LocalDateTime.now());
                 return false;
             }
         } catch (Exception e) {
