@@ -1,5 +1,6 @@
 package com.knoden.pim.storage;
 
+import com.knoden.pim.events.ConversationSaveObserver;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.storage.database.entity.ConversationRecord;
 import com.knoden.pim.storage.database.repository.ConversationRepository;
@@ -25,6 +26,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,7 +47,7 @@ class DefaultStorageEventServiceTest {
 
     @BeforeEach
     void setUp() {
-        when(observers.orderedStream()).thenAnswer(invocation -> Stream.of(observer));
+        lenient().when(observers.orderedStream()).thenAnswer(invocation -> Stream.of(observer));
         service = new DefaultStorageEventService(
                 publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers);
     }

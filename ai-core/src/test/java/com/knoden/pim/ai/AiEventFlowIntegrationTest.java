@@ -219,14 +219,16 @@ class AiEventFlowIntegrationTest {
         verify(aiService).closeSession(conversationId);
     }
 
+    // The vector store is written by ConversationMemoryObserver, in the storage module's transaction:
+    // before, it was written here first, and stayed when the relational write then failed.
     @Test
-    void saveCommitsToVectorStoreAndStorage() {
-        when(aiService.persistMemoryProfile(conversationId)).thenReturn(true);
+    void saveSendsTheWriteToStorageWithoutTouchingTheVectorStore() {
+        when(aiService.hasSomethingToRemember(conversationId)).thenReturn(true);
         when(aiService.extractConversationHistory(conversationId)).thenReturn("[]");
 
         aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
 
-        verify(aiService).persistMemoryProfile(conversationId);
+        verify(aiService, never()).persistMemoryProfile(any());
         verify(eventPublisher).publishEvent(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat", "[]"));
     }
 
@@ -234,7 +236,7 @@ class AiEventFlowIntegrationTest {
     // write was dispatched, even when the write then failed.
     @Test
     void saveSaysWhenItIsDone() {
-        when(aiService.persistMemoryProfile(conversationId)).thenReturn(true);
+        when(aiService.hasSomethingToRemember(conversationId)).thenReturn(true);
         when(aiService.extractConversationHistory(conversationId)).thenReturn("[]");
 
         aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
@@ -255,7 +257,7 @@ class AiEventFlowIntegrationTest {
     // Before, a conversation whose only turn failed was "Remembered." though nothing was stored.
     @Test
     void savingAConversationWithNothingInItSaysSo() {
-        when(aiService.persistMemoryProfile(conversationId)).thenReturn(false);
+        when(aiService.hasSomethingToRemember(conversationId)).thenReturn(false);
 
         aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
 
@@ -268,12 +270,13 @@ class AiEventFlowIntegrationTest {
     @Test
     void aFailedSaveTellsTheUser() {
         doThrow(new IllegalStateException(new ConnectException("Connection refused")))
-                .when(aiService).persistMemoryProfile(conversationId);
+                .when(aiService).hasSomethingToRemember(conversationId);
 
         aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
 
         assertThat(narrations()).last().asString()
                 .startsWith("I couldn't remember this conversation. I can't reach the AI engine");
+        verify(eventPublisher, never()).publishEvent(any(StorageMessage.AiConversationSaveCommand.class));
     }
 
     @Test

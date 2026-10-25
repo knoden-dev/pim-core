@@ -15,6 +15,8 @@ public interface AiOrchestrationService {
     default String chat(UUID conversationId, String input, String context) {
         return chat(conversationId, input);
     }
+    /** Whether the conversation has a completed turn to commit to long-term memory. */
+    boolean hasSomethingToSave(UUID conversationId);
     /** Commits the conversation to long-term memory.
      * @return false when there was nothing to save (no completed turn) */
     boolean save(UUID conversationId);

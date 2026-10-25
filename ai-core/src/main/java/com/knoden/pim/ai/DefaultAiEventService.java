@@ -39,6 +39,8 @@ import java.util.Optional;
 @Service("ai")
 public class DefaultAiEventService extends BaseEventService {
 
+    /** The storage context of an assistant conversation. */
+    static final String AI_CHAT_CONTEXT = "ai_chat";
     private static final String COULD_NOT_REMEMBER = "I couldn't remember this conversation. ";
     private static final String TRY_AGAIN = "Sorry, something went wrong — could you try saving again?";
     private static final String RETRY_REPLY = "Sorry, I ran into a problem with that — could you try again?";
@@ -119,15 +121,15 @@ public class DefaultAiEventService extends BaseEventService {
         log.info("[Messenger] Save signal received for conversation: {}", message.conversationId());
         narrate("ai", "Remembering this conversation...");
         try {
-            // Tier 3: commit to the vector store for semantic retrieval.
-            if (!aiService.persistMemoryProfile(message.conversationId())) {
+            if (!aiService.hasSomethingToRemember(message.conversationId())) {
                 narrate("ai", "There's nothing to remember yet: this conversation has no answered question.");
                 return;
             }
 
-            // Tier 2: commit to the relational database through the storage module.
+            // Tier 2: the storage module writes the relational copy; ConversationMemoryObserver commits
+            // tier 3 (the vector store, for semantic retrieval) in that same transaction.
             String messagesJson = aiService.extractConversationHistory(message.conversationId());
-            send(new StorageMessage.AiConversationSaveCommand(message.conversationId(), "ai_chat", messagesJson));
+            send(new StorageMessage.AiConversationSaveCommand(message.conversationId(), AI_CHAT_CONTEXT, messagesJson));
 
             log.info("[Messenger] Save dispatch complete for conversation: {}", message.conversationId());
         } catch (Exception e) {
