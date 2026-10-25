@@ -19,4 +19,24 @@ public interface ConversationSaveObserver {
      * @param context        what kind of conversation, e.g. "ai_chat"
      */
     void saved(UUID recordId, UUID conversationId, String context);
+
+    /**
+     * Fails the save with what the user should be told (e.g. that the AI engine can't be reached),
+     * which the save's follow-up carries as its reason. Any other exception fails it without one.
+     */
+    final class SaveFailure extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String reason;
+
+        public SaveFailure(String reason, Throwable cause) {
+            super(reason, cause);
+            this.reason = reason;
+        }
+
+        public String reason() {
+            return reason;
+        }
+    }
 }

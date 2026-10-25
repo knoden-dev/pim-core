@@ -52,9 +52,14 @@ public class DefaultStorageEventService extends BaseEventService {
         if (!isActive()) return;
         try {
             transaction.executeWithoutResult(status -> write(command));
+        } catch (ConversationSaveObserver.SaveFailure e) {
+            // An observer's own condition (e.g. the AI engine down), not a storage bug: one line.
+            log.warn("AI conversation [{}] not written: {}", command.conversationId(), e.reason());
+            send(new StorageMessage.AiConversationSaveFailed(command.conversationId(), command.context(), e.reason()));
+            return;
         } catch (RuntimeException e) {
             log.error("Failed to write AI conversation [{}]", command.conversationId(), e);
-            send(new StorageMessage.AiConversationSaveFailed(command.conversationId(), command.context()));
+            send(new StorageMessage.AiConversationSaveFailed(command.conversationId(), command.context(), null));
             return;
         }
         send(new StorageMessage.AiConversationSaved(command.conversationId(), command.context()));

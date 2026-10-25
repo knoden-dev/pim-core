@@ -3,6 +3,7 @@ package com.knoden.pim.ai;
 import com.knoden.pim.events.ConversationSaveObserver;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
@@ -21,9 +22,11 @@ import java.util.UUID;
 public class ConversationMemoryObserver implements ConversationSaveObserver {
 
     private final AiService aiService;
+    private final String unreachableReply;
 
-    public ConversationMemoryObserver(AiService aiService) {
+    public ConversationMemoryObserver(AiService aiService, Environment env) {
         this.aiService = aiService;
+        this.unreachableReply = DefaultAiEventService.unreachableReply(env);
     }
 
     @Override
@@ -31,7 +34,17 @@ public class ConversationMemoryObserver implements ConversationSaveObserver {
         if (!DefaultAiEventService.AI_CHAT_CONTEXT.equals(context)) {
             return;
         }
-        if (!aiService.persistMemoryProfile(conversationId)) {
+        boolean committed;
+        try {
+            committed = aiService.persistMemoryProfile(conversationId);
+        } catch (RuntimeException e) {
+            if (DefaultAiEventService.isUnreachable(e)) {
+                // The embedding needs the model server: tell the user that, not "something went wrong".
+                throw new SaveFailure(unreachableReply, e);
+            }
+            throw e;
+        }
+        if (!committed) {
             // The session ended between the save request and the write: the record is kept as asked.
             log.info("Conversation {} had nothing left to commit to recall memory", conversationId);
         }

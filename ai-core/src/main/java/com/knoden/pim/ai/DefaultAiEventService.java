@@ -66,8 +66,7 @@ public class DefaultAiEventService extends BaseEventService {
         this.aislSkillAdapter = aislSkillAdapter;
         this.appMemoryService = appMemoryService;
         conversationSkillGate.configureDefaultPersona(env.getProperty("pim.ai.conversation.persona"));
-        String configured = env.getProperty("pim.ai.unreachable-reply");
-        this.unreachableReply = configured == null || configured.isBlank() ? DEFAULT_UNREACHABLE_REPLY : configured;
+        this.unreachableReply = unreachableReply(env);
     }
 
     @EventListener
@@ -149,7 +148,13 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onAiConversationSaveFailed(StorageMessage.AiConversationSaveFailed failed) {
         if (!isActive()) return;
-        narrate("ai", COULD_NOT_REMEMBER + TRY_AGAIN);
+        narrate("ai", COULD_NOT_REMEMBER + (failed.reason() != null ? failed.reason() : TRY_AGAIN));
+    }
+
+    /** What to say when the model server can't be reached: the edition's {@code pim.ai.unreachable-reply}, or ours. */
+    static String unreachableReply(Environment env) {
+        String configured = env.getProperty("pim.ai.unreachable-reply");
+        return configured == null || configured.isBlank() ? DEFAULT_UNREACHABLE_REPLY : configured;
     }
 
     /** An app's record for the assistant to recall in conversation (see {@link MemoryMessage}).
@@ -242,7 +247,7 @@ public class DefaultAiEventService extends BaseEventService {
         return isUnreachable(failure) ? unreachableReply : otherwise;
     }
 
-    private static boolean isUnreachable(Throwable failure) {
+    static boolean isUnreachable(Throwable failure) {
         for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ConnectException || t instanceof UnknownHostException || t instanceof NoRouteToHostException) {
                 return true;

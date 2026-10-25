@@ -134,7 +134,23 @@ class DefaultStorageEventServiceTest {
 
         verify(transactionManager).rollback(transactionStatus);
         verify(transactionManager, never()).commit(any());
-        verify(publisher).publishEvent(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat"));
+        verify(publisher).publishEvent(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat", null));
         verify(publisher, never()).publishEvent(any(StorageMessage.AiConversationSaved.class));
+    }
+
+    @Test
+    void anObserversSaveFailureGivesTheFollowUpItsReason() {
+        UUID conversationId = UUID.randomUUID();
+        when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
+        when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
+        when(conversationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        doThrow(new ConversationSaveObserver.SaveFailure("The AI engine is down.", new IllegalStateException()))
+                .when(observer).saved(any(), any(), any());
+
+        service.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat", "[]"));
+
+        verify(transactionManager).rollback(transactionStatus);
+        verify(publisher).publishEvent(
+                new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat", "The AI engine is down."));
     }
 }

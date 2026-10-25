@@ -19,8 +19,13 @@ public interface StorageMessage extends EventMessage {
         @Override public String getContext() { return context; }
     }
 
-    /** {@link AiConversationSaveCommand}'s follow-up: nothing was written. */
-    record AiConversationSaveFailed(UUID conversationId, String context) implements StorageMessage {
+    /**
+     * {@link AiConversationSaveCommand}'s follow-up: nothing was written.
+     *
+     * @param reason what to tell the user, from the save observer that failed it; null when nothing
+     *               more specific is known
+     */
+    record AiConversationSaveFailed(UUID conversationId, String context, String reason) implements StorageMessage {
         @Override public String getContext() { return context; }
     }
 }
