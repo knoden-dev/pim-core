@@ -230,14 +230,26 @@ class AiEventFlowIntegrationTest {
         verify(eventPublisher).publishEvent(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat", "[]"));
     }
 
+    // "Remembered." waits for the storage module's follow-up: before, it was said as soon as the
+    // write was dispatched, even when the write then failed.
     @Test
     void saveSaysWhenItIsDone() {
         when(aiService.persistMemoryProfile(conversationId)).thenReturn(true);
         when(aiService.extractConversationHistory(conversationId)).thenReturn("[]");
 
         aiEventService.onAiMessageSave(new AiMessage.Save(conversationId));
+        assertThat(narrations()).containsExactly("Remembering this conversation...");
 
+        aiEventService.onAiConversationSaved(new StorageMessage.AiConversationSaved(conversationId, "ai_chat"));
         assertThat(narrations()).containsExactly("Remembering this conversation...", "Remembered.");
+    }
+
+    @Test
+    void aFailedWriteTellsTheUser() {
+        aiEventService.onAiConversationSaveFailed(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat"));
+
+        assertThat(narrations()).containsExactly(
+                "I couldn't remember this conversation. Sorry, something went wrong — could you try saving again?");
     }
 
     // Before, a conversation whose only turn failed was "Remembered." though nothing was stored.

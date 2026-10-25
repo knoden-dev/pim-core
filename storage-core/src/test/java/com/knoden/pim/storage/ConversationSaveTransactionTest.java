@@ -1,0 +1,105 @@
+package com.knoden.pim.storage;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.knoden.pim.events.messages.StorageMessage;
+import com.knoden.pim.profile.CurrentProfile;
+import com.knoden.pim.storage.config.TenantConfiguration;
+import com.knoden.pim.storage.database.repository.ConversationRepository;
+import com.knoden.pim.storage.file.ConversationMarkdownGenerator;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * A conversation save and what its observers record are one transaction, against a real database:
+ * an observer that fails leaves no conversation behind, and one that succeeds sees the stored
+ * record. The test's own transaction is off, so the service's is the only one.
+ */
+@DataJpaTest
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class ConversationSaveTransactionTest {
+
+    @Autowired
+    private DefaultStorageEventService storage;
+
+    @Autowired
+    private ConversationRepository conversations;
+
+    @Autowired
+    private RecordingObserver observer;
+
+    @BeforeEach
+    void setUp() {
+        conversations.deleteAll();
+        observer.failing = false;
+        observer.seen.clear();
+    }
+
+    @Test
+    void anObserverSeesTheStoredRecord() {
+        UUID conversationId = UUID.randomUUID();
+
+        storage.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat", "[]"));
+
+        assertThat(conversations.findAll()).singleElement().satisfies(record -> {
+            assertThat(record.getConversationId()).isEqualTo(conversationId);
+            assertThat(observer.seen).containsExactly(record.getId());
+        });
+    }
+
+    @Test
+    void anObserverThatFailsLeavesNoConversationBehind() {
+        observer.failing = true;
+
+        storage.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(UUID.randomUUID(), "ai_chat", "[]"));
+
+        assertThat(conversations.findAll()).isEmpty();
+    }
+
+    static final class RecordingObserver implements ConversationSaveObserver {
+        private volatile boolean failing;
+        private final List<UUID> seen = new ArrayList<>();
+
+        @Override
+        public void saved(UUID recordId, UUID conversationId, String context) {
+            if (failing) {
+                throw new IllegalStateException("the audit store refused the entry");
+            }
+            seen.add(recordId);
+        }
+    }
+
+    @SpringBootConfiguration
+    @AutoConfigurationPackage
+    @Import({TenantConfiguration.class, DefaultStorageEventService.class, ConversationMarkdownGenerator.class})
+    static class Config {
+
+        @Bean
+        CurrentProfile currentProfile() {
+            return () -> "alice";
+        }
+
+        @Bean
+        RecordingObserver recordingObserver() {
+            return new RecordingObserver();
+        }
+
+        @Bean
+        ObjectMapper objectMapper() {
+            return new ObjectMapper();
+        }
+    }
+}

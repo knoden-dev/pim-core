@@ -10,14 +10,22 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import java.util.UUID;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,13 +36,18 @@ class DefaultStorageEventServiceTest {
     @Mock private Environment environment;
     @Mock private ConversationRepository conversationRepository;
     @Mock private ConversationMarkdownGenerator markdownGenerator;
+    @Mock private PlatformTransactionManager transactionManager;
+    @Mock private TransactionStatus transactionStatus;
+    @Mock private ObjectProvider<ConversationSaveObserver> observers;
+    @Mock private ConversationSaveObserver observer;
 
     private DefaultStorageEventService service;
 
     @BeforeEach
     void setUp() {
+        when(observers.orderedStream()).thenAnswer(invocation -> Stream.of(observer));
         service = new DefaultStorageEventService(
-                publisher, environment, conversationRepository, markdownGenerator);
+                publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers);
     }
 
     @Test
@@ -64,7 +77,7 @@ class DefaultStorageEventServiceTest {
     @Test
     void isActive_WhenEnvironmentIsNull_ShouldReturnTrue() {
         DefaultStorageEventService serviceWithoutEnv = new DefaultStorageEventService(
-                publisher, null, conversationRepository, markdownGenerator);
+                publisher, null, conversationRepository, markdownGenerator, transactionManager, observers);
         assertThat(serviceWithoutEnv.isActive()).isTrue();
     }
 
@@ -74,6 +87,8 @@ class DefaultStorageEventServiceTest {
         String messagesJson = "[{\"role\":\"user\",\"content\":\"hello\"}]";
         when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
         when(markdownGenerator.generateMarkdown(eq(messagesJson), anyMap())).thenReturn("# hello");
+        when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
+        when(conversationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(conversationId, "ai", messagesJson));
 
@@ -83,5 +98,41 @@ class DefaultStorageEventServiceTest {
         assertThat(saved.getValue().getMessages()).isEqualTo(messagesJson);
         assertThat(saved.getValue().getJournalMarkdown()).isEqualTo("# hello");
         assertThat(saved.getValue().getContext()).isEqualTo("ai");
+    }
+
+    @Test
+    void aSaveTellsTheObserversInItsTransactionThenSendsTheFollowUp() {
+        UUID conversationId = UUID.randomUUID();
+        UUID recordId = UUID.randomUUID();
+        when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
+        when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
+        when(conversationRepository.save(any())).thenAnswer(invocation -> {
+            ConversationRecord record = invocation.getArgument(0);
+            record.setId(recordId);
+            return record;
+        });
+
+        service.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat", "[]"));
+
+        verify(observer).saved(recordId, conversationId, "ai_chat");
+        verify(transactionManager).commit(transactionStatus);
+        verify(publisher).publishEvent(new StorageMessage.AiConversationSaved(conversationId, "ai_chat"));
+    }
+
+    @Test
+    void anObserverThatFailsRollsTheSaveBackAndTheFollowUpSaysSo() {
+        UUID conversationId = UUID.randomUUID();
+        when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
+        when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
+        when(conversationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        doThrow(new IllegalStateException("audit store down")).when(observer).saved(any(), any(), any());
+
+        assertThatCode(() -> service.onAiConversationSave(
+                new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat", "[]"))).doesNotThrowAnyException();
+
+        verify(transactionManager).rollback(transactionStatus);
+        verify(transactionManager, never()).commit(any());
+        verify(publisher).publishEvent(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat"));
+        verify(publisher, never()).publishEvent(any(StorageMessage.AiConversationSaved.class));
     }
 }

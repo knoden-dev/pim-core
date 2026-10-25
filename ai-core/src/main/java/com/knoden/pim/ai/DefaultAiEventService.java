@@ -39,6 +39,8 @@ import java.util.Optional;
 @Service("ai")
 public class DefaultAiEventService extends BaseEventService {
 
+    private static final String COULD_NOT_REMEMBER = "I couldn't remember this conversation. ";
+    private static final String TRY_AGAIN = "Sorry, something went wrong — could you try saving again?";
     private static final String RETRY_REPLY = "Sorry, I ran into a problem with that — could you try again?";
     /** Said when the model server can't be reached at all; an edition can name its own engine. */
     private static final String DEFAULT_UNREACHABLE_REPLY =
@@ -128,13 +130,24 @@ public class DefaultAiEventService extends BaseEventService {
             send(new StorageMessage.AiConversationSaveCommand(message.conversationId(), "ai_chat", messagesJson));
 
             log.info("[Messenger] Save dispatch complete for conversation: {}", message.conversationId());
-            narrate("ai", "Remembered.");
         } catch (Exception e) {
             logFailure("Failed to persist conversation " + message.conversationId(), e);
             // Without this the user sees only "Remembering..." and believes it was saved.
-            narrate("ai", "I couldn't remember this conversation. "
-                    + replyFor(e, "Sorry, something went wrong — could you try saving again?"));
+            narrate("ai", COULD_NOT_REMEMBER + replyFor(e, TRY_AGAIN));
         }
+    }
+
+    /** The storage module's follow-up: "Remembered." only once the conversation is committed. */
+    @EventListener
+    public void onAiConversationSaved(StorageMessage.AiConversationSaved saved) {
+        if (!isActive()) return;
+        narrate("ai", "Remembered.");
+    }
+
+    @EventListener
+    public void onAiConversationSaveFailed(StorageMessage.AiConversationSaveFailed failed) {
+        if (!isActive()) return;
+        narrate("ai", COULD_NOT_REMEMBER + TRY_AGAIN);
     }
 
     /** An app's record for the assistant to recall in conversation (see {@link MemoryMessage}).
