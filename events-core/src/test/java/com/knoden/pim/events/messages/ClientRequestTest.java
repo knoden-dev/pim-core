@@ -27,6 +27,7 @@ class ClientRequestTest {
                 ClientSessionMessage.Started.class,
                 ProfileMessage.Suspended.class, ProfileMessage.Resumed.class,
                 StorageMessage.AiConversationSaveCommand.class,
+                StorageMessage.AiConversationSaved.class, StorageMessage.AiConversationSaveFailed.class,
                 UiMessage.Response.class, UiMessage.Notification.class, UiMessage.Activity.class);
 
         assertThat(internal).noneMatch(ClientRequest.class::isAssignableFrom);

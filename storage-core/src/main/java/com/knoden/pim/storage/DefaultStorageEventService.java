@@ -6,12 +6,15 @@ import com.knoden.pim.storage.database.entity.ConversationRecord;
 import com.knoden.pim.storage.database.repository.ConversationRepository;
 import com.knoden.pim.storage.file.ConversationMarkdownGenerator;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.List;
 import java.util.Map;
 
 @Slf4j
@@ -20,24 +23,44 @@ public class DefaultStorageEventService extends BaseEventService {
 
     private final ConversationRepository conversationRepository;
     private final ConversationMarkdownGenerator markdownGenerator;
+    private final TransactionTemplate transaction;
+    private final List<ConversationSaveObserver> saveObservers;
 
     public DefaultStorageEventService(
             ApplicationEventPublisher publisher,
             Environment env,
             ConversationRepository conversationRepository,
-            ConversationMarkdownGenerator markdownGenerator) {
+            ConversationMarkdownGenerator markdownGenerator,
+            PlatformTransactionManager transactionManager,
+            ObjectProvider<ConversationSaveObserver> saveObservers) {
 
         super(publisher, env);
         this.conversationRepository = conversationRepository;
         this.markdownGenerator = markdownGenerator;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.saveObservers = saveObservers.orderedStream().toList();
     }
 
     // ── AI Conversation ───────────────────────────────────────────────────────
 
+    /**
+     * Writes the conversation and tells the save observers in one transaction, then sends the
+     * follow-up once it has committed (or failed), so nothing reports a save that didn't happen.
+     */
     @EventListener
-    @Transactional
     public void onAiConversationSave(StorageMessage.AiConversationSaveCommand command) {
         if (!isActive()) return;
+        try {
+            transaction.executeWithoutResult(status -> write(command));
+        } catch (RuntimeException e) {
+            log.error("Failed to write AI conversation [{}]", command.conversationId(), e);
+            send(new StorageMessage.AiConversationSaveFailed(command.conversationId(), command.context()));
+            return;
+        }
+        send(new StorageMessage.AiConversationSaved(command.conversationId(), command.context()));
+    }
+
+    private void write(StorageMessage.AiConversationSaveCommand command) {
         log.info("Storage engine persisting AI conversation [{}] context='{}' to relational database",
                 command.conversationId(), command.context());
 
@@ -54,7 +77,8 @@ public class DefaultStorageEventService extends BaseEventService {
                 .context(command.context())
                 .build();
 
-        conversationRepository.save(record);
+        ConversationRecord stored = conversationRepository.save(record);
+        saveObservers.forEach(observer -> observer.saved(stored.getId(), command.conversationId(), command.context()));
         log.info("AI conversation [{}] successfully written to conversations table", command.conversationId());
     }
 }
