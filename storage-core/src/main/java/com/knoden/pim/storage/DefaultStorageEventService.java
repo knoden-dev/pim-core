@@ -1,6 +1,7 @@
 package com.knoden.pim.storage;
 
 import com.knoden.pim.events.BaseEventService;
+import com.knoden.pim.events.ConversationSaveObserver;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.storage.database.entity.ConversationRecord;
 import com.knoden.pim.storage.database.repository.ConversationRepository;
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.List;
 import java.util.Map;
 
 @Slf4j
@@ -24,7 +24,7 @@ public class DefaultStorageEventService extends BaseEventService {
     private final ConversationRepository conversationRepository;
     private final ConversationMarkdownGenerator markdownGenerator;
     private final TransactionTemplate transaction;
-    private final List<ConversationSaveObserver> saveObservers;
+    private final ObjectProvider<ConversationSaveObserver> saveObservers;
 
     public DefaultStorageEventService(
             ApplicationEventPublisher publisher,
@@ -38,7 +38,7 @@ public class DefaultStorageEventService extends BaseEventService {
         this.conversationRepository = conversationRepository;
         this.markdownGenerator = markdownGenerator;
         this.transaction = new TransactionTemplate(transactionManager);
-        this.saveObservers = saveObservers.orderedStream().toList();
+        this.saveObservers = saveObservers;
     }
 
     // ── AI Conversation ───────────────────────────────────────────────────────
@@ -78,7 +78,7 @@ public class DefaultStorageEventService extends BaseEventService {
                 .build();
 
         ConversationRecord stored = conversationRepository.save(record);
-        saveObservers.forEach(observer -> observer.saved(stored.getId(), command.conversationId(), command.context()));
+        saveObservers.orderedStream().forEach(observer -> observer.saved(stored.getId(), command.conversationId(), command.context()));
         log.info("AI conversation [{}] successfully written to conversations table", command.conversationId());
     }
 }

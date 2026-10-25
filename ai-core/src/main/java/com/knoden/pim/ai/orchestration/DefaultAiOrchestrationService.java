@@ -561,6 +561,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     @Override
+    public boolean hasSomethingToSave(UUID conversationId) {
+        return !transcriptText(conversationId).isBlank();
+    }
+
+    @Override
     public boolean save(UUID conversationId) {
         log.info("Explicit save boundary signal processed for session context: {}", conversationId);
 

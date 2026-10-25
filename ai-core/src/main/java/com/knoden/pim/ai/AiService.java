@@ -28,6 +28,9 @@ public interface AiService {
      */
     void closeSession(UUID conversationId);
 
+    /** Whether the conversation has a completed turn to remember. */
+    boolean hasSomethingToRemember(UUID conversationId);
+
     /**
      * Distills volatile conversational memory and writes it back to long-term storage.
      *

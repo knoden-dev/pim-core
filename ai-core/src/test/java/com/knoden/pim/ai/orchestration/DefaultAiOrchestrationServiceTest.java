@@ -599,6 +599,20 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void hasSomethingToSave_onlyOnceATurnIsAnswered() {
+        UUID answered = UUID.randomUUID();
+        UUID empty = UUID.randomUUID();
+        when(conversationStore.get(answered)).thenReturn(java.util.List.of(
+                new org.springframework.ai.chat.messages.UserMessage("Hi"),
+                new org.springframework.ai.chat.messages.AssistantMessage("Hello.")));
+        when(conversationStore.get(empty)).thenReturn(Collections.emptyList());
+
+        assertThat(orchestrationService.hasSomethingToSave(answered)).isTrue();
+        assertThat(orchestrationService.hasSomethingToSave(empty)).isFalse();
+        verify(vectorStoreService, never()).storeConversation(any(), any());
+    }
+
+    @Test
     void save_withNothingSaid_storesNothing() {
         UUID conversationId = UUID.randomUUID();
         when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());

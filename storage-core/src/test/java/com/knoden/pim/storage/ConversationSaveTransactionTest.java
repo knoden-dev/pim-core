@@ -1,5 +1,6 @@
 package com.knoden.pim.storage;
 
+import com.knoden.pim.events.ConversationSaveObserver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.profile.CurrentProfile;
