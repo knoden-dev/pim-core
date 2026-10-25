@@ -58,7 +58,7 @@ class BaseDatabaseStorageServiceTest {
                 .metadata(Map.of("version", "1.0"))
                 .build();
 
-        when(repository.findById(key)).thenReturn(Optional.of(existingData));
+        when(repository.findByKey(key)).thenReturn(Optional.of(existingData));
         when(repository.save(any(StorageData.class))).thenReturn(existingData);
 
         // When
@@ -66,7 +66,7 @@ class BaseDatabaseStorageServiceTest {
 
         // Then
         assertThat(result).isEqualTo(1);
-        verify(repository).findById(key);
+        verify(repository).findByKey(key);
         verify(repository).save(existingData);
         assertThat(existingData.getData()).isEqualTo(data);
         assertThat(existingData.getMetadata()).isEqualTo(metadata);
@@ -84,7 +84,7 @@ class BaseDatabaseStorageServiceTest {
                 .metadata(Map.of("version", "1.0"))
                 .build();
 
-        when(repository.findById(key)).thenReturn(Optional.of(existingData));
+        when(repository.findByKey(key)).thenReturn(Optional.of(existingData));
         when(repository.save(any(StorageData.class))).thenReturn(existingData);
 
         // When
@@ -108,7 +108,7 @@ class BaseDatabaseStorageServiceTest {
                 .data("old-data".getBytes())
                 .build();
 
-        when(repository.findById(key)).thenReturn(Optional.of(existingData));
+        when(repository.findByKey(key)).thenReturn(Optional.of(existingData));
         when(repository.save(any(StorageData.class))).thenReturn(existingData);
 
         // When
@@ -116,7 +116,7 @@ class BaseDatabaseStorageServiceTest {
 
         // Then
         assertThat(result).isEqualTo(1);
-        verify(repository).findById(key);
+        verify(repository).findByKey(key);
         verify(repository).save(existingData);
     }
 
@@ -126,14 +126,14 @@ class BaseDatabaseStorageServiceTest {
         String key = "non-existent-key";
         byte[] data = "data".getBytes();
 
-        when(repository.findById(key)).thenReturn(Optional.empty());
+        when(repository.findByKey(key)).thenReturn(Optional.empty());
 
         // When
         int result = service.update(key, data, null);
 
         // Then
         assertThat(result).isZero();
-        verify(repository).findById(key);
+        verify(repository).findByKey(key);
         verify(repository, never()).save(any());
     }
 
@@ -143,14 +143,14 @@ class BaseDatabaseStorageServiceTest {
         String key = "test-key";
         byte[] data = "data".getBytes();
 
-        when(repository.findById(key)).thenThrow(new DataAccessException("Database error") {});
+        when(repository.findByKey(key)).thenThrow(new DataAccessException("Database error") {});
 
         // When
         int result = service.update(key, data, null);
 
         // Then
         assertThat(result).isZero();
-        verify(repository).findById(key);
+        verify(repository).findByKey(key);
         verify(repository, never()).save(any());
     }
 
@@ -165,7 +165,7 @@ class BaseDatabaseStorageServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Key must not be empty");
 
-        verify(repository, never()).findById(any());
+        verify(repository, never()).findByKey(any());
     }
 
     @Test
@@ -178,7 +178,7 @@ class BaseDatabaseStorageServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Key must not be empty");
 
-        verify(repository, never()).findById(any());
+        verify(repository, never()).findByKey(any());
     }
 
     @Test
@@ -191,7 +191,7 @@ class BaseDatabaseStorageServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Data must not be null");
 
-        verify(repository, never()).findById(any());
+        verify(repository, never()).findByKey(any());
     }
 
     @Test
@@ -211,15 +211,15 @@ class BaseDatabaseStorageServiceTest {
         // Given
         String key = "test-key";
 
-        when(repository.existsById(key)).thenReturn(true);
-        doNothing().when(repository).deleteById(key);
+        StorageData existing = StorageData.builder().key(key).data("x".getBytes()).build();
+        when(repository.findByKey(key)).thenReturn(Optional.of(existing));
 
         // When
         boolean result = service.delete(key);
 
         // Then
         assertThat(result).isTrue();
-        verify(repository).deleteById(key);
+        verify(repository).delete(existing);
     }
 
     @Test
@@ -227,29 +227,29 @@ class BaseDatabaseStorageServiceTest {
         // Given
         String key = "test-key";
 
-        when(repository.existsById(key)).thenReturn(true);
-        doThrow(new DataAccessException("Database error") {}).when(repository).deleteById(key);
+        StorageData existing = StorageData.builder().key(key).data("x".getBytes()).build();
+        when(repository.findByKey(key)).thenReturn(Optional.of(existing));
+        doThrow(new DataAccessException("Database error") {}).when(repository).delete(existing);
 
         // When
         boolean result = service.delete(key);
 
         // Then
         assertThat(result).isFalse();
-        verify(repository).deleteById(key);
+        verify(repository).delete(existing);
     }
 
     @Test
-    void delete_WithNonExistentKey_ShouldReturnFalseWithoutCallingDeleteById() {
-        // Regression: deleteById is a silent no-op (not an exception) when the id doesn't exist,
-        // so delete() used to unconditionally return true afterward, misreporting success for a
-        // key that was never actually deleted.
+    void delete_WithNonExistentKey_ShouldReturnFalseWithoutDeleting() {
+        // Regression: delete() used to call deleteById unconditionally (a silent no-op for a
+        // missing id) and return true, misreporting success for a key that was never deleted.
         String key = "does-not-exist";
-        when(repository.existsById(key)).thenReturn(false);
+        when(repository.findByKey(key)).thenReturn(Optional.empty());
 
         boolean result = service.delete(key);
 
         assertThat(result).isFalse();
-        verify(repository, never()).deleteById(any());
+        verify(repository, never()).delete(any(StorageData.class));
     }
 
     @Test
@@ -262,7 +262,7 @@ class BaseDatabaseStorageServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Key must not be empty");
 
-        verify(repository, never()).deleteById(any());
+        verify(repository, never()).delete(any(StorageData.class));
     }
 
     @Test
@@ -272,7 +272,7 @@ class BaseDatabaseStorageServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Key must not be empty");
 
-        verify(repository, never()).deleteById(any());
+        verify(repository, never()).delete(any(StorageData.class));
     }
 
     @Test
@@ -298,7 +298,7 @@ class BaseDatabaseStorageServiceTest {
                 .data("old-data".getBytes())
                 .build();
 
-        when(repository.findById(key)).thenReturn(Optional.of(existingData));
+        when(repository.findByKey(key)).thenReturn(Optional.of(existingData));
         when(repository.save(any(StorageData.class))).thenReturn(existingData);
 
         // When
@@ -323,7 +323,7 @@ class BaseDatabaseStorageServiceTest {
                 .data("small".getBytes())
                 .build();
 
-        when(repository.findById(key)).thenReturn(Optional.of(existingData));
+        when(repository.findByKey(key)).thenReturn(Optional.of(existingData));
         when(repository.save(any(StorageData.class))).thenReturn(existingData);
 
         // When
@@ -345,7 +345,7 @@ class BaseDatabaseStorageServiceTest {
                 .data("old".getBytes())
                 .build();
 
-        when(repository.findById(specialKey)).thenReturn(Optional.of(existingData));
+        when(repository.findByKey(specialKey)).thenReturn(Optional.of(existingData));
         when(repository.save(any(StorageData.class))).thenReturn(existingData);
 
         // When
@@ -366,7 +366,7 @@ class BaseDatabaseStorageServiceTest {
                 .data("old".getBytes())
                 .build();
 
-        when(repository.findById(key)).thenReturn(Optional.of(existingData));
+        when(repository.findByKey(key)).thenReturn(Optional.of(existingData));
         when(repository.save(any(StorageData.class)))
                 .thenThrow(new DataAccessException("Save failed") {});
 

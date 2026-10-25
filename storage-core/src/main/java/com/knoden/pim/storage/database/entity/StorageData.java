@@ -27,6 +27,9 @@ import java.util.Map;
  *   <li>JSON storage for metadata using custom converter</li>
  *   <li>Automatic size tracking and validation</li>
  * </ul>
+ *
+ * <p>Keys belong to a profile: the id is (profile, key), so two profiles can use the same key, and
+ * an update or delete (which Hibernate issues by id) never reaches another profile's row.
  */
 @Data
 @Entity
@@ -35,8 +38,10 @@ import java.util.Map;
 @AllArgsConstructor
 @EntityListeners(AuditingEntityListener.class)
 @Table(name = "storage_data")
+@IdClass(StorageDataId.class)
 public class StorageData {
 
+    @Id
     @TenantId
     @Column(name = "profile_id")
     private String profileId;

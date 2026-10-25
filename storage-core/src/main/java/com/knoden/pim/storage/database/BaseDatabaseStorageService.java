@@ -28,7 +28,7 @@ public abstract class BaseDatabaseStorageService implements DatabaseStorage {
     public int update(String key, byte[] data, Map<String, String> metadata) {
         validateInput(key, data);
         try {
-            Optional<StorageData> existingData = repository.findById(key);
+            Optional<StorageData> existingData = repository.findByKey(key);
             if (existingData.isPresent()) {
                 StorageData storageData = existingData.get();
                 storageData.setData(data);
@@ -64,14 +64,14 @@ public abstract class BaseDatabaseStorageService implements DatabaseStorage {
     public boolean delete(String key) {
         Assert.hasText(key, "Key must not be empty");
         try {
-            // deleteById is a silent no-op (not an exception) when the id doesn't exist, so
-            // unconditionally returning true afterward misreported success for a key that was
-            // never actually deleted - a real bug found by code review, 2026-09-04.
-            if (!repository.existsById(key)) {
+            // Report false for a key that isn't there rather than claiming success - a real bug
+            // found by code review, 2026-09-04, when this was an unconditional deleteById.
+            Optional<StorageData> existing = repository.findByKey(key);
+            if (existing.isEmpty()) {
                 log.debug("No existing record found for key: {}", key);
                 return false;
             }
-            repository.deleteById(key);
+            repository.delete(existing.get());
             log.debug("Deleted data with key: {}", key);
             return true;
         } catch (DataAccessException e) {

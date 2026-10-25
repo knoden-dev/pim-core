@@ -32,7 +32,7 @@ class DefaultDatabaseStorageServiceTest {
     @Test
     void store_keyDoesNotExistYet_buildsAFreshRecord() {
         service = new DefaultDatabaseStorageService(repository);
-        when(repository.findById("new-key")).thenReturn(Optional.empty());
+        when(repository.findByKey("new-key")).thenReturn(Optional.empty());
 
         service.store("new-key", "hello".getBytes());
 
@@ -47,7 +47,7 @@ class DefaultDatabaseStorageServiceTest {
     void store_keyAlreadyExists_reusesTheExistingRecordSoItsVersionSurvives() {
         service = new DefaultDatabaseStorageService(repository);
         StorageData existing = StorageData.builder().key("existing-key").data("old".getBytes()).version(3L).build();
-        when(repository.findById("existing-key")).thenReturn(Optional.of(existing));
+        when(repository.findByKey("existing-key")).thenReturn(Optional.of(existing));
 
         service.store("existing-key", "new data".getBytes());
 

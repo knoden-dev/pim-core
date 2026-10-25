@@ -41,7 +41,7 @@ public class DefaultDatabaseStorageService extends BaseDatabaseStorageService {
             // always "new" regardless of whether its @Id already exists, so repository.save()
             // called persist() instead of merge() every time, throwing a primary-key constraint
             // violation on any re-store of an already-existing key instead of overwriting it.
-            StorageData storageData = repository.findById(key)
+            StorageData storageData = repository.findByKey(key)
                     .orElseGet(() -> StorageData.builder().key(key).build());
             storageData.setData(data);
             repository.save(storageData);
@@ -58,7 +58,7 @@ public class DefaultDatabaseStorageService extends BaseDatabaseStorageService {
     public Optional<byte[]> retrieveData(@NonNull final String key) {
         Assert.hasText(key, "Key must not be empty");
         try {
-            Optional<StorageData> data = repository.findById(key);
+            Optional<StorageData> data = repository.findByKey(key);
             return data.map(StorageData::getData);
         } catch (Exception e) {
             log.error("Failed to retrieve data for key: {}", key, e);
@@ -71,7 +71,7 @@ public class DefaultDatabaseStorageService extends BaseDatabaseStorageService {
     public Map<String, String> getMetadata(@NonNull final String key) {
         Assert.hasText(key, "Key must not be empty");
         try {
-            Optional<StorageData> data = repository.findById(key);
+            Optional<StorageData> data = repository.findByKey(key);
             return data.map(StorageData::getMetadata).orElse(Map.of());
         } catch (Exception e) {
             log.error("Failed to retrieve metadata for key: {}", key, e);
@@ -84,7 +84,7 @@ public class DefaultDatabaseStorageService extends BaseDatabaseStorageService {
     public Instant getLastModified(@NonNull final String key) {
         Assert.hasText(key, "Key must not be empty");
         try {
-            Optional<StorageData> data = repository.findById(key);
+            Optional<StorageData> data = repository.findByKey(key);
             return data.map(StorageData::getLastModifiedTime).orElse(null);
         } catch (Exception e) {
             log.error("Failed to retrieve last modified time for key: {}", key, e);
