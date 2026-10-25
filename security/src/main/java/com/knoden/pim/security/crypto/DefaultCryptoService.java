@@ -67,7 +67,16 @@ public class DefaultCryptoService extends BaseCryptoService {
             throw new IllegalArgumentException("Neither the raw password nor the encoded password can be null.");
         }
         log.trace("Matching password");
-        return passwordEncoder.matches(rawPassword, encodedPassword);
+        try {
+            return passwordEncoder.matches(rawPassword, encodedPassword);
+        } catch (AssertionError refused) {
+            // A FIPS 140-3 module in approved-only mode (Bouncy Castle FIPS) refuses to run PBKDF2 on a
+            // password under 112 bits, as an AssertionError: such a password can't be the account's
+            // (they need 15 characters), so it doesn't match - refused, audited and counted like any
+            // wrong password, instead of escaping as a server error.
+            log.warn("The cryptographic module refused to check a password: {}", refused.getMessage());
+            return false;
+        }
     }
 
     /**
