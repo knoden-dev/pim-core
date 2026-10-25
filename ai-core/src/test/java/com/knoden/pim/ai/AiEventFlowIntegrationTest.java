@@ -248,10 +248,19 @@ class AiEventFlowIntegrationTest {
 
     @Test
     void aFailedWriteTellsTheUser() {
-        aiEventService.onAiConversationSaveFailed(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat"));
+        aiEventService.onAiConversationSaveFailed(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat", null));
 
         assertThat(narrations()).containsExactly(
                 "I couldn't remember this conversation. Sorry, something went wrong — could you try saving again?");
+    }
+
+    @Test
+    void aFailedWriteWithAReasonSaysIt() {
+        aiEventService.onAiConversationSaveFailed(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat",
+                "I can't reach the AI engine right now."));
+
+        assertThat(narrations()).containsExactly(
+                "I couldn't remember this conversation. I can't reach the AI engine right now.");
     }
 
     // Before, a conversation whose only turn failed was "Remembered." though nothing was stored.
