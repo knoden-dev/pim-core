@@ -113,7 +113,7 @@ subprojects {
                     }
                     developers {
                         developer {
-                            name.set("Knoden")
+                            name.set("Knoden LLC")
                             url.set("https://knoden.com")
                         }
                     }
