@@ -2,6 +2,10 @@ package com.knoden.pim.ai.orchestration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
+import com.knoden.pim.ai.routing.QuestionSorter;
+import com.knoden.pim.ai.routing.SortedQuestion;
+import com.knoden.pim.ai.routing.SourcePassage;
+import com.knoden.pim.ai.routing.WorldSource;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.tools.ChatTurn;
 import com.knoden.pim.ai.tools.GeneralChatTools;
@@ -115,6 +119,22 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         this.generalChatTools = List.copyOf(generalChatTools);
     }
 
+    // General chat sorts each question first (see QuestionSorter) and looks a question about the
+    // world up in the edition's WorldSources before answering. Both optional: without a sorter every
+    // turn is answered as before routing; pim-core declares no world source (they reach the network).
+    private QuestionSorter questionSorter;
+    private List<WorldSource> worldSources = List.of();
+
+    @Autowired(required = false)
+    public void setQuestionSorter(QuestionSorter questionSorter) {
+        this.questionSorter = questionSorter;
+    }
+
+    @Autowired(required = false)
+    public void setWorldSources(List<WorldSource> worldSources) {
+        this.worldSources = List.copyOf(worldSources);
+    }
+
     public DefaultAiOrchestrationService(ChatModel chatModel,
                                          ConversationStore conversationStore,
                                          ObjectMapper objectMapper,
@@ -142,9 +162,22 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         var history = conversationStore.get(conversationId);
         var requestSpec = this.chatClient.prompt();
         // Asked once per turn, so the tools and their guidance agree (see GeneralChatTools#available).
-        List<GeneralChatTools> usableGeneralTools = generalChatTools.stream()
+        // General chat only: an app's context already says where its answers come from.
+        SortedQuestion sorted = context == null && questionSorter != null
+                ? questionSorter.sort(input, previousQuestion(history)).orElse(null) : null;
+        boolean outward = goesOutside(sorted, input);
+        if (sorted != null) {
+            log.info("Conversation {}'s question sorted as {}{}", conversationId, sorted.kind(),
+                    outward ? "" : " (answered inside PIM)");
+        }
+        // The general tools all reach outside PIM (web search, MCP servers), so a question answered
+        // inside PIM is offered none: fewer tools, fewer wrong searches, and nothing about the user
+        // goes out. App contexts keep theirs.
+        List<GeneralChatTools> usableGeneralTools = context == null && !outward ? List.of() : generalChatTools.stream()
                 .filter(GeneralChatTools::available)
                 .toList();
+        List<SourcePassage> worldPassages = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
+                ? lookUp(sorted) : List.of();
 
         // Build combined system prompt from today's date + context directive + conversation history
         StringBuilder systemText = new StringBuilder(todayPreamble());
@@ -193,6 +226,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // reply below even when the model drops the labels it was given; and the user's own words,
         // for tools that search (see ChatTurn).
         ReplySources sources = new ReplySources();
+        worldPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
+        String asked = withWorldPassages(input, worldPassages);
         if (toolsWired) {
             requestSpec.toolContext(Map.of(
                     ReplySources.TOOL_CONTEXT_KEY, sources,
@@ -210,7 +245,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         VectorStore memoryStore = hasVectorStoreService() && vectorStoreService != null ? vectorStoreService.getVectorStore() : null;
         if (!useMemory) {
             log.debug("Long-term memory not consulted in context '{}' (the app's own tools answer there)", context);
-            requestSpec.user(input);
+            requestSpec.user(asked);
         } else if (memoryStore != null) {
             List<Document> memories = citable(recallMemories(memoryStore, input, previousQuestion(history)));
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
@@ -224,10 +259,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     sources.add(citation, memory.getText());
                 }
             });
-            requestSpec.user(withMemories(input, memories, toolsWired));
+            requestSpec.user(withMemories(asked, memories, toolsWired));
         } else {
             log.warn("VectorStore unavailable. Proceeding with volatile local chat memory only.");
-            requestSpec.user(input);
+            requestSpec.user(asked);
         }
 
         log.debug("Calling LLM with input: {}", input);
@@ -259,6 +294,50 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(response));
 
         return response;
+    }
+
+    /** Words by which a question is about the user or their people, whatever it was sorted as. */
+    private static final Pattern ABOUT_THE_USER = Pattern.compile("\\b(my|mine|our|ours|myself)\\b", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Whether this turn may reach outside PIM: unsorted (as before routing), or sorted as answered
+     * from the world and not about the user. The second check is code, not the model's label: on
+     * the sorting test mistral-nemo labeled "what's Sam's phone number?" a world fact, and a question
+     * naming the user's own things must never become a web search.
+     */
+    static boolean goesOutside(SortedQuestion sorted, String question) {
+        return sorted == null || sorted.kind().answeredFromTheWorld() && !ABOUT_THE_USER.matcher(question).find();
+    }
+
+    /** Every world source's passages for the question, in source order. */
+    private List<SourcePassage> lookUp(SortedQuestion question) {
+        List<SourcePassage> passages = new java.util.ArrayList<>();
+        for (WorldSource source : worldSources) {
+            try {
+                passages.addAll(source.lookUp(question));
+            } catch (RuntimeException e) {
+                log.warn("A world source failed ({}); answering without it", e.getClass().getSimpleName());
+            }
+        }
+        log.info("World sources returned {} passage(s)", passages.size());
+        return passages;
+    }
+
+    /**
+     * The question with what the world sources say about it, labeled with their citations. Handed
+     * over rather than left to a tool call: the model answered "Seaford is on the Atlantic coast" when
+     * it didn't search, and hedged on the latest Java with the answer in its own search results.
+     */
+    static String withWorldPassages(String question, List<SourcePassage> passages) {
+        if (passages.isEmpty()) {
+            return question;
+        }
+        String found = passages.stream()
+                .map(passage -> "[" + passage.citation() + "] " + passage.text())
+                .collect(Collectors.joining("\n\n"));
+        return question + "\n\nWhat PIM looked up about this just now - newer than your training, so where it "
+                + "answers the question, answer from it, with its figures, and give the answer in your first sentence; "
+                + "some of it may not fit the question:\n---------------------\n" + found + "\n---------------------";
     }
 
     /**

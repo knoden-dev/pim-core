@@ -344,6 +344,80 @@ class DefaultAiOrchestrationServiceTest {
                 .similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class));
     }
 
+    private ChatClient.ChatClientRequestSpec routedGeneralChat(com.knoden.pim.ai.routing.SortedQuestion sorted, String input,
+                                                               com.knoden.pim.ai.routing.WorldSource worldSource) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(generalTools("", false)));
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(sorted));
+        orchestrationService.setWorldSources(java.util.List.of(worldSource));
+        orchestrationService.chat(conversationId, input, null);
+        return requestSpec;
+    }
+
+    @Test
+    void testChat_aWorldQuestion_isLookedUp_andTheReplyNamesTheSource() {
+        com.knoden.pim.ai.routing.WorldSource wikipedia = lookup -> java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage(
+                "Wikipedia: Seaford, Delaware", "Seaford is a city along the Nanticoke River. Population 7,957 (2020 census)."));
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("Seaford is on the Nanticoke River, with 7,957 people.");
+        orchestrationService.setGeneralChatTools(java.util.List.of(generalTools("", false)));
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Seaford, Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(wikipedia));
+
+        String reply = orchestrationService.chat(conversationId, "seaford delaware", null);
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).startsWith("seaford delaware\n\nWhat PIM looked up about this just now")
+                .contains("[Wikipedia: Seaford, Delaware] Seaford is a city along the Nanticoke River.");
+        verify(requestSpec).tools(any(Object[].class));
+        assertThat(reply).endsWith("Sources: Wikipedia: Seaford, Delaware");
+    }
+
+    @Test
+    void testChat_aPersonalQuestion_isNeitherLookedUpNorOfferedOutsideTools() {
+        java.util.List<com.knoden.pim.ai.routing.SortedQuestion> lookedUp = new java.util.ArrayList<>();
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null),
+                "what breed is he?", lookup -> { lookedUp.add(lookup); return java.util.List.of(); });
+
+        verify(requestSpec, never()).tools(any(Object[].class));
+        assertThat(lookedUp).isEmpty();
+    }
+
+    @Test
+    void testChat_aQuestionAboutTheUser_staysInsidePim_evenWhenSortedAsWorld() {
+        // On the sorting test mistral-nemo labeled "what's Sam's phone number?" a world fact.
+        java.util.List<com.knoden.pim.ai.routing.SortedQuestion> lookedUp = new java.util.ArrayList<>();
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "my sister's address"),
+                "where does my sister live?", lookup -> { lookedUp.add(lookup); return java.util.List.of(); });
+
+        verify(requestSpec, never()).tools(any(Object[].class));
+        assertThat(lookedUp).isEmpty();
+    }
+
+    @Test
+    void testChat_aFailingWorldSource_stillAnswers() {
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Lewes, Delaware founded"),
+                "when was Lewes founded?", lookup -> { throw new IllegalStateException("offline"); });
+
+        verify(requestSpec).user(DefaultAiOrchestrationService.withMemories("when was Lewes founded?", java.util.List.of(), true));
+    }
+
+    @Test
+    void goesOutside_unsortedAsBefore_worldUnlessAboutTheUser() {
+        var world = new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "x");
+        assertThat(DefaultAiOrchestrationService.goesOutside(null, "anything")).isTrue();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "who is the governor of Delaware?")).isTrue();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "how far is My office from Dover?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.REASONING, null, null), "how do I boil an egg?")).isFalse();
+    }
+
     private static org.springframework.ai.document.Document passage(String text, String citation) {
         var builder = com.knoden.pim.ai.vector.MemoryDocument.builder()
                 .type(com.knoden.pim.ai.vector.MemoryDocument.MemoryType.DOCUMENT_FILE).userId("alice").text(text);
