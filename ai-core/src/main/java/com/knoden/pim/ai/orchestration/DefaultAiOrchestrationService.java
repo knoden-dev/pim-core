@@ -140,8 +140,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         var history = conversationStore.get(conversationId);
         var requestSpec = this.chatClient.prompt();
 
-        // Build combined system prompt from context directive + conversation history
-        StringBuilder systemText = new StringBuilder();
+        // Build combined system prompt from today's date + context directive + conversation history
+        StringBuilder systemText = new StringBuilder(todayPreamble());
         String contextDirective = buildContextSystemPrompt(context, conversationId);
         if (contextDirective != null) {
             systemText.append(contextDirective);
@@ -150,12 +150,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             var historyText = history.stream()
                     .map(msg -> msg.getMessageType().getValue() + ": " + msg.getText())
                     .collect(Collectors.joining("\n"));
-            if (!systemText.isEmpty()) systemText.append("\n\n");
-            systemText.append("Previous conversation:\n").append(historyText);
+            systemText.append("\n\n").append("Previous conversation:\n").append(historyText);
         }
-        if (!systemText.isEmpty()) {
-            requestSpec.system(systemText.toString());
-        }
+        requestSpec.system(systemText.toString());
 
         // Wire only the tools that belong to the active context - not every domain's tools (see
         // toolCallbackProvidersByBeanName's own comment for the bug this fixes).
@@ -375,19 +372,31 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /**
+     * Opens every system prompt. Without it a local model takes its training era for today: asked
+     * the date in general chat, gemma4 said "October 26, 2023" (2026-10-27, live). The second
+     * sentence makes it flag figures that change over time as possibly stale, which it otherwise
+     * states as current (probed on gemma4 the same day).
+     */
+    static String todayPreamble() {
+        LocalDate today = LocalDate.now();
+        return "Today's date is " + today + " (" + today.getDayOfWeek() + "). Your own knowledge "
+                + "comes from training that ended well before today, so for anything that changes over "
+                + "time (populations, prices, officeholders, the latest version of something) say your "
+                + "figure is from your training data and may be out of date.\n\n";
+    }
+
+    /**
      * Every date/time-collecting tool context (calendar, worklog, todo) needs the model to
      * resolve relative dates ("tomorrow", "next Tuesday") into real ISO-8601 values itself before
-     * calling a tool - without today's date anywhere in its context, it has no way to compute
-     * that and instead passes the relative phrase straight through, which fails deserialization
-     * against the tool's LocalDate/LocalDateTime parameters (silently swallowed as an empty
-     * response rather than a visible error).
+     * calling a tool, against today's date from {@link #todayPreamble} - otherwise it passes the
+     * relative phrase straight through, which fails deserialization against the tool's
+     * LocalDate/LocalDateTime parameters (silently swallowed as an empty response rather than a
+     * visible error).
      */
     private String dateContextPreamble() {
-        LocalDate today = LocalDate.now();
-        return "Today's date is " + today + " (" + today.getDayOfWeek() + "). Resolve relative "
-                + "dates and times (\"tomorrow\", \"next Tuesday\", \"in two weeks\") to actual "
-                + "ISO-8601 values yourself before calling a tool — never pass a relative phrase "
-                + "as a date or time argument.\n\n";
+        return "Resolve relative dates and times (\"tomorrow\", \"next Tuesday\", \"in two weeks\") "
+                + "to actual ISO-8601 values yourself before calling a tool — never pass a relative "
+                + "phrase as a date or time argument.\n\n";
     }
 
     /**

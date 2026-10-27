@@ -193,6 +193,29 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_contextLessSystemPromptOpensWithTodaysDate() {
+        // Without it, gemma4 answered "what is today's date?" with its training era (live).
+        assertThat(contextLessSystemPrompt(null))
+                .startsWith("today's date is " + java.time.LocalDate.now())
+                .contains("may be out of date");
+    }
+
+    @Test
+    void testChat_appContextWithoutDateRules_stillOpensWithTodaysDate() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+
+        orchestrationService.chat(conversationId, "who is Sam?", "contacts");
+
+        ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(systemCaptor.capture());
+        assertThat(systemCaptor.getValue())
+                .startsWith("Today's date is " + java.time.LocalDate.now() + " (" + java.time.LocalDate.now().getDayOfWeek() + ")")
+                .contains("contacts assistant");
+    }
+
+    @Test
     void testChat_withoutASearchTool_thePromptSaysNothingAboutSearching() {
         // The headless edition ships no search tool; describing one made the model open answers
         // with "I couldn't get a search through" (seen in live verification).
@@ -511,8 +534,6 @@ class DefaultAiOrchestrationServiceTest {
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         when(mockChatClient.prompt()).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
-        // "documents" has no buildContextSystemPrompt case, so system() is never actually called
-        // for this specific context - lenient since that absence is exactly what's being confirmed.
         lenient().when(requestSpec.system(anyString())).thenReturn(requestSpec);
 
         ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
