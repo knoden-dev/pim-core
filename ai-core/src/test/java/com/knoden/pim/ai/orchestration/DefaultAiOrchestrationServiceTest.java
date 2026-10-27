@@ -229,6 +229,20 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_aGeneralToolThatIsUnavailable_isNeitherWiredNorDescribed() {
+        // Its backend isn't running: offering it made the model say the search had failed.
+        GeneralChatTools down = unavailable(generalTools("Use the search tool for current facts.", true));
+
+        var generalChat = generalChatRequest(down, "seaford delaware", null);
+        verify(generalChat, never()).tools(any(Object[].class));
+        ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
+        verify(generalChat).system(systemCaptor.capture());
+        assertThat(systemCaptor.getValue()).doesNotContain("search tool");
+
+        verify(generalChatRequest(down, "who is Sam?", "contacts"), never()).tools(any(Object[].class));
+    }
+
+    @Test
     void testChat_generalChatWithTools_stillConsultsLongTermMemory() {
         // Regression: memory was skipped whenever any tool was wired, so with web search on, a
         // memory saved in general chat was never recalled there (verified live). Nothing matches
@@ -392,6 +406,30 @@ class DefaultAiOrchestrationServiceTest {
             @Override
             public boolean offeredInAppContexts() {
                 return offeredInAppContexts;
+            }
+        };
+    }
+
+    private static GeneralChatTools unavailable(GeneralChatTools tools) {
+        return new GeneralChatTools() {
+            @Override
+            public ToolCallbackProvider provider() {
+                return tools.provider();
+            }
+
+            @Override
+            public String guidance() {
+                return tools.guidance();
+            }
+
+            @Override
+            public boolean offeredInAppContexts() {
+                return tools.offeredInAppContexts();
+            }
+
+            @Override
+            public boolean available() {
+                return false;
             }
         };
     }

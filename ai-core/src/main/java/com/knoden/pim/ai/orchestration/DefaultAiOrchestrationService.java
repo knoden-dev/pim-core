@@ -139,10 +139,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
         var history = conversationStore.get(conversationId);
         var requestSpec = this.chatClient.prompt();
+        // Asked once per turn, so the tools and their guidance agree (see GeneralChatTools#available).
+        List<GeneralChatTools> usableGeneralTools = generalChatTools.stream()
+                .filter(GeneralChatTools::available)
+                .toList();
 
         // Build combined system prompt from today's date + context directive + conversation history
         StringBuilder systemText = new StringBuilder(todayPreamble());
-        String contextDirective = buildContextSystemPrompt(context, conversationId);
+        String contextDirective = buildContextSystemPrompt(context, conversationId, usableGeneralTools);
         if (contextDirective != null) {
             systemText.append(contextDirective);
         }
@@ -165,7 +169,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             }
             // Read-only general tools that are safe everywhere (web search) are offered alongside
             // a context's own tools too, not just when a context has no tools of its own.
-            generalChatTools.stream()
+            usableGeneralTools.stream()
                     .filter(GeneralChatTools::offeredInAppContexts)
                     .map(GeneralChatTools::provider)
                     .forEach(contextTools::add);
@@ -174,13 +178,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 log.debug("Wired {} tool provider(s) for context '{}'", contextTools.size(), context);
                 toolsWired = true;
             }
-        } else if (!generalChatTools.isEmpty()) {
+        } else if (!usableGeneralTools.isEmpty()) {
             // General "ai" tab: the edition's general tools, never the domain-mutating ones
             // reserved for their own app tab.
-            requestSpec.tools((Object[]) generalChatTools.stream()
+            requestSpec.tools((Object[]) usableGeneralTools.stream()
                     .map(GeneralChatTools::provider)
                     .toArray(ToolCallbackProvider[]::new));
-            log.debug("Wired {} general tool provider(s) for context-less chat", generalChatTools.size());
+            log.debug("Wired {} general tool provider(s) for context-less chat", usableGeneralTools.size());
             toolsWired = true;
         }
         // Whatever citable material the turn's tools return (see ReplySources), named in the
@@ -446,7 +450,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     """;
 
 
-    private String buildContextSystemPrompt(String context, UUID conversationId) {
+    private String buildContextSystemPrompt(String context, UUID conversationId, List<GeneralChatTools> usableGeneralTools) {
         if ("calendar".equals(context)) {
             return dateContextPreamble() + """
                     You are a calendar scheduling assistant. \
@@ -559,7 +563,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             // Each general tool's own guidance, only while it is wired: the headless edition ships
             // none, and describing a search tool that wasn't there made the model claim a search
             // had failed.
-            String toolGuidance = generalChatTools.stream()
+            String toolGuidance = usableGeneralTools.stream()
                     .map(GeneralChatTools::guidance)
                     .filter(guidance -> guidance != null && !guidance.isBlank())
                     .map(guidance -> "\n" + guidance)
