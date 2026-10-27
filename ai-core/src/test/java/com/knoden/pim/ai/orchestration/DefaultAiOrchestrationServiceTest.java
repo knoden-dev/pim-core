@@ -311,6 +311,39 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(reply).isEqualTo("Your rent is $1,450 a month.\n\nSources: Lease, page 2");
     }
 
+    @Test
+    void testChat_aFollowUpQuestion_recallsMemoriesWithThePreviousQuestionToo() {
+        // Live (2026-10-27, gemma4:26b): "what breed is he?" after "what is my dog's name?" found
+        // nothing saved on its own words and was answered "I don't have that saved".
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(java.util.List.of(
+                new org.springframework.ai.chat.messages.UserMessage("what is my dog's name?"),
+                new org.springframework.ai.chat.messages.AssistantMessage("Your dog's name is Biscuit.")));
+        var requestSpec = mockedRequestSpec();
+        var beagle = new org.springframework.ai.document.Document("note-1", "My dog Biscuit is a beagle.", Map.of());
+        var store = vectorStoreService.getVectorStore();
+        when(store.similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class)))
+                .thenAnswer(call -> call.<org.springframework.ai.vectorstore.SearchRequest>getArgument(0).getQuery()
+                        .contains("dog") ? java.util.List.of(beagle) : java.util.List.of());
+
+        orchestrationService.chat(conversationId, "what breed is he?", null);
+
+        ArgumentCaptor<org.springframework.ai.vectorstore.SearchRequest> searches =
+                ArgumentCaptor.forClass(org.springframework.ai.vectorstore.SearchRequest.class);
+        verify(store, org.mockito.Mockito.times(2)).similaritySearch(searches.capture());
+        assertThat(searches.getAllValues()).extracting(org.springframework.ai.vectorstore.SearchRequest::getQuery)
+                .containsExactly("what breed is he?", "what is my dog's name?\nwhat breed is he?");
+        verify(requestSpec).user(DefaultAiOrchestrationService.withMemories("what breed is he?", java.util.List.of(beagle), false));
+    }
+
+    @Test
+    void testChat_aFirstQuestion_recallsMemoriesWithItsOwnWordsOnly() {
+        generalChatRequest(generalTools("", false), "What is my favorite color?", null);
+
+        verify(vectorStoreService.getVectorStore(), org.mockito.Mockito.times(1))
+                .similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class));
+    }
+
     private static org.springframework.ai.document.Document passage(String text, String citation) {
         var builder = com.knoden.pim.ai.vector.MemoryDocument.builder()
                 .type(com.knoden.pim.ai.vector.MemoryDocument.MemoryType.DOCUMENT_FILE).userId("alice").text(text);
@@ -329,6 +362,17 @@ class DefaultAiOrchestrationServiceTest {
                 .startsWith("There are two kinds of question.")
                 .contains("never invent it")
                 .contains("Every other question - places, history, science, numbers, how to do things - is about the world");
+    }
+
+    @Test
+    void generalGuidance_aNamedPlaceOpensWithWhatAndWhereItIs() {
+        // Live (2026-10-27): with demographics as the guidance's only example, "seaford delaware"
+        // and "tell me about Milford, Delaware" were answered with population and income tables
+        // that never said where the town is.
+        assertThat(DefaultAiOrchestrationService.GENERAL_GUIDANCE)
+                .contains("your first sentence says what it is and where")
+                .contains("not a table of statistics")
+                .doesNotContain("age distribution, income, household makeup");
     }
 
     @Test

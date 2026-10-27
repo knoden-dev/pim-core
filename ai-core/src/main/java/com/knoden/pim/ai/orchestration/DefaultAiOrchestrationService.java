@@ -10,6 +10,8 @@ import com.knoden.pim.ai.vector.MemoryDocument;
 import com.knoden.pim.profile.CurrentProfile;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -210,7 +212,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             log.debug("Long-term memory not consulted in context '{}' (the app's own tools answer there)", context);
             requestSpec.user(input);
         } else if (memoryStore != null) {
-            List<Document> memories = citable(recallMemories(memoryStore, input));
+            List<Document> memories = citable(recallMemories(memoryStore, input, previousQuestion(history)));
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
             // Recalled text is material the answer was given, as a tool's would be: named in the
             // reply, when the reply draws on it, whether or not the model calls a tool (live,
@@ -268,20 +270,40 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      */
     static final double MEMORY_SIMILARITY_THRESHOLD = 0.55;
 
-    /** The acting profile's memories closest to the question (at most four, above the threshold).
-     * The store is shared by every profile, so the profile filter is applied here explicitly; see
-     * MemoryDocument.FIELD_USER_ID. */
-    private List<Document> recallMemories(VectorStore store, String question) {
-        SearchRequest search = SearchRequest.builder()
-                .query(question)
-                .similarityThreshold(MEMORY_SIMILARITY_THRESHOLD)
-                .topK(4)
-                .filterExpression(new FilterExpressionBuilder()
-                        .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
-                        .build())
-                .build();
-        List<Document> found = store.similaritySearch(search);
-        return found == null ? List.of() : found;
+    /** The acting profile's memories closest to the question (at most four, above the threshold),
+     * searched with the question alone and, when there is one, with the user's previous question
+     * before it: a follow-up names nothing by itself ("what breed is he?" after "what is my dog's
+     * name?" scored below the threshold against the saved note about the dog, live 2026-10-27), and
+     * the pair alone would dilute a question that changes the subject. The store is shared by every
+     * profile, so the profile filter is applied here explicitly; see MemoryDocument.FIELD_USER_ID. */
+    private List<Document> recallMemories(VectorStore store, String question, String previousQuestion) {
+        Map<String, Document> found = new java.util.LinkedHashMap<>();
+        List<String> queries = previousQuestion == null ? List.of(question) : List.of(question, previousQuestion + "\n" + question);
+        for (String query : queries) {
+            SearchRequest search = SearchRequest.builder()
+                    .query(query)
+                    .similarityThreshold(MEMORY_SIMILARITY_THRESHOLD)
+                    .topK(4)
+                    .filterExpression(new FilterExpressionBuilder()
+                            .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                            .build())
+                    .build();
+            List<Document> matches = store.similaritySearch(search);
+            if (matches != null) {
+                matches.forEach(match -> found.putIfAbsent(match.getId(), match));
+            }
+        }
+        return found.values().stream().limit(4).toList();
+    }
+
+    /** The user's last question in this conversation, or null when this is its first. */
+    static String previousQuestion(List<Message> history) {
+        for (int i = history.size() - 1; i >= 0; i--) {
+            if (history.get(i).getMessageType() == MessageType.USER) {
+                return history.get(i).getText();
+            }
+        }
+        return null;
     }
 
     /** The recalled memories that may be offered: a document passage only with its citation
@@ -421,11 +443,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     world: answer it fully, as follows. \
                     Answer directly and concisely. Do not write poetic or atmospheric prose — no \
                     scene-setting adjectives, no filler that just restates the question. When the \
-                    user names or points back to a broad topic (e.g. "show demographics" after \
-                    discussing a place), give a real, substantive answer covering the most useful \
-                    concrete angles yourself (for demographics: population, age distribution, \
-                    income, household makeup) using the conversation history to resolve what a \
-                    short follow-up refers to. Do not respond with a list of external websites or \
+                    user just names a place, person or thing ("seaford delaware", "tell me about \
+                    Milford"), your first sentence says what it is and where: a town, with its \
+                    county, state and the river or coast it is on; a person, with what they are \
+                    known for. Then give the few facts most people want - its size, what it is known \
+                    for, a line of history - not a table of statistics. When the user points back to \
+                    a broad topic (e.g. "show demographics" after discussing a place), give a real, \
+                    substantive answer covering its most useful concrete angles, using the \
+                    conversation history to resolve what a short follow-up refers to. Do not respond with a list of external websites or \
                     tell the user to go look it up themselves — that is not an answer. Never write \
                     a size or scale descriptor ("relatively small population", "a moderate \
                     economy") without also giving the actual approximate number or range it refers \
