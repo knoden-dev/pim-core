@@ -31,4 +31,13 @@ public interface GeneralChatTools {
     default boolean offeredInAppContexts() {
         return false;
     }
+
+    /**
+     * Whether these tools can be used right now - their backend is running. Asked on every chat
+     * turn, so cache anything slow. While false, neither the tools nor their guidance reach the
+     * model: a tool it can't use made it tell the user the search had failed, every time.
+     */
+    default boolean available() {
+        return true;
+    }
 }
