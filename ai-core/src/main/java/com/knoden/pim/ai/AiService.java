@@ -1,5 +1,6 @@
 package com.knoden.pim.ai;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -63,6 +64,11 @@ public interface AiService {
      * @param content the raw text of the entry
      */
     void indexJournalEntry(String content);
+
+    /** See {@link com.knoden.pim.ai.orchestration.AiOrchestrationService#takeUnanswered}. */
+    default Optional<String> takeUnanswered(UUID conversationId) {
+        return Optional.empty();
+    }
 
     default String getDomain() {
         return "ai";

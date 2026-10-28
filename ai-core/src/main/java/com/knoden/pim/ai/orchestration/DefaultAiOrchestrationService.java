@@ -2,6 +2,7 @@ package com.knoden.pim.ai.orchestration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
+import com.knoden.pim.ai.conversation.ScopedConversationId;
 import com.knoden.pim.ai.routing.AnswerFinder;
 import com.knoden.pim.ai.routing.QuestionSorter;
 import com.knoden.pim.ai.routing.SourceCheck;
@@ -31,8 +32,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -144,6 +148,27 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         this.worldSources = List.copyOf(worldSources);
     }
 
+    /** Each conversation's last question when it was looked up and nothing answered it (see #takeUnanswered). */
+    private final Map<ScopedConversationId, String> unanswered = new ConcurrentHashMap<>();
+
+    @Override
+    public Optional<String> takeUnanswered(UUID conversationId) {
+        return Optional.ofNullable(unanswered.remove(scoped(conversationId)));
+    }
+
+    private ScopedConversationId scoped(UUID conversationId) {
+        return new ScopedConversationId(currentProfile.profileId(), conversationId);
+    }
+
+    /** The question standing on its own: a follow-up ("what's its population?") names its subject. */
+    static String standingAlone(String question, SortedQuestion sorted) {
+        String subject = sorted.subject();
+        if (subject == null || question.toLowerCase(Locale.ROOT).contains(subject.toLowerCase(Locale.ROOT))) {
+            return question.strip();
+        }
+        return "About " + subject + ": " + question.strip();
+    }
+
     public DefaultAiOrchestrationService(ChatModel chatModel,
                                          ConversationStore conversationStore,
                                          ObjectMapper objectMapper,
@@ -191,6 +216,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // Null when nothing was looked up, or the check couldn't be made.
         SourceCheck sourceCheck = lookedUp && answerFinder != null
                 ? answerFinder.find(input, sorted, worldPassages).orElse(null) : null;
+        if (sourceCheck != null && !sourceCheck.answered()) {
+            unanswered.put(scoped(conversationId), standingAlone(input, sorted));
+        } else {
+            unanswered.remove(scoped(conversationId));
+        }
 
         // Build combined system prompt from today's date + context directive + conversation history
         StringBuilder systemText = new StringBuilder(todayPreamble());
@@ -739,6 +769,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Override
     public void close(UUID conversationId) {
         log.info("Evicting volatile local memory store context frames for ID: {}", conversationId);
+        unanswered.remove(scoped(conversationId));
 
         try {
             // Delete conversation from ConversationStore (Tier 1 memory)

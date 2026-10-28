@@ -83,6 +83,21 @@ class AiEventFlowIntegrationTest {
     }
 
     @Test
+    void aQuestionPimCouldNotAnswer_isBroadcastAfterTheReply() {
+        when(aiService.processQuery(conversationId, "how deep is the Mispillion River?", null))
+                .thenReturn("I couldn't find how deep the Mispillion River is.");
+        when(aiService.takeUnanswered(conversationId)).thenReturn(java.util.Optional.of("how deep is the Mispillion River?"));
+
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "how deep is the Mispillion River?"));
+
+        ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, atLeastOnce()).publishEvent(sent.capture());
+        assertThat(sent.getAllValues()).filteredOn(m -> m instanceof UiMessage.Response || m instanceof AiMessage.Unanswered)
+                .containsExactly(new UiMessage.Response(conversationId, "I couldn't find how deep the Mispillion River is.", true),
+                        new AiMessage.Unanswered(conversationId, "how deep is the Mispillion River?"));
+    }
+
+    @Test
     void submitFailureRepliesWithoutLeakingDetails() {
         when(aiService.processQuery(conversationId, "hello", null))
                 .thenThrow(new IllegalStateException("connection refused: ollama:11434"));
