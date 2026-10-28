@@ -1,16 +1,9 @@
 package com.knoden.pim.ai.routing;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -18,9 +11,8 @@ import java.util.regex.Pattern;
 
 /**
  * Sorts a question with the chat model itself: a short, separate call before the answer. Plain
- * "type:/lookup:" lines rather than a JSON schema, so it works on every backend PIM can use, not
- * just Ollama. Thinking is turned off where the backend has it: with it, gemma4:latest took several
- * seconds per question instead of one, for the same labels.
+ * "type:/subject:/lookup:" lines rather than a JSON schema, so it works on every backend PIM can use,
+ * not just Ollama (see ShortModelCall).
  */
 @Slf4j
 @Service
@@ -51,7 +43,9 @@ public class ModelQuestionSorter implements QuestionSorter {
             - chat: greetings, thanks, short replies, or questions about the assistant itself.
             A follow-up question takes its subject from the previous question: "which county is it \
             in?" after "seaford delaware" asks a fact about Seaford, so it is world; "what breed is \
-            he?" after "what is my dog's name?" asks about the user's dog, so it is personal.
+            he?" after "what is my dog's name?" asks about the user's dog, so it is personal; "how far \
+            is it from Dover?" after "seaford delaware" is route, with lookup "distance from Seaford, \
+            Delaware to Dover, Delaware".
             Answer in exactly three lines:
             type: <one of personal, action, world, math, route, reasoning, chat>
             subject: <for world only: the one place, person, organization, office or thing the \
@@ -78,11 +72,7 @@ public class ModelQuestionSorter implements QuestionSorter {
         String asked = (previousQuestion == null ? "" : "Previous question: " + previousQuestion + "\n")
                 + "Question: " + question;
         try {
-            ChatResponse response = chatModel.call(new Prompt(
-                    List.of(new SystemMessage(PROMPT), new UserMessage(asked)), options()));
-            String text = response == null || response.getResult() == null ? null
-                    : response.getResult().getOutput().getText();
-            Optional<SortedQuestion> sorted = parse(text);
+            Optional<SortedQuestion> sorted = parse(ShortModelCall.ask(chatModel, PROMPT, asked, 120));
             if (sorted.isEmpty()) {
                 log.warn("Couldn't sort the question; answering it unsorted");
             }
@@ -91,15 +81,6 @@ public class ModelQuestionSorter implements QuestionSorter {
             log.warn("Sorting the question failed ({}); answering it unsorted", e.getClass().getSimpleName());
             return Optional.empty();
         }
-    }
-
-    /** The chat model's own options, short and without thinking where the backend is Ollama. */
-    private ChatOptions options() {
-        ChatOptions defaults = chatModel.getOptions();
-        if (defaults instanceof OllamaChatOptions ollama) {
-            return ollama.mutate().disableThinking().temperature(0.0).numPredict(80).build();
-        }
-        return defaults == null ? null : defaults.mutate().temperature(0.0).maxTokens(80).build();
     }
 
     /** The kind and lookup from the model's "type:/lookup:" lines, or empty for an unknown type. */
