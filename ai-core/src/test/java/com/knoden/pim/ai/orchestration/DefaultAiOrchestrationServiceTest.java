@@ -380,6 +380,58 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_whenTheSourcesDontAnswer_theReplyMustSaySo_andNamesNoSource() {
+        // Live: "what river runs through Milford, Delaware?" was answered "the Delaware River", the
+        // article the lookup had returned.
+        com.knoden.pim.ai.routing.WorldSource wikipedia = lookup -> java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage(
+                "Wikipedia: Delaware River", "The Delaware River is a major river in the Mid-Atlantic."));
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("I couldn't find which river runs through Milford.");
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Milford, Delaware", "river through Milford, Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(wikipedia));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND));
+
+        String reply = orchestrationService.chat(conversationId, "what river runs through Milford, Delaware?", null);
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("found nothing that answers it")
+                .contains("begin your reply by saying you couldn't find it")
+                .doesNotContain("Mid-Atlantic");
+        assertThat(reply).doesNotContain("Sources:");
+    }
+
+    @Test
+    void testChat_whenTheSourcesAnswer_theAnsweringSentenceIsHandedOver() {
+        com.knoden.pim.ai.routing.WorldSource wikipedia = lookup -> java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage(
+                "Wikipedia: Kyle Evans Gay", "She has served as the 27th lieutenant governor of Delaware since 2025."));
+        var requestSpec = mockedRequestSpecFor(wikipedia, new com.knoden.pim.ai.routing.SourceCheck("Wikipedia: Kyle Evans Gay",
+                "She has served as the 27th lieutenant governor of Delaware since 2025."));
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).endsWith("The sentence that answers it, from [Wikipedia: Kyle Evans Gay]: "
+                + "\"She has served as the 27th lieutenant governor of Delaware since 2025.\" - start from it, but where the "
+                + "material above gives a newer date, figure or version, answer with the newer one.");
+    }
+
+    private ChatClient.ChatClientRequestSpec mockedRequestSpecFor(com.knoden.pim.ai.routing.WorldSource source,
+                                                                  com.knoden.pim.ai.routing.SourceCheck check) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Lieutenant Governor of Delaware", "Lieutenant Governor of Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(source));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(check));
+        orchestrationService.chat(conversationId, "who is the lieutenant governor of Delaware?", null);
+        return requestSpec;
+    }
+
+    @Test
     void testChat_aPersonalQuestion_isNeitherLookedUpNorOfferedOutsideTools() {
         java.util.List<com.knoden.pim.ai.routing.SortedQuestion> lookedUp = new java.util.ArrayList<>();
         var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null),
@@ -405,7 +457,7 @@ class DefaultAiOrchestrationServiceTest {
         var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Lewes, Delaware founded"),
                 "when was Lewes founded?", lookup -> { throw new IllegalStateException("offline"); });
 
-        verify(requestSpec).user(DefaultAiOrchestrationService.withMemories("when was Lewes founded?", java.util.List.of(), true));
+        verify(requestSpec).user("when was Lewes founded?");
     }
 
     @Test

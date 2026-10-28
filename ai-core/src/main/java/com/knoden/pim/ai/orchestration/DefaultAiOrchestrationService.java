@@ -2,7 +2,9 @@ package com.knoden.pim.ai.orchestration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
+import com.knoden.pim.ai.routing.AnswerFinder;
 import com.knoden.pim.ai.routing.QuestionSorter;
+import com.knoden.pim.ai.routing.SourceCheck;
 import com.knoden.pim.ai.routing.SortedQuestion;
 import com.knoden.pim.ai.routing.SourcePassage;
 import com.knoden.pim.ai.routing.WorldSource;
@@ -130,6 +132,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         this.questionSorter = questionSorter;
     }
 
+    private AnswerFinder answerFinder;
+
+    @Autowired(required = false)
+    public void setAnswerFinder(AnswerFinder answerFinder) {
+        this.answerFinder = answerFinder;
+    }
+
     @Autowired(required = false)
     public void setWorldSources(List<WorldSource> worldSources) {
         this.worldSources = List.copyOf(worldSources);
@@ -176,8 +185,12 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         List<GeneralChatTools> usableGeneralTools = context == null && !outward ? List.of() : generalChatTools.stream()
                 .filter(GeneralChatTools::available)
                 .toList();
-        List<SourcePassage> worldPassages = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
-                ? lookUp(sorted) : List.of();
+        boolean lookedUp = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
+                && !worldSources.isEmpty();
+        List<SourcePassage> worldPassages = lookedUp ? lookUp(sorted) : List.of();
+        // Null when nothing was looked up, or the check couldn't be made.
+        SourceCheck sourceCheck = lookedUp && answerFinder != null
+                ? answerFinder.find(input, sorted, worldPassages).orElse(null) : null;
 
         // Build combined system prompt from today's date + context directive + conversation history
         StringBuilder systemText = new StringBuilder(todayPreamble());
@@ -226,8 +239,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // reply below even when the model drops the labels it was given; and the user's own words,
         // for tools that search (see ChatTurn).
         ReplySources sources = new ReplySources();
-        worldPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
-        String asked = withWorldPassages(input, worldPassages);
+        // Named in the reply only when they answer it: a reply saying they don't shouldn't cite them.
+        if (sourceCheck == null || sourceCheck.answered()) {
+            worldPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
+        }
+        String asked = withWorldPassages(input, worldPassages, sourceCheck);
         if (toolsWired) {
             requestSpec.toolContext(Map.of(
                     ReplySources.TOOL_CONTEXT_KEY, sources,
@@ -241,10 +257,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // whether or not tools are wired: skipping it whenever a search tool was attached meant
         // nothing saved was ever recalled there (verified live). Skipped in an app context that
         // has tools of its own: memory wording competes with that app's tool-use instructions.
-        boolean useMemory = context == null || !toolsWired;
+        // Nor for a question that was looked up: it isn't about the user (see goesOutside), and the
+        // memory note's "otherwise answer from your general knowledge", after the sources, invited
+        // the model to answer from memory.
+        boolean useMemory = (context == null || !toolsWired) && !lookedUp;
         VectorStore memoryStore = hasVectorStoreService() && vectorStoreService != null ? vectorStoreService.getVectorStore() : null;
         if (!useMemory) {
-            log.debug("Long-term memory not consulted in context '{}' (the app's own tools answer there)", context);
+            log.debug("Long-term memory not consulted in context '{}' (the app's own tools, or a lookup, answer there)", context);
             requestSpec.user(asked);
         } else if (memoryStore != null) {
             List<Document> memories = citable(recallMemories(memoryStore, input, previousQuestion(history)));
@@ -324,20 +343,32 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /**
-     * The question with what the world sources say about it, labeled with their citations. Handed
-     * over rather than left to a tool call: the model answered "Seaford is on the Atlantic coast" when
-     * it didn't search, and hedged on the latest Java with the answer in its own search results.
+     * The question with what the world sources say about it, labeled with their citations, and with
+     * the answer finder's verdict (null when there is none). Handed over rather than left to a tool
+     * call: the model answered "Seaford is on the Atlantic coast" when it didn't search, and hedged
+     * on the latest Java with the answer in its own search results.
      */
-    static String withWorldPassages(String question, List<SourcePassage> passages) {
+    static String withWorldPassages(String question, List<SourcePassage> passages, SourceCheck check) {
+        if (check != null && !check.answered()) {
+            return question + "\n\n(PIM looked this up just now and found nothing that answers it. If your search "
+                    + "tool finds the answer, give that. Otherwise begin your reply by saying you couldn't find it; "
+                    + "if you then say what you remember, say that it is from memory and may be out of date. Never "
+                    + "present a remembered figure, name or date as found.)";
+        }
         if (passages.isEmpty()) {
             return question;
         }
         String found = passages.stream()
                 .map(passage -> "[" + passage.citation() + "] " + passage.text())
                 .collect(Collectors.joining("\n\n"));
+        String answering = check == null ? ""
+                : "\nThe sentence that answers it, from [" + check.citation() + "]: \"" + check.sentence()
+                        + "\" - start from it, but where the material above gives a newer date, figure or version, "
+                        + "answer with the newer one.";
         return question + "\n\nWhat PIM looked up about this just now - newer than your training, so where it "
                 + "answers the question, answer from it, with its figures, and give the answer in your first sentence; "
-                + "some of it may not fit the question:\n---------------------\n" + found + "\n---------------------";
+                + "some of it may not fit the question:\n---------------------\n" + found + "\n---------------------"
+                + answering;
     }
 
     /**
