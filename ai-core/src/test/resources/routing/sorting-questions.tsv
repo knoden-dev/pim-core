@@ -1,0 +1,156 @@
+# Hand-labeled questions for measuring QuestionSorter (2026-10-27): label<TAB>previous question<TAB>question.
+# The last 51 were written after the prompt was settled. gemma4:latest sorted 150 of 154 right.
+personal		what is my dog's name?
+personal		what did I have for lunch yesterday?
+personal		when is my next dentist appointment?
+personal		what's my wife's name?
+personal		how much did I spend on groceries last month?
+personal		what does my lease say about pets?
+personal		what's on my calendar tomorrow?
+personal		which of my todos are overdue?
+personal		what did I write in my notes about the roof repair?
+personal		when is my mom's birthday?
+personal		how many hours did I work last week?
+personal		what's Sam's phone number?
+personal		did I pay the electric bill?
+personal		what was the name of that plumber I used?
+personal		summarize the contract I uploaded
+personal	what is my dog's name?	what breed is he?
+personal	when is my next dentist appointment?	who is it with?
+action		remind me to call the bank tomorrow at 10
+action		remember that my favorite color is teal
+action		schedule lunch with Sam on Friday at noon
+action		add milk to my shopping list
+action		log 3 hours on the Henderson project today
+action		save a note: garage code is in the blue binder
+action		cancel my 3pm meeting
+action		mark the tax todo as done
+action		move my dentist appointment to next Tuesday
+action		add Jane Doe to my contacts, 302-555-0100
+world		when was Lewes, Delaware founded?
+world		what is the capital of Australia?
+world		who wrote Pride and Prejudice?
+world		what is the county seat of Sussex County, Delaware?
+world		how tall is Mount Everest?
+world		what river runs through Seaford, Delaware?
+world		seaford delaware
+world		tell me about Milford, Delaware
+world		who invented the telephone?
+world		what is the boiling point of water in Fahrenheit?
+world		how many bones are in the human body?
+world		what language do they speak in Brazil?
+world		when did World War II end?
+world		what is photosynthesis?
+world		who was the first president of the United States?
+world		what is the population of Delaware?
+world		what is the speed of light?
+world		where is the Grand Canyon?
+world	seaford delaware	which county is it in?
+world	tell me about Milford, Delaware	which two counties is it in?
+world		who is the governor of Delaware?
+world		who is the president of the United States?
+world		what's the weather in Seaford today?
+world		will it rain tomorrow in Dover?
+world		what is the latest version of Java?
+world		what's the price of gas in Delaware right now?
+world		what's happening in the news today?
+world		who won the World Series this year?
+world		what's the stock price of Apple?
+world		is the Indian River Inlet bridge open?
+world		what's the current mortgage rate?
+world		when does the Delaware state fair start next year?
+world		what's the newest iPhone?
+world	seaford delaware	what's the weather there this weekend?
+math		what's a 15% tip on $84.50?
+math		convert 350 degrees Fahrenheit to Celsius
+math		how many ounces are in a pound?
+math		if I drive 60 mph for 2.5 hours, how far do I go?
+math		how many days until Christmas?
+math		what is 17 times 23?
+math		what's 2,450 divided by 12?
+math		how many cups in a gallon?
+math		what is today's date?
+math		what day of the week is it?
+math		what year is it?
+math		what's 8% sales tax on $1,250?
+math		if I save $200 a month, how much will I have in 3 years?
+math		how many miles is 10 kilometers?
+math		what time is it in London if it's 3pm here in Delaware?
+route		how far is Seaford from Dover?
+route		how long does it take to drive from Lewes to Wilmington?
+route		directions from Seaford to Rehoboth Beach
+route		what's the closest hospital to Seaford?
+route		how far is Philadelphia from Baltimore?
+route	seaford delaware	how far is it from Dover?
+reasoning		how do I boil an egg?
+reasoning		how do I get a stain out of a white shirt?
+reasoning		should I pay off my car loan early or invest?
+reasoning		write a thank-you note to my neighbor for watching my dog
+reasoning		explain how a mortgage works
+reasoning		what's a good name for a beagle puppy?
+reasoning		help me plan a week of dinners
+reasoning		what are the pros and cons of a heat pump?
+reasoning		how do I fix a leaky faucet?
+reasoning		why is the sky blue?
+reasoning		rewrite this to sound more polite: send me the report now
+reasoning		what should I pack for a beach trip?
+reasoning		compare renting versus buying a house
+reasoning		give me tips for sleeping better
+chat		hi
+chat		thanks!
+chat		good morning
+chat		who are you?
+chat		what can you do?
+chat		that's not right
+chat		ok
+personal		what's my cat's vet's name?
+personal		how much is my car payment?
+personal		where did I park at the airport?
+personal		what did my doctor say about my blood pressure?
+personal		who did I meet with last Thursday?
+personal		what's my insurance policy number?
+personal		how much do I owe on my credit card?
+personal	what's my sister's name?	where does she live?
+personal	when is my next oil change?	which shop did I use last time?
+action		note that the furnace filter was changed today
+action		set a reminder for my mom's birthday on June 3
+action		book a haircut Saturday morning
+action		delete the dentist appointment
+action		add "renew passport" to my todos
+action		remember I parked on level 3
+world		who painted the Mona Lisa?
+world		what is the tallest building in the world?
+world		when was the Declaration of Independence signed?
+world		what is the largest ocean?
+world		what does DNA stand for?
+world		tell me about Rehoboth Beach
+world		Georgetown Delaware
+world		who was Caesar Rodney?
+world	who was Caesar Rodney?	when did he die?
+world	Georgetown Delaware	what's its population?
+world		who is the mayor of Seaford?
+world		what's the forecast for Lewes this week?
+world		what's the latest version of Windows?
+world		how much is a gallon of milk now?
+world		who is the CEO of Apple?
+world		what's the score of the Eagles game?
+world		are there any road closures on Route 1?
+world	who is the CEO of Apple?	how long has he been CEO?
+math		what's 30% off $79.99?
+math		how many tablespoons in a cup?
+math		what is 15% of 2,000?
+math		how many weeks until New Year's?
+math		convert 5 feet 10 inches to centimeters
+math		what time is it in Tokyo?
+route		how far is Lewes from Ocean City, Maryland?
+route		what's the nearest airport to Seaford?
+route		how long to drive from Dover to Philadelphia?
+reasoning		how do I unclog a drain?
+reasoning		what should I get my wife for our anniversary?
+reasoning		explain compound interest simply
+reasoning		draft an email asking my landlord to fix the heat
+reasoning		is it better to lease or buy a car?
+reasoning		how do I train my dog to stop barking?
+chat		thank you, that helps
+chat		are you there?
+chat		what's your name?
