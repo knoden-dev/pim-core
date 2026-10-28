@@ -84,6 +84,10 @@ public class DefaultAiEventService extends BaseEventService {
                     .orElseGet(() -> aiService.processQuery(message.conversationId(), message.input(), message.context()));
 
             send(new UiMessage.Response(message.conversationId(), aiResult, true));
+            if (personaConfirmation.isEmpty()) {
+                aiService.takeUnanswered(message.conversationId())
+                        .ifPresent(question -> send(new AiMessage.Unanswered(message.conversationId(), question)));
+            }
         } catch (Exception e) {
             logFailure("Processing disruption on query execution for " + message.conversationId(), e);
             send(new UiMessage.Response(message.conversationId(), replyFor(e, RETRY_REPLY), true));

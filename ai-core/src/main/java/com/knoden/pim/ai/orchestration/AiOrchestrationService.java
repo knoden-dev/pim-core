@@ -1,6 +1,7 @@
 package com.knoden.pim.ai.orchestration;
 
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -24,4 +25,12 @@ public interface AiOrchestrationService {
     String summarize(UUID conversationId);
     String extractConversationHistory(UUID conversationId);
     void commitToVectorStore(UUID conversationId, String conversationText);
+
+    /**
+     * The question of the conversation's last turn when PIM looked it up and found nothing that
+     * answers it, standing on its own; taken once. Empty otherwise.
+     */
+    default Optional<String> takeUnanswered(UUID conversationId) {
+        return Optional.empty();
+    }
 }

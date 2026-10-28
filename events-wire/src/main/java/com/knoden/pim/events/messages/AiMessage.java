@@ -29,4 +29,12 @@ public interface AiMessage extends EventMessage {
 
     // Storage Layer -> Event Bus: "Here is the reconstructed raw history block; re-hydrate your memory"
     record ExtractResponse(UUID conversationId, String matchingHistoryText) implements AiMessage {}
+
+    /**
+     * AI -> editions, a broadcast after the reply: PIM looked this general-chat question about the
+     * world up and found nothing that answers it. {@code question} stands on its own (a follow-up
+     * names its subject) and is never about the user, so an edition may offer to ask it elsewhere -
+     * only with the user's approval, showing them exactly what would be sent.
+     */
+    record Unanswered(UUID conversationId, String question) implements AiMessage {}
 }

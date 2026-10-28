@@ -13,6 +13,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -57,6 +58,11 @@ public class DefaultAiService extends BaseAiService {
             return orchestrationService.chat(conversationId, input, context);
         }
         return fallbackChat(conversationId, input);
+    }
+
+    @Override
+    public Optional<String> takeUnanswered(UUID conversationId) {
+        return orchestrationService == null ? Optional.empty() : orchestrationService.takeUnanswered(conversationId);
     }
 
     @Override

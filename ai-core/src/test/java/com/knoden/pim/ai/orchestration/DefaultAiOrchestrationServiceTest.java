@@ -402,6 +402,30 @@ class DefaultAiOrchestrationServiceTest {
                 .contains("begin your reply by saying you couldn't find it")
                 .doesNotContain("Mid-Atlantic");
         assertThat(reply).doesNotContain("Sources:");
+        assertThat(orchestrationService.takeUnanswered(conversationId)).contains("what river runs through Milford, Delaware?");
+        assertThat(orchestrationService.takeUnanswered(conversationId)).isEmpty();
+    }
+
+    @Test
+    void takeUnanswered_aFollowUpNamesItsSubject_andAnAnsweredQuestionLeavesNothing() {
+        assertThat(DefaultAiOrchestrationService.standingAlone("what's its population? ", new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Seaford, Delaware", "Seaford, Delaware population")))
+                .isEqualTo("About Seaford, Delaware: what's its population?");
+
+        com.knoden.pim.ai.routing.WorldSource wikipedia = lookup -> java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage(
+                "Wikipedia: Kyle Evans Gay", "She has served as the 27th lieutenant governor of Delaware since 2025."));
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        mockedRequestSpec();
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Lieutenant Governor of Delaware", "Lieutenant Governor of Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(wikipedia));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SourceCheck(
+                "Wikipedia: Kyle Evans Gay", "She has served as the 27th lieutenant governor of Delaware since 2025.")));
+
+        orchestrationService.chat(conversationId, "who is the lieutenant governor of Delaware?", null);
+
+        assertThat(orchestrationService.takeUnanswered(conversationId)).isEmpty();
     }
 
     @Test
