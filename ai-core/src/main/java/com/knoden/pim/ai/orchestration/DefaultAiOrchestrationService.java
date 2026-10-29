@@ -396,8 +396,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (check != null && !check.answered()) {
             return question + "\n\n(PIM looked this up just now and found nothing that answers it. If your search "
                     + "tool finds the answer, give that. Otherwise begin your reply by saying you couldn't find it; "
-                    + "if you then say what you remember, say that it is from memory and may be out of date. Never "
-                    + "present a remembered figure, name or date as found.)";
+                    + "if you then say what you know, say that it is from your training data and may be out of date "
+                    + "(not \"memory\" or \"saved\": that's the user's own data). Never present a figure, name or date "
+                    + "you know as found.)";
         }
         if (passages.isEmpty()) {
             return question;

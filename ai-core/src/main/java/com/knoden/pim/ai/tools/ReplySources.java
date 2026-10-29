@@ -20,7 +20,8 @@ import java.util.Set;
  *
  * <p>A source is listed only when the reply draws on it: its text shares a telling word or number
  * with the reply that the question didn't already hold and, when there are several sources, that
- * not all of them hold (see {@link #supports}). A search returns
+ * not all of them hold (see {@link #supports}), and enough of them beside the best source (see
+ * {@link #cited}). A search returns
  * its closest passages even when nothing matches, so without that check an answer saying "I don't
  * have anything about a Mill Road lease" named the user's Harbor Lane lease as its source (found
  * live, 2026-10-24). A source recorded without text is always listed. The orchestrator adds the
@@ -108,9 +109,16 @@ public final class ReplySources {
             }
         }
         Set<String> notTelling = shared == null ? Set.of() : shared;
+        Map<String, Set<String>> drawnOn = new LinkedHashMap<>();
+        sources.forEach((source, text) -> {
+            if (text != null) {
+                drawnOn.put(source, drawn(text.toString(), reply, question, notTelling));
+            }
+        });
+        int most = drawnOn.values().stream().mapToInt(Set::size).max().orElse(0);
         List<String> used = new ArrayList<>();
         sources.forEach((source, text) -> {
-            if (text == null || supports(text.toString(), reply, question, notTelling)) {
+            if (text == null || cited(drawnOn.get(source), drawnOn.size(), most)) {
                 used.add(source);
             }
         });
@@ -128,11 +136,34 @@ public final class ReplySources {
 
     /** As {@link #supports(String, String, String)}, not counting the words in {@code notTelling}. */
     private static boolean supports(String text, String reply, String question, Set<String> notTelling) {
+        return !drawn(text, reply, question, notTelling).isEmpty();
+    }
+
+    /** The telling words and numbers {@code reply} shares with {@code text}, not from the question. */
+    private static Set<String> drawn(String text, String reply, String question, Set<String> notTelling) {
         Set<String> drawn = telling(reply);
         drawn.removeAll(words(question));
         drawn.removeAll(notTelling);
         drawn.retainAll(telling(text));
-        return !drawn.isEmpty();
+        return drawn;
+    }
+
+    /**
+     * Whether a source the reply shares {@code drawn} with is named, among {@code sources} with text
+     * of which the best shares {@code most}. One source: any word or number. Several: a number of
+     * two digits or more, or at least two words and a quarter of the best's. A looked-up article
+     * beside the one the answer came from shares a word or three by chance: "Eiffel Tower (Paris,
+     * Tennessee)" (1 against 25), "Milford, Pennsylvania" (1 against 4), "Puerto Rico Trench"
+     * (3 against 35), all named until 2026-10-29.
+     */
+    private static boolean cited(Set<String> drawn, int sources, int most) {
+        if (drawn.isEmpty()) {
+            return false;
+        }
+        if (sources == 1 || drawn.stream().anyMatch(word -> word.chars().filter(Character::isDigit).count() >= 2)) {
+            return true;
+        }
+        return drawn.size() >= Math.max(2, (most + 3) / 4);
     }
 
     private static Set<String> telling(String text) {
