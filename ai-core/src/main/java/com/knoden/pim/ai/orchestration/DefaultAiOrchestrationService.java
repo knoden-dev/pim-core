@@ -8,6 +8,7 @@ import com.knoden.pim.ai.routing.QuestionSorter;
 import com.knoden.pim.ai.routing.SourceCheck;
 import com.knoden.pim.ai.routing.SortedQuestion;
 import com.knoden.pim.ai.routing.SourcePassage;
+import com.knoden.pim.ai.routing.WorldClock;
 import com.knoden.pim.ai.routing.WorldSource;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.tools.ChatTurn;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -224,6 +226,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
         // Build combined system prompt from today's date + context directive + conversation history
         StringBuilder systemText = new StringBuilder(todayPreamble());
+        if (sorted != null && sorted.kind().readsTheClock()) {
+            systemText.append(WorldClock.note(input, ZonedDateTime.now()));
+        }
         String contextDirective = buildContextSystemPrompt(context, conversationId, usableGeneralTools);
         if (contextDirective != null) {
             systemText.append(contextDirective);

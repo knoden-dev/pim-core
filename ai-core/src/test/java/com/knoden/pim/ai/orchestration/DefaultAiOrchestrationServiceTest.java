@@ -485,6 +485,20 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_aMathQuestion_getsTheClock_aWorldQuestionDoesNot() {
+        var math = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.MATH, null, null),
+                "what time is it in Tokyo?", lookup -> java.util.List.of());
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(math).system(system.capture());
+        assertThat(system.getValue()).contains("The time here is ").contains(" Tokyo is ");
+
+        var world = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Tokyo"),
+                "how big is Tokyo?", lookup -> java.util.List.of());
+        verify(world).system(system.capture());
+        assertThat(system.getValue()).doesNotContain("The time here is ");
+    }
+
+    @Test
     void goesOutside_unsortedAsBefore_worldUnlessAboutTheUser() {
         var world = new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "x");
         assertThat(DefaultAiOrchestrationService.goesOutside(null, "anything")).isTrue();

@@ -19,10 +19,15 @@ import java.util.regex.Pattern;
 public class ModelQuestionSorter implements QuestionSorter {
 
     /**
-     * Measured 2026-10-27 against 154 hand-labeled questions (50 of them written after the prompt
-     * was settled): gemma4:latest 97%. The two follow-up examples matter: without them, "which
-     * county is it in?" after "seaford delaware" was sorted as personal and would have been answered
-     * "I don't have that saved".
+     * Measured against 154 hand-labeled questions (sorting-questions.tsv; SortingQuestionsRun):
+     * gemma4:latest 150 on 2026-10-27, 147 once the subject line and route example were added, 152
+     * on 2026-10-29 with spoons, the time somewhere, the nearest place's examples, "why" in nature
+     * and the writer follow-up. At temperature 0 it is deterministic (five runs, every reply the same
+     * to the letter), so one run measures a change. Other wordings also reached 152 but moved the
+     * misses onto questions where they hurt (the time in Tokyo, a follow-up about a CEO); the two left
+     * ("why is the sky blue?", "how many tablespoons in a cup?" as world) are still looked up and
+     * answered. The follow-up examples matter: without them, "which county is it in?" after "seaford
+     * delaware" was sorted as personal and would have been answered "I don't have that saved".
      */
     static final String PROMPT = """
             You sort a user's question to a personal assistant into one type, so the assistant knows \
@@ -35,15 +40,18 @@ public class ModelQuestionSorter implements QuestionSorter {
             - world: a fact about the world, lasting or current - history, geography, science, \
             definitions, a place, person or thing named on its own, weather, news, prices, who holds an \
             office now, the latest version of something, sports results, upcoming events.
-            - math: a calculation, a unit conversion (ounces, cups, miles), a time zone, or today's \
-            date, time or day of the week, or counting days.
-            - route: distance, travel time, directions between places, or the nearest place of a kind.
-            - reasoning: how to do something, advice, explanations of how things work, writing or \
-            rewriting text, plans, comparisons, ideas.
+            - math: a calculation, a unit conversion (ounces, cups, spoons, miles), what time it is \
+            somewhere or the time difference between places, today's date, time or day of the week, \
+            or counting days.
+            - route: distance, travel time, directions between places, or the nearest place of a kind \
+            to somewhere (the closest pharmacy, gas station or train station).
+            - reasoning: how to do something, advice, explanations of how or why things work or happen \
+            (in nature too), writing or rewriting text, plans, comparisons, ideas.
             - chat: greetings, thanks, short replies, or questions about the assistant itself.
             A follow-up question takes its subject from the previous question: "which county is it \
             in?" after "seaford delaware" asks a fact about Seaford, so it is world; "what breed is \
-            he?" after "what is my dog's name?" asks about the user's dog, so it is personal; "how far \
+            he?" after "what is my dog's name?" asks about the user's dog, so it is personal; "when was \
+            she born?" after "who wrote Frankenstein?" asks about that writer, so it is world; "how far \
             is it from Dover?" after "seaford delaware" is route, with lookup "distance from Seaford, \
             Delaware to Dover, Delaware".
             Answer in exactly three lines:
