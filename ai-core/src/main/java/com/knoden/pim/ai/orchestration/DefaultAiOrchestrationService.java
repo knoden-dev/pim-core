@@ -400,7 +400,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 : "\nThe sentence that answers it, from [" + check.citation() + "]: \"" + check.sentence()
                         + "\" - start from it, but where the material above gives a newer date, figure or version, "
                         + "answer with the newer one.";
-        return question + "\n\nWhat PIM looked up about this just now - newer than your training, so where it "
+        // "Not saved by the user": gemma4 once opened a Java answer with "Based on the information
+        // provided in your memory" (2026-10-29), mixing up a lookup with the user's own data.
+        return question + "\n\nWhat PIM looked up about this just now (from the sources named, not anything the user "
+                + "saved: never call it their memory) - newer than your training, so where it "
                 + "answers the question, answer from it, with its figures, and give the answer in your first sentence; "
                 + "some of it may not fit the question:\n---------------------\n" + found + "\n---------------------"
                 + answering;
