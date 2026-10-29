@@ -42,6 +42,32 @@ class WorldClockTest {
     }
 
     @Test
+    void statesCitiesAndCountries_withoutTheirOwnEntry_areKnownByTheirOwnName() {
+        assertThat(WorldClock.note("what time is it in London if it's 3pm here in Delaware?", NOW))
+                .contains("Delaware is on the same time as here: it is 09:18 Thursday there now.")
+                .contains("London is 4 hours ahead of here");
+        assertThat(WorldClock.note("what time is it in Seattle?", NOW))
+                .contains("Seattle is 3 hours behind here: it is 06:18 Thursday there now.");
+        assertThat(WorldClock.note("is it night in Japan?", NOW))
+                .contains("Japan is 13 hours ahead of here");
+        assertThat(WorldClock.note("and in Washington, D.C.?", NOW))
+                .contains("Washington, D.C. is on the same time as here");
+    }
+
+    @Test
+    void theLongestNameWins_insideAnother() {
+        String note = WorldClock.note("what time is it in West Virginia and Indiana?", NOW);
+        assertThat(note).contains("West Virginia is on the same time as here")
+                .contains("Indiana is on the same time as here")
+                .doesNotContain(". India is").doesNotContain(". Virginia is");
+    }
+
+    @Test
+    void everyTableEntry_namesARealZone() {
+        WorldClock.ALSO.values().forEach(zone -> assertThat(java.time.ZoneId.of(zone)).isNotNull());
+    }
+
+    @Test
     void everydayWords_areNotZones() {
         assertThat(WorldClock.note("how many hours until Easter if I wake up at 7 heading west?", NOW))
                 .doesNotContain(" there now");
