@@ -313,7 +313,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     sources.add(citation, memory.getText());
                 }
             });
-            requestSpec.user(withMemories(asked, memories, toolsWired));
+            String withSaved = withMemories(asked, memories, toolsWired);
+            // The place may be in what the user saved, not the question: "what time is it where my
+            // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
+            // check a clock, 2026-10-29).
+            if (!memories.isEmpty() && WorldClock.asksTheTime(input)) {
+                withSaved += "\n\n" + WorldClock.note(memories.stream().map(Document::getText)
+                        .collect(Collectors.joining("\n")), ZonedDateTime.now()).strip();
+            }
+            requestSpec.user(withSaved);
         } else {
             log.warn("VectorStore unavailable. Proceeding with volatile local chat memory only.");
             requestSpec.user(asked);

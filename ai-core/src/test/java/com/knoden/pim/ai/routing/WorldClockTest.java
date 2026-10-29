@@ -68,6 +68,13 @@ class WorldClockTest {
     }
 
     @Test
+    void timeQuestions_areKnownByTheirWords() {
+        assertThat(WorldClock.asksTheTime("what time is it where my sister lives?")).isTrue();
+        assertThat(WorldClock.asksTheTime("what's the time difference with Lisbon?")).isTrue();
+        assertThat(WorldClock.asksTheTime("how much time do I need to bake bread?")).isFalse();
+    }
+
+    @Test
     void everydayWords_areNotZones() {
         assertThat(WorldClock.note("how many hours until Easter if I wake up at 7 heading west?", NOW))
                 .doesNotContain(" there now");
