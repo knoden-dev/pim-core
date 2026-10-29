@@ -337,6 +337,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         response = stripLeakedToolCallJson(response, conversationId);
         response = stripLeakedToolCallPseudocode(response, conversationId);
         response = redactSearchProviderName(response);
+        response = PlainMath.plain(response);
         response = sources.appendTo(response, input);
         if (response.isBlank()) {
             // Never hand the user a blank reply - whether the model said nothing (a dropped tool
