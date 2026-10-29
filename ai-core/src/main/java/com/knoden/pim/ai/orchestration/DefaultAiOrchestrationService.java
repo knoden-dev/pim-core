@@ -621,7 +621,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * against that was outweighed; placed first but worded only about the user, mistral-nemo also
      * refused world facts ("I don't have the population of Dover saved"). Naming both kinds of
      * question, with examples of each, held on mistral-nemo and gemma4 (probed 2026-10-12; see
-     * withMemories).
+     * withMemories). The one-thing rule: asked the capital of France's country, gemma4 added the
+     * Gauls and Haussmann; asked the deepest trench, a fact sheet (2026-10-29).
      */
     static final String GENERAL_GUIDANCE = """
                     There are two kinds of question. A question about the user's own life - what \
@@ -630,6 +631,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     don't have it, say you don't have it saved, and never invent it. Every other \
                     question - places, history, science, numbers, how to do things - is about the \
                     world: answer it fully, as follows. \
+                    When the question asks for one thing - a number, a name, a date, a place, yes \
+                    or no - give it in your first sentence, add at most a sentence or two that \
+                    matter most for it, and stop; give more only when asked. \
                     Answer directly and concisely. Do not write poetic or atmospheric prose — no \
                     scene-setting adjectives, no filler that just restates the question. When the \
                     user just names a place, person or thing ("seaford delaware", "tell me about \
