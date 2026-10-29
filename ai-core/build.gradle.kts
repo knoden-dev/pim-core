@@ -89,3 +89,21 @@ sourceSets {
         java.srcDir(generateAislDtos)
     }
 }
+
+// SortingQuestionsRun (tag "live") needs Ollama, so a normal build skips it; sortingQuestions runs
+// only it. -PaiModel picks the model, -PaiOllama another Ollama server (http://host:port).
+tasks.named<Test>("test") {
+    useJUnitPlatform { excludeTags("live") }
+}
+
+tasks.register<Test>("sortingQuestions") {
+    description = "Sorts the labeled questions in routing/sorting-questions.tsv; see SortingQuestionsRun."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("live") }
+    outputs.upToDateWhen { false }
+    testLogging { showStandardStreams = true }
+    providers.gradleProperty("aiModel").orNull?.let { systemProperty("pim.sorting.model", it) }
+    providers.gradleProperty("aiOllama").orNull?.let { systemProperty("pim.sorting.ollama", it) }
+}

@@ -27,4 +27,9 @@ public enum QuestionKind {
     public boolean answeredFromTheWorld() {
         return this == WORLD || this == ROUTE;
     }
+
+    /** Whether the answer needs the time now, here or elsewhere (see {@link WorldClock}). */
+    public boolean readsTheClock() {
+        return this == MATH;
+    }
 }

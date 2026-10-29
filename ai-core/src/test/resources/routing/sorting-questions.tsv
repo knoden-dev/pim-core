@@ -1,5 +1,6 @@
 # Hand-labeled questions for measuring QuestionSorter (2026-10-27): label<TAB>previous question<TAB>question.
-# The last 51 were written after the prompt was settled. gemma4:latest sorted 150 of 154 right.
+# The last 51 were written after the prompt was settled. gemma4:latest sorted 150 of 154 right; 152 on
+# 2026-10-29 (see ModelQuestionSorter#PROMPT). Run with ./gradlew :ai-core:sortingQuestions (needs Ollama).
 personal		what is my dog's name?
 personal		what did I have for lunch yesterday?
 personal		when is my next dentist appointment?

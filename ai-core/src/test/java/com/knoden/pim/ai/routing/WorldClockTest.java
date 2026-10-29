@@ -1,0 +1,49 @@
+package com.knoden.pim.ai.routing;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class WorldClockTest {
+
+    // 09:18 on a Thursday in New York, daylight saving time (UTC-4).
+    private static final ZonedDateTime NOW = ZonedDateTime.of(2026, 10, 29, 9, 18, 0, 0, ZoneId.of("America/New_York"));
+
+    @Test
+    void theTimeHere_always() {
+        assertThat(WorldClock.note("what time is it?", NOW))
+                .startsWith("The time here is 09:18 Thursday (time zone America/New_York).")
+                .doesNotContain(" there now");
+    }
+
+    @Test
+    void aNamedCity_getsItsTimeAndTheDifference_workedOutHere() {
+        assertThat(WorldClock.note("what time is it in Tokyo?", NOW))
+                .contains("Tokyo is 13 hours ahead of here: it is 22:18 Thursday there now.");
+        assertThat(WorldClock.note("what time is it in los angeles?", NOW))
+                .contains("Los Angeles is 3 hours behind here: it is 06:18 Thursday there now.");
+    }
+
+    @Test
+    void halfHourZones_andTheNextDay() {
+        assertThat(WorldClock.note("and in Kolkata?", NOW.withHour(20)))
+                .contains("Kolkata is 9:30 hours ahead of here: it is 05:48 Friday there now.");
+    }
+
+    @Test
+    void severalCities_onceEach_longestNameFirst() {
+        String note = WorldClock.note("if it's 3pm in New York, what time is it in London and london?", NOW);
+        assertThat(note).contains("New York is on the same time as here: it is 09:18 Thursday there now.")
+                .contains("London is 4 hours ahead of here: it is 13:18 Thursday there now.");
+        assertThat(note.split("London is", -1)).hasSize(2);
+    }
+
+    @Test
+    void everydayWords_areNotZones() {
+        assertThat(WorldClock.note("how many hours until Easter if I wake up at 7 heading west?", NOW))
+                .doesNotContain(" there now");
+    }
+}
