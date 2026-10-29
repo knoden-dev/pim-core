@@ -118,6 +118,14 @@ public final class WorldClock {
     private WorldClock() {
     }
 
+    private static final Pattern TIME_QUESTION = Pattern.compile(
+            "\\b(what time|time is it|the time (?:in|there|where)|time zone|time difference)\\b", Pattern.CASE_INSENSITIVE);
+
+    /** Whether a question asks the time somewhere, whatever it was sorted as. */
+    public static boolean asksTheTime(String question) {
+        return question != null && TIME_QUESTION.matcher(question).find();
+    }
+
     /** What the model is told: the time here, then how far each named city is from here and its time now. */
     public static String note(String question, ZonedDateTime now) {
         StringBuilder note = new StringBuilder("The time here is ").append(now.format(TIME))

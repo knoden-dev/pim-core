@@ -312,6 +312,21 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_theTimeWhereASavedPlaceIs_getsTheClockForThatPlace() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(vectorStoreService.getVectorStore().similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class)))
+                .thenReturn(java.util.List.of(passage("My sister Ana lives in Lisbon.", "Saved conversation")));
+
+        orchestrationService.chat(conversationId, "what time is it where my sister lives?", null);
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("The time here is ").contains(" Lisbon is ");
+    }
+
+    @Test
     void testChat_aFollowUpQuestion_recallsMemoriesWithThePreviousQuestionToo() {
         // Live (2026-10-27, gemma4:26b): "what breed is he?" after "what is my dog's name?" found
         // nothing saved on its own words and was answered "I don't have that saved".
