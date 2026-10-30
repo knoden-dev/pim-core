@@ -29,6 +29,9 @@ class SourceCheckTest {
         var seat = new SourceCheck("Wikipedia: Sussex County, Delaware", "Its county seat is Georgetown.", "Georgetown");
         assertThat(seat.givenIn("The county seat is Georgetown.", "what is the county seat of Sussex County?")).isTrue();
         assertThat(seat.givenIn("The county seat is Lewes.", "what is the county seat of Sussex County?")).isFalse();
+        var forecast = new SourceCheck("National Weather Service: Seaford, Delaware",
+                "Thursday (Thursday, November 5): A chance of rain showers.", "Thursday, November 5");
+        assertThat(forecast.givenIn("Tomorrow, Friday, the chance of rain is 2%.", "will it rain there tomorrow?")).isTrue();
     }
 
     @Test

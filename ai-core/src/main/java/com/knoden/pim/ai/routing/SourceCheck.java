@@ -11,6 +11,15 @@ import java.util.Set;
  */
 public record SourceCheck(String citation, String sentence, String answer) {
 
+    /**
+     * Days and months are capitalized but name no one: the sentence found for "will it rain there
+     * tomorrow?" was another day's forecast ("Thursday, November 5"), and a right reply about Friday
+     * was replaced by it (2026-10-29).
+     */
+    private static final Set<String> CALENDAR = Set.of("monday", "tuesday", "wednesday", "thursday", "friday",
+            "saturday", "sunday", "today", "tonight", "tomorrow", "january", "february", "march", "april", "may",
+            "june", "july", "august", "september", "october", "november", "december");
+
     /** Nothing looked up answers the question. */
     public static final SourceCheck NOT_FOUND = new SourceCheck(null, null, null);
 
@@ -40,7 +49,7 @@ public record SourceCheck(String citation, String sentence, String answer) {
         Set<String> names = new HashSet<>();
         for (String word : answer.split("[^\\p{L}\\p{N}]+")) {
             if (word.length() >= 3 && Character.isUpperCase(word.charAt(0))
-                    && !asked.contains(word.toLowerCase(Locale.ROOT))) {
+                    && !asked.contains(word.toLowerCase(Locale.ROOT)) && !CALENDAR.contains(word.toLowerCase(Locale.ROOT))) {
                 names.add(word.toLowerCase(Locale.ROOT));
             }
         }
