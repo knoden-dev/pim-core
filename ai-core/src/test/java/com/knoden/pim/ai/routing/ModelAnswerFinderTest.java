@@ -31,6 +31,22 @@ class ModelAnswerFinderTest {
                 .isEqualTo(new SourceCheck("Wikipedia: Milford, Delaware", "The population was 11,190 at the 2020 census."));
     }
 
+    // Live, 2026-10-30: asked "Chincoteague", the sorter's "Chincoteague Island" threw the town's article away.
+    @Test
+    void aPlaceKindTheUserDidNotWrite_isNotRequired_aNameTheSorterAddedIs() {
+        var island = new SortedQuestion(QuestionKind.WORLD, "Chincoteague Island", "Chincoteague Island");
+        assertThat(ModelAnswerFinder.asAsked(island, "Chincoteague").subject()).isEqualTo("Chincoteague");
+        assertThat(ModelAnswerFinder.asAsked(island, "Chincoteague Island").subject()).isEqualTo("Chincoteague Island");
+        assertThat(ModelAnswerFinder.asAsked(ABOUT_MILFORD, "what river runs through it?")).isSameAs(ABOUT_MILFORD);
+        assertThat(ModelAnswerFinder.asAsked(new SortedQuestion(QuestionKind.WORLD, "Ocean City, Maryland", null),
+                "ocean city md").subject()).isEqualTo("Ocean City, Maryland");
+        assertThat(ModelAnswerFinder.check("source: [Wikipedia: Chincoteague, Virginia]\n"
+                        + "sentence: Chincoteague is a town in Accomack County, Virginia.",
+                List.of(new SourcePassage("Wikipedia: Chincoteague, Virginia",
+                        "Chincoteague is a town in Accomack County, Virginia.")),
+                ModelAnswerFinder.asAsked(island, "Chincoteague")).answered()).isTrue();
+    }
+
     // Live, 2026-10-29: the sorter gave a description as the subject, and the list article's
     // sentence was thrown away for not holding it as a phrase.
     @Test
