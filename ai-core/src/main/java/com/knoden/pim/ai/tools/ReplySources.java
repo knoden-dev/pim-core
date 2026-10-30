@@ -150,17 +150,19 @@ public final class ReplySources {
 
     /**
      * Whether a source the reply shares {@code drawn} with is named, among {@code sources} with text
-     * of which the best shares {@code most}. One source: any word or number. Several: a number of
-     * two digits or more, or at least two words and a quarter of the best's. A looked-up article
-     * beside the one the answer came from shares a word or three by chance: "Eiffel Tower (Paris,
-     * Tennessee)" (1 against 25), "Milford, Pennsylvania" (1 against 4), "Puerto Rico Trench"
-     * (3 against 35), all named until 2026-10-29.
+     * of which the best shares {@code most}. One source: any word or number. Several: the best (a
+     * short answer, "the capital is Paris", shares little with any), a number of three digits or
+     * more (a year, a population; "52" °F matched a blizzard's article), or at least two words and a
+     * quarter of the best's. A looked-up article beside the one the answer came from shares a word
+     * or three by chance: "Eiffel Tower (Paris, Tennessee)" (1 against 25), "Milford, Pennsylvania"
+     * (1 against 4), "Puerto Rico Trench" (3 against 35), all named until 2026-10-29.
      */
     private static boolean cited(Set<String> drawn, int sources, int most) {
         if (drawn.isEmpty()) {
             return false;
         }
-        if (sources == 1 || drawn.stream().anyMatch(word -> word.chars().filter(Character::isDigit).count() >= 2)) {
+        if (sources == 1 || drawn.size() == most
+                || drawn.stream().anyMatch(word -> word.chars().filter(Character::isDigit).count() >= 3)) {
             return true;
         }
         return drawn.size() >= Math.max(2, (most + 3) / 4);
