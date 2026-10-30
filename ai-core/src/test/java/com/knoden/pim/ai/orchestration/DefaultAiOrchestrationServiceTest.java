@@ -610,6 +610,52 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(system.getValue()).doesNotContain("The time here is ");
     }
 
+    // Live, 2026-10-30: gemma4's own arithmetic gave 179.2 cm for 5 feet 10 inches.
+    @Test
+    void testChat_aCalculation_isWorkedOut_andAReplyWithAnotherFigureNeverReachesTheUser() {
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("5 feet 10 inches is equal to 179.2 centimeters.");
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.MATH, null, null)));
+        orchestrationService.setCalculator((question, previous) -> {
+            asked.incrementAndGet();
+            return java.util.Optional.of(new com.knoden.pim.ai.routing.Calculation("5*12*2.54 + 10*2.54", 177.8));
+        });
+
+        String reply = orchestrationService.chat(conversationId, "convert 5 feet 10 inches to centimeters", null);
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec, org.mockito.Mockito.atLeastOnce()).user(user.capture());
+        assertThat(user.getAllValues().getFirst()).contains("PIM worked this out exactly: 5*12*2.54 + 10*2.54 = 177.8.");
+        assertThat(reply).isEqualTo("Worked out: 5*12*2.54 + 10*2.54 = 177.8");
+        assertThat(asked).hasValue(1);
+    }
+
+    @Test
+    void testChat_theTimeSomewhere_andAWorldQuestion_areNotCalculated() {
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        mockedRequestSpec();
+        orchestrationService.setCalculator((question, previous) -> {
+            asked.incrementAndGet();
+            return java.util.Optional.empty();
+        });
+        UUID clock = UUID.randomUUID();
+        when(conversationStore.get(clock)).thenReturn(Collections.emptyList());
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.MATH, null, null)));
+        orchestrationService.chat(clock, "what time is it in Tokyo?", null);
+        UUID world = UUID.randomUUID();
+        when(conversationStore.get(world)).thenReturn(Collections.emptyList());
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, "Tokyo", "Tokyo")));
+        orchestrationService.chat(world, "how big is Tokyo?", null);
+
+        assertThat(asked).hasValue(0);
+    }
+
     @Test
     void goesOutside_unsortedAsBefore_worldUnlessAboutTheUser() {
         var world = new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "x");

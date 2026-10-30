@@ -5,6 +5,8 @@ import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.conversation.ScopedConversationId;
 import com.knoden.pim.ai.routing.AnswerFinder;
 import com.knoden.pim.ai.routing.QuestionSorter;
+import com.knoden.pim.ai.routing.Calculation;
+import com.knoden.pim.ai.routing.Calculator;
 import com.knoden.pim.ai.routing.SourceCheck;
 import com.knoden.pim.ai.routing.SortedQuestion;
 import com.knoden.pim.ai.routing.SourcePassage;
@@ -146,6 +148,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         this.answerFinder = answerFinder;
     }
 
+    private Calculator calculator;
+
+    @Autowired(required = false)
+    public void setCalculator(Calculator calculator) {
+        this.calculator = calculator;
+    }
+
     @Autowired(required = false)
     public void setWorldSources(List<WorldSource> worldSources) {
         this.worldSources = List.copyOf(worldSources);
@@ -229,6 +238,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
             }
         }
+        // A calculation is worked out, not left to the model's arithmetic (see ModelCalculator); not
+        // for the time somewhere, which WorldClock gives.
+        Calculation calculation = sorted != null && sorted.kind().calculated() && calculator != null
+                && !WorldClock.asksTheTime(input)
+                ? calculator.calculate(input, previousQuestion(history)).orElse(null) : null;
         if (sourceCheck != null && !sourceCheck.answered()) {
             unanswered.put(scoped(conversationId), standingAlone(input, sorted));
         } else {
@@ -289,7 +303,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sourceCheck == null || sourceCheck.answered()) {
             worldPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
         }
-        String asked = withWorldPassages(input, worldPassages, sourceCheck);
+        String asked = withCalculation(withWorldPassages(input, worldPassages, sourceCheck), calculation);
         if (toolsWired) {
             requestSpec.toolContext(Map.of(
                     ReplySources.TOOL_CONTEXT_KEY, sources,
@@ -364,6 +378,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sourceCheck != null && sourceCheck.answered() && !sourceCheck.givenIn(response, input)) {
             response = keptToTheSource(systemText.toString(), input, asked, sourceCheck, conversationId);
         }
+        if (calculation != null && !calculation.givenIn(response)) {
+            response = keptToTheCalculation(systemText.toString(), asked, calculation, conversationId);
+        }
         response = sources.appendTo(response, input);
         if (response.isBlank()) {
             // Never hand the user a blank reply - whether the model said nothing (a dropped tool
@@ -399,6 +416,41 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         }
         log.info("Conversation {}'s second reply didn't either; answering with the source's sentence", conversationId);
         return "According to " + check.citation() + ": " + check.sentence();
+    }
+
+    /**
+     * The question with what PIM worked out for it. The model is told to give the value, not to
+     * check it: asked to answer from it, gemma4 still did its own arithmetic alongside.
+     */
+    static String withCalculation(String question, Calculation calculation) {
+        if (calculation == null) {
+            return question;
+        }
+        return question + "\n\n(PIM worked this out exactly: " + calculation.expression() + " = "
+                + calculation.result() + ". Give that result in your first sentence, rounded as suits the "
+                + "question, with its unit; you may show the calculation. Don't redo the arithmetic yourself.)";
+    }
+
+    /**
+     * A reply that doesn't give the worked-out value, asked again once with the value spelled out,
+     * else answered with the calculation itself: a wrong figure must not reach the user.
+     */
+    private String keptToTheCalculation(String system, String asked, Calculation calculation, UUID conversationId) {
+        log.info("Conversation {}'s reply didn't give the worked-out value; asking again", conversationId);
+        String again = null;
+        try {
+            again = chatClient.prompt().system(system)
+                    .user(asked + "\n\n(Your answer must give " + calculation.result() + ", the exact result of "
+                            + calculation.expression() + " - not a figure of your own.)")
+                    .call().content();
+        } catch (RuntimeException e) {
+            log.warn("Asking again failed ({})", e.getClass().getSimpleName());
+        }
+        if (again != null && calculation.givenIn(again)) {
+            return PlainMath.plain(again);
+        }
+        log.info("Conversation {}'s second reply didn't either; answering with the calculation", conversationId);
+        return "Worked out: " + calculation.expression() + " = " + calculation.result();
     }
 
     /** Words by which a question is about the user or their people, whatever it was sorted as. */

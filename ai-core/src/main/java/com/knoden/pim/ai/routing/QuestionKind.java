@@ -33,6 +33,11 @@ public enum QuestionKind {
         return this == CHAT;
     }
 
+    /** Whether the answer may be worked out by a {@link Calculator} rather than the model's own arithmetic. */
+    public boolean calculated() {
+        return this == MATH;
+    }
+
     /** Whether the answer needs the time now, here or elsewhere (see {@link WorldClock}). */
     public boolean readsTheClock() {
         return this == MATH;
