@@ -94,7 +94,7 @@ public class ModelAnswerFinder implements AnswerFinder {
                 .toList();
         for (SourcePassage passage : ordered) {
             if (holds(passage.text(), sentence)) {
-                if (!namesTheSubject(passage.citation() + " " + sentence, sorted)) {
+                if (!namesTheSubject(passage.citation() + " " + sentence, sorted) && !titledByTheName(passage, sorted)) {
                     log.info("The answering sentence the model gave doesn't name the question's subject; treating it as not found");
                     return SourceCheck.NOT_FOUND;
                 }
@@ -182,6 +182,25 @@ public class ModelAnswerFinder implements AnswerFinder {
             return false;
         }
         return names.stream().allMatch(word -> said.contains(" " + word + " "));
+    }
+
+    /**
+     * Whether the passage's article is titled with the subject's name alone, the part before its
+     * first comma, and its text names the rest: asked the population of "Lyon, France", Wikipedia's
+     * "Lyon" was thrown away for not holding "Lyon, France" (live, 2026-10-30). The text must say
+     * "France": Wikipedia's "Dover" is the English town, not Dover, Delaware. A title naming another
+     * place ("Milford, Pennsylvania" for "Milford, Delaware") is not the name alone.
+     */
+    static boolean titledByTheName(SourcePassage passage, SortedQuestion sorted) {
+        String subject = sorted.subject();
+        if (subject == null || !subject.contains(",")) {
+            return false;
+        }
+        String title = passage.citation().substring(passage.citation().indexOf(':') + 1);
+        String name = normalized(subject.substring(0, subject.indexOf(',')));
+        String rest = normalized(subject.substring(subject.indexOf(',') + 1));
+        return !name.isEmpty() && !rest.isEmpty() && normalized(title).equals(name)
+                && (" " + normalized(passage.text()) + " ").contains(" " + rest + " ");
     }
 
     /** Each word without a plural "s", so "List of governors of Delaware" names "Governor of Delaware". */

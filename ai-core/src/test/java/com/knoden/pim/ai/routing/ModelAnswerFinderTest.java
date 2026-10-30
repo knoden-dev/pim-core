@@ -31,6 +31,24 @@ class ModelAnswerFinderTest {
                 .isEqualTo(new SourceCheck("Wikipedia: Milford, Delaware", "The population was 11,190 at the 2020 census."));
     }
 
+    // Live, 2026-10-30: asked the population of "Lyon, France", Wikipedia's "Lyon" was thrown away.
+    @Test
+    void anArticleTitledWithTheNameAlone_namesTheSubject_anotherPlacesDoesNot() {
+        var lyon = new SortedQuestion(QuestionKind.WORLD, "Lyon, France", "population of Lyon, France");
+        var lyonArticle = new SourcePassage("Wikipedia: Lyon", "Lyon is the third-largest city of France.");
+        assertThat(ModelAnswerFinder.titledByTheName(lyonArticle, lyon)).isTrue();
+        assertThat(ModelAnswerFinder.titledByTheName(new SourcePassage("Wikidata: Lyon", "country: France"), lyon)).isTrue();
+        assertThat(ModelAnswerFinder.titledByTheName(new SourcePassage("Wikipedia: Dover", "Dover is a town in Kent, England."),
+                new SortedQuestion(QuestionKind.WORLD, "Dover, Delaware", null))).isFalse();
+        assertThat(ModelAnswerFinder.titledByTheName(new SourcePassage("Wikipedia: Milford, Pennsylvania", "Milford, Delaware"),
+                ABOUT_MILFORD)).isFalse();
+        assertThat(ModelAnswerFinder.titledByTheName(new SourcePassage("Wikipedia: Java", "Java"),
+                new SortedQuestion(QuestionKind.WORLD, "Java", null))).isFalse();
+        assertThat(ModelAnswerFinder.check("source: [Wikipedia: Lyon]\nsentence: The city had 519,127 people in 2023.",
+                List.of(new SourcePassage("Wikipedia: Lyon", "The city of France had 519,127 people. The city had 519,127 people in 2023.")),
+                lyon).answered()).isTrue();
+    }
+
     // Live, 2026-10-30: asked "Chincoteague", the sorter's "Chincoteague Island" threw the town's article away.
     @Test
     void aPlaceKindTheUserDidNotWrite_isNotRequired_aNameTheSorterAddedIs() {
