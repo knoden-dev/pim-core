@@ -470,6 +470,33 @@ class DefaultAiOrchestrationServiceTest {
         return requestSpec;
     }
 
+    private String moonLandingReply(String first, String second) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn(first, second);
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "President of the United States", "President during Apollo 11")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage(
+                "Wikipedia: Apollo 11", "They spoke with President Richard Nixon, who was in the White House."))));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SourceCheck(
+                "Wikipedia: Apollo 11", "They spoke with President Richard Nixon, who was in the White House.", "President Richard Nixon")));
+        return orchestrationService.chat(conversationId, "who was president of the United States when the Moon landing happened?", null);
+    }
+
+    // Live, 2026-10-29: the source found "President Richard Nixon"; the model answered Lyndon B. Johnson.
+    @Test
+    void testChat_aReplyContradictingTheSource_isAskedAgain_andTheSecondAnswerKept() {
+        assertThat(moonLandingReply("It was Lyndon B. Johnson.", "It was Richard Nixon."))
+                .startsWith("It was Richard Nixon.").contains("Sources: Wikipedia: Apollo 11");
+    }
+
+    @Test
+    void testChat_aReplyStillContradictingTheSource_givesTheSourcesSentence() {
+        assertThat(moonLandingReply("It was Lyndon B. Johnson.", "Still Lyndon B. Johnson."))
+                .startsWith("According to Wikipedia: Apollo 11: They spoke with President Richard Nixon");
+    }
+
     @Test
     void testChat_aPersonalQuestion_isNeitherLookedUpNorOfferedOutsideTools() {
         java.util.List<com.knoden.pim.ai.routing.SortedQuestion> lookedUp = new java.util.ArrayList<>();

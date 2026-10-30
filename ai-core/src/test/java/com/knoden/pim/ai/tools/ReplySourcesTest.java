@@ -86,6 +86,38 @@ class ReplySourcesTest {
                 .doesNotContain("Sources:");
     }
 
+    // Found 2026-10-29: every looked-up article was named, the Puerto Rico Trench beside the Mariana.
+    @Test
+    void appendTo_withSeveralSources_anArticleSharingAWordByChance_isNotNamed() {
+        ReplySources sources = new ReplySources();
+        sources.add("Wikipedia: Mariana Trench", "The Mariana Trench is in the western Pacific Ocean, east of the Mariana "
+                + "Islands. It is crescent-shaped, 2,550 km long and 69 km wide. Its deepest point is the Challenger Deep, "
+                + "where the Pacific plate is subducted beneath the Mariana plate.");
+        sources.add("Wikipedia: Puerto Rico Trench", "The Puerto Rico Trench lies on the boundary between the Caribbean "
+                + "plate and the North American plate, a zone of subduction.");
+        sources.add("Wikidata: Mariana Trench", "deepest point: 10,994 metre");
+
+        // As the real answer did: most of its words from the Mariana article, two the other shares by chance.
+        assertThat(sources.appendTo("The Mariana Trench, in the western Pacific Ocean east of the Mariana Islands, is the "
+                + "deepest: 10,994 metres at the Challenger Deep. It is crescent-shaped, 2,550 km long and 69 km wide, "
+                + "where the Pacific plate's subduction meets the Mariana plate.", "what is the deepest ocean trench?"))
+                .endsWith("\n\nSources: Wikipedia: Mariana Trench; Wikidata: Mariana Trench");
+    }
+
+    @Test
+    void appendTo_aShortAnswer_namesTheSourceSharingMost_andATwoDigitNumberProvesNothing() {
+        ReplySources sources = new ReplySources();
+        sources.add("Wikidata: France", "official name: French Republic (France); capital: Paris");
+        sources.add("Wikipedia: Eiffel Tower (Paris, Tennessee)", "A replica located in Paris, Tennessee, 60 feet tall.");
+        sources.add("National Weather Service: Dover, Delaware", "Tonight: clear, low around 52, southwest wind 5 mph.");
+        sources.add("Wikipedia: February 2026 North American blizzard", "Temperatures fell to 52 below normal.");
+
+        assertThat(sources.appendTo("The capital of France is Paris.", "what is the capital of the country where the Eiffel Tower is?"))
+                .endsWith("\n\nSources: Wikidata: France");
+        assertThat(sources.appendTo("Tonight will be clear, with a low around 52 and a southwest wind.", "how cold will it get tonight?"))
+                .endsWith("\n\nSources: National Weather Service: Dover, Delaware");
+    }
+
     @Test
     void aSourceRecordedOnceWithoutText_isAlwaysNamed() {
         ReplySources sources = new ReplySources();
