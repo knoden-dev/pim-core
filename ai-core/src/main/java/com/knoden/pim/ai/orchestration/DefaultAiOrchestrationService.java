@@ -313,7 +313,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     sources.add(citation, memory.getText());
                 }
             });
-            String withSaved = withMemories(asked, memories, toolsWired);
+            // Small talk with nothing saved matching goes alone: given the "nothing saved matches" note,
+            // "thanks!" was answered "I will use all the saved details I have while adhering strictly
+            // to the guidelines we discussed" (2026-10-29).
+            String withSaved = memories.isEmpty() && sorted != null && sorted.kind().smallTalk()
+                    ? asked : withMemories(asked, memories, toolsWired);
             // The place may be in what the user saved, not the question: "what time is it where my
             // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
             // check a clock, 2026-10-29).

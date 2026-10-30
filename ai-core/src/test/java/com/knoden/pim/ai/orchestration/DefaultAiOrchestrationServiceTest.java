@@ -484,6 +484,14 @@ class DefaultAiOrchestrationServiceTest {
         return orchestrationService.chat(conversationId, "who was president of the United States when the Moon landing happened?", null);
     }
 
+    @Test
+    void testChat_smallTalk_withNothingSavedMatching_goesWithoutTheNote() {
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.CHAT, null, null),
+                "thanks!", lookup -> java.util.List.of());
+
+        verify(requestSpec).user("thanks!");
+    }
+
     // Live, 2026-10-29: the source found "President Richard Nixon"; the model answered Lyndon B. Johnson.
     @Test
     void testChat_aReplyContradictingTheSource_isAskedAgain_andTheSecondAnswerKept() {

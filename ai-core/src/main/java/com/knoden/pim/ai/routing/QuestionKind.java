@@ -28,6 +28,11 @@ public enum QuestionKind {
         return this == WORLD || this == ROUTE;
     }
 
+    /** Whether it's small talk, which needs no note about what the user saved. */
+    public boolean smallTalk() {
+        return this == CHAT;
+    }
+
     /** Whether the answer needs the time now, here or elsewhere (see {@link WorldClock}). */
     public boolean readsTheClock() {
         return this == MATH;
