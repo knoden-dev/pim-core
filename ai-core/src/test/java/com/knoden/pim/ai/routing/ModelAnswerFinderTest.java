@@ -31,6 +31,18 @@ class ModelAnswerFinderTest {
                 .isEqualTo(new SourceCheck("Wikipedia: Milford, Delaware", "The population was 11,190 at the 2020 census."));
     }
 
+    // Live, 2026-10-29: the sorter gave a description as the subject, and the list article's
+    // sentence was thrown away for not holding it as a phrase.
+    @Test
+    void aDescribedSubject_isNamedByMostOfItsWords_aNameStillAsAPhrase() {
+        var eclipse = new SortedQuestion(QuestionKind.WORLD, "total solar eclipse visibility in the United States",
+                "next total solar eclipse visible in the US");
+        assertThat(ModelAnswerFinder.namesTheSubject("List of solar eclipses visible from the United States The next total "
+                + "eclipse will be on August 22, 2044.", eclipse)).isTrue();
+        assertThat(ModelAnswerFinder.namesTheSubject("Wikipedia: Lunar eclipse A lunar eclipse happens at full moon.", eclipse))
+                .isFalse();
+    }
+
     @Test
     void theAnswerWords_areKeptOnlyWhenTheSentenceHoldsThem() {
         assertThat(ModelAnswerFinder.check("source: [Wikipedia: Milford, Delaware]\n"

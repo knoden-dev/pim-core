@@ -109,6 +109,9 @@ public class ModelAnswerFinder implements AnswerFinder {
         return SourceCheck.NOT_FOUND;
     }
 
+    /** Small words a described subject is made of, which don't show a sentence is about it. */
+    private static final Set<String> DESCRIBING = Set.of("and", "for", "from", "with", "the", "into", "about");
+
     /** Words in a name that a sentence about it needn't repeat ("Apple Inc." is answered about Apple). */
     private static final Set<String> NOT_NAMING = Set.of("the", "inc", "corporation", "corp", "ltd", "llc", "company", "co");
 
@@ -128,7 +131,16 @@ public class ModelAnswerFinder implements AnswerFinder {
         if (sorted.subject() != null) {
             String phrase = Arrays.stream(singular(normalized(sorted.subject().replaceAll("\\([^)]*\\)", " "))).split(" "))
                     .filter(word -> !NOT_NAMING.contains(word)).collect(Collectors.joining(" "));
-            return phrase.isEmpty() || said.contains(" " + phrase + " ");
+            if (phrase.isEmpty() || said.contains(" " + phrase + " ")) {
+                return true;
+            }
+            // A subject that describes rather than names ("total solar eclipse visibility in the
+            // United States") is in no title as a phrase: most of its words will do. Not for names,
+            // which are short: "Milford, Delaware" must stay a phrase (Milford, Pennsylvania holds both words).
+            List<String> words = Arrays.stream(phrase.split(" "))
+                    .filter(word -> word.length() >= 3 && !DESCRIBING.contains(word)).toList();
+            return words.size() >= 4
+                    && words.stream().filter(word -> said.contains(" " + word + " ")).count() * 3 >= words.size() * 2L;
         }
         if (sorted.lookup() == null) {
             return true;
