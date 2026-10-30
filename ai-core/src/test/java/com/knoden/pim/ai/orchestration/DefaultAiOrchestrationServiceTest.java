@@ -421,6 +421,68 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(orchestrationService.takeUnanswered(conversationId)).isEmpty();
     }
 
+    /** A web search standing in as a last resort, counting how often it was asked. */
+    private static com.knoden.pim.ai.routing.WorldSource lastResort(java.util.concurrent.atomic.AtomicInteger asked,
+                                                                   com.knoden.pim.ai.routing.SourcePassage found) {
+        return new com.knoden.pim.ai.routing.WorldSource() {
+            @Override
+            public java.util.List<com.knoden.pim.ai.routing.SourcePassage> lookUp(com.knoden.pim.ai.routing.SortedQuestion question) {
+                asked.incrementAndGet();
+                return java.util.List.of(found);
+            }
+
+            @Override
+            public boolean lastResort() {
+                return true;
+            }
+        };
+    }
+
+    @Test
+    void testChat_whenTheSourcesDontAnswer_theLastResortIsAsked_andItsAnswerUsed() {
+        var river = new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: Delaware River", "The Delaware River is a major river.");
+        var web = new com.knoden.pim.ai.routing.SourcePassage("Web: Milford, DE", "The Mispillion River runs through Milford.");
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("The Mispillion River runs through Milford.");
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Milford, Delaware", "river through Milford, Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(river), lastResort(asked, web)));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(passages.contains(web)
+                ? new com.knoden.pim.ai.routing.SourceCheck("Web: Milford, DE", "The Mispillion River runs through Milford.")
+                : com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND));
+
+        String reply = orchestrationService.chat(conversationId, "what river runs through Milford, Delaware?", null);
+
+        assertThat(asked).hasValue(1);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("[Web: Milford, DE] The Mispillion River").doesNotContain("found nothing");
+        assertThat(reply).contains("Web: Milford, DE");
+        assertThat(orchestrationService.takeUnanswered(conversationId)).isEmpty();
+    }
+
+    @Test
+    void testChat_whenTheSourcesAnswer_theLastResortIsNotAsked() {
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        var seaford = new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: Seaford, Delaware", "Seaford is a city along the Nanticoke River.");
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SourceCheck("Wikipedia: Seaford, Delaware", "Seaford is a city along the Nanticoke River.")));
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        mockedRequestSpec();
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Seaford, Delaware", "Seaford, Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(seaford),
+                lastResort(asked, new com.knoden.pim.ai.routing.SourcePassage("Web: x", "x"))));
+
+        orchestrationService.chat(conversationId, "seaford delaware", null);
+
+        assertThat(asked).hasValue(0);
+    }
+
     @Test
     void takeUnanswered_aFollowUpNamesItsSubject_andAnAnsweredQuestionLeavesNothing() {
         assertThat(DefaultAiOrchestrationService.standingAlone("what's its population? ", new com.knoden.pim.ai.routing.SortedQuestion(

@@ -16,4 +16,12 @@ public interface WorldSource {
      * never fails the turn.
      */
     List<SourcePassage> lookUp(SortedQuestion question);
+
+    /**
+     * Whether it is asked only when the other sources found nothing that answers the question (a
+     * web search, whose results are snippets of pages rather than a reference work's facts).
+     */
+    default boolean lastResort() {
+        return false;
+    }
 }
