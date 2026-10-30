@@ -33,15 +33,18 @@ public class ModelAnswerFinder implements AnswerFinder {
             as written. A question asking for an overview of something, or what it is known for, is \
             answered by the first sentence about it. If no sentence answers it, say NONE: that is the \
             right answer when the passages are about something else.
-            Answer in exactly two lines:
+            Answer in exactly three lines:
             source: <the source in square brackets before that sentence, or NONE>
-            sentence: <the sentence, copied exactly, or NONE>""";
+            sentence: <the sentence, copied exactly, or NONE>
+            answer: <the few words of that sentence that answer the question - a name, a number, a \
+            date - copied, or NONE>""";
 
     /** Share of a sentence's telling words that must be in its passage when not copied exactly. */
     static final double NEAR_COPY = 0.9;
 
     private static final Pattern SOURCE = Pattern.compile("source:\\s*(.+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern SENTENCE = Pattern.compile("sentence:\\s*(.+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ANSWER = Pattern.compile("answer:\\s*(.+)", Pattern.CASE_INSENSITIVE);
 
     private final ChatModel chatModel;
 
@@ -60,7 +63,7 @@ public class ModelAnswerFinder implements AnswerFinder {
                 .map(passage -> "[" + passage.citation() + "] " + passage.text())
                 .collect(Collectors.joining("\n\n"));
         try {
-            String reply = ShortModelCall.ask(chatModel, PROMPT, asked, 200);
+            String reply = ShortModelCall.ask(chatModel, PROMPT, asked, 260);
             if (reply == null) {
                 return Optional.empty();
             }
@@ -95,7 +98,11 @@ public class ModelAnswerFinder implements AnswerFinder {
                     log.info("The answering sentence the model gave doesn't name the question's subject; treating it as not found");
                     return SourceCheck.NOT_FOUND;
                 }
-                return new SourceCheck(passage.citation(), sentence);
+                // Kept only when the sentence holds it: it's what a reply is checked against.
+                String answer = line(ANSWER, reply);
+                boolean inSentence = answer != null
+                        && normalized(sentence).contains(normalized(answer)) && !normalized(answer).isEmpty();
+                return new SourceCheck(passage.citation(), sentence, inSentence ? answer : null);
             }
         }
         log.info("The answering sentence the model gave isn't in the sources; treating it as not found");

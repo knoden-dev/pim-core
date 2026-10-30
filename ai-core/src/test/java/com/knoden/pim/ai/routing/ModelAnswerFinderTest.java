@@ -32,6 +32,16 @@ class ModelAnswerFinderTest {
     }
 
     @Test
+    void theAnswerWords_areKeptOnlyWhenTheSentenceHoldsThem() {
+        assertThat(ModelAnswerFinder.check("source: [Wikipedia: Milford, Delaware]\n"
+                + "sentence: The population was 11,190 at the 2020 census.\nanswer: 11,190", MILFORD, ANY).answer())
+                .isEqualTo("11,190");
+        assertThat(ModelAnswerFinder.check("source: [Wikipedia: Milford, Delaware]\n"
+                + "sentence: The population was 11,190 at the 2020 census.\nanswer: about 11,000", MILFORD, ANY).answer())
+                .isNull();
+    }
+
+    @Test
     void aNearCopy_answers_underTheRightPassage_evenWhenTheModelNamesTheWrongOne() {
         assertThat(ModelAnswerFinder.check("source: Wikipedia: Delaware River\n"
                 + "sentence: \"The population was 11190 at the 2020 census\"", MILFORD, ANY))

@@ -346,6 +346,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         response = stripLeakedToolCallPseudocode(response, conversationId);
         response = redactSearchProviderName(response);
         response = PlainMath.plain(response);
+        if (sourceCheck != null && sourceCheck.answered() && !sourceCheck.givenIn(response, input)) {
+            response = keptToTheSource(systemText.toString(), input, asked, sourceCheck, conversationId);
+        }
         response = sources.appendTo(response, input);
         if (response.isBlank()) {
             // Never hand the user a blank reply - whether the model said nothing (a dropped tool
@@ -357,6 +360,30 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(response));
 
         return response;
+    }
+
+    /**
+     * A reply that doesn't give what the source found (see SourceCheck#givenIn), asked again once with
+     * the answer spelled out; if that still doesn't give it, the source's own sentence. Asked the
+     * president at the Moon landing with the Apollo 11 article's "President Richard Nixon" found,
+     * gemma4 answered "Lyndon B. Johnson" from its own memory (2026-10-29).
+     */
+    private String keptToTheSource(String system, String input, String asked, SourceCheck check, UUID conversationId) {
+        log.info("Conversation {}'s reply didn't give what the source says; asking again with it", conversationId);
+        String again = null;
+        try {
+            again = chatClient.prompt().system(system)
+                    .user(asked + "\n\n(Your answer must give what the source says - \"" + check.answer() + "\", from ["
+                            + check.citation() + "]: \"" + check.sentence() + "\" - not what you remember.)")
+                    .call().content();
+        } catch (RuntimeException e) {
+            log.warn("Asking again failed ({})", e.getClass().getSimpleName());
+        }
+        if (again != null && check.givenIn(again, input)) {
+            return PlainMath.plain(again);
+        }
+        log.info("Conversation {}'s second reply didn't either; answering with the source's sentence", conversationId);
+        return "According to " + check.citation() + ": " + check.sentence();
     }
 
     /** Words by which a question is about the user or their people, whatever it was sorted as. */
