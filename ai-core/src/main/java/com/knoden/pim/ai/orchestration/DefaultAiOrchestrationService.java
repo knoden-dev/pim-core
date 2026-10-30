@@ -441,12 +441,16 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 : "\nThe sentence that answers it, from [" + check.citation() + "]: \"" + check.sentence()
                         + "\" - start from it, but where the material above gives a newer date, figure or version, "
                         + "answer with the newer one.";
+        // The overview rule is here, not only in GENERAL_GUIDANCE: there, named bare, Seaford still got
+        // its mayor and Easton its ZIP codes (2026-10-30) - "with its figures" beside the facts won.
         // "Not saved by the user": gemma4 once opened a Java answer with "Based on the information
         // provided in your memory" (2026-10-29), mixing up a lookup with the user's own data.
         return question + "\n\nWhat PIM looked up about this just now (from the sources named, not anything the user "
                 + "saved: never call it their memory) - newer than your training, so where it "
-                + "answers the question, answer from it, with its figures, and give the answer in your first sentence; "
-                + "some of it may not fit the question:\n---------------------\n" + found + "\n---------------------"
+                + "answers the question, answer from it, with its figures, and give the answer in your first sentence. "
+                + "When the question only names something, give a short overview, under 120 words, of what most "
+                + "people want to know - not every figure here: leave out area, elevation, ZIP codes and officials, "
+                + "and figures about a different place. Some of it may not fit the question:\n---------------------\n" + found + "\n---------------------"
                 + answering;
     }
 
@@ -622,7 +626,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * refused world facts ("I don't have the population of Dover saved"). Naming both kinds of
      * question, with examples of each, held on mistral-nemo and gemma4 (probed 2026-10-12; see
      * withMemories). The one-thing rule: asked the capital of France's country, gemma4 added the
-     * Gauls and Haussmann; asked the deepest trench, a fact sheet (2026-10-29).
+     * Gauls and Haussmann; asked the deepest trench, a fact sheet (2026-10-29). The overview's
+     * leave-outs: named bare, Seaford got its mayor and area to the square metre, Easton its ZIP
+     * codes and its county's population, Lewes and Easton headed sections (2026-10-30).
      */
     static final String GENERAL_GUIDANCE = """
                     There are two kinds of question. A question about the user's own life - what \
@@ -640,7 +646,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     Milford"), your first sentence says what it is and where: a town, with its \
                     county, state and the river or coast it is on; a person, with what they are \
                     known for. Then give the few facts most people want - its size, what it is known \
-                    for, a line of history - not a table of statistics. When the user points back to \
+                    for, a line of history - not a table of statistics, in one or two short \
+                    paragraphs without headings. Leave out its exact area, elevation, ZIP codes and \
+                    current officials unless asked, and figures about a different place, such as \
+                    its county's population. When the user points back to \
                     a broad topic (e.g. "show demographics" after discussing a place), give a real, \
                     substantive answer covering its most useful concrete angles, using the \
                     conversation history to resolve what a short follow-up refers to. Do not respond with a list of external websites or \
