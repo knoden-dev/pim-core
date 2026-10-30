@@ -507,13 +507,16 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 : "\nThe sentence that answers it, from [" + check.citation() + "]: \"" + check.sentence()
                         + "\" - start from it, but where the material above gives a newer date, figure or version, "
                         + "answer with the newer one.";
-        // The overview rule is here, not only in GENERAL_GUIDANCE: there, named bare, Seaford still got
-        // its mayor and Easton its ZIP codes (2026-10-30) - "with its figures" beside the facts won.
+        // The one-thing and overview rules are here, not only in GENERAL_GUIDANCE: there alone, the
+        // chemical symbol for gold took 98 words, the capital of Delaware 151, and named bare, Seaford
+        // got its mayor and Easton its ZIP codes (2026-10-30) - "with its figures" beside the facts won.
         // "Not saved by the user": gemma4 once opened a Java answer with "Based on the information
         // provided in your memory" (2026-10-29), mixing up a lookup with the user's own data.
         return question + "\n\nWhat PIM looked up about this just now (from the sources named, not anything the user "
                 + "saved: never call it their memory) - newer than your training, so where it "
                 + "answers the question, answer from it, with its figures, and give the answer in your first sentence. "
+                + "When the question asks for one thing - a number, a name, a date, a place, yes or no - add at most "
+                + "one or two short sentences that matter for it and stop: not the rest of what is here. "
                 + "When the question only names something, give a short overview, under 120 words, of what most "
                 + "people want to know - not every figure here: leave out area, elevation, ZIP codes and officials, "
                 + "and figures about a different place. Some of it may not fit the question:\n---------------------\n" + found + "\n---------------------"
