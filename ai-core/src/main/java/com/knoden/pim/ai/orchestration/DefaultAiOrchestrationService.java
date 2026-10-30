@@ -42,6 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Default implementation of AI conversation orchestration.
@@ -214,10 +215,20 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 .toList();
         boolean lookedUp = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
                 && !worldSources.isEmpty();
-        List<SourcePassage> worldPassages = lookedUp ? lookUp(sorted) : List.of();
+        List<SourcePassage> worldPassages = lookedUp ? lookUp(sorted, false) : List.of();
         // Null when nothing was looked up, or the check couldn't be made.
         SourceCheck sourceCheck = lookedUp && answerFinder != null
                 ? answerFinder.find(input, sorted, worldPassages).orElse(null) : null;
+        // The last-resort sources (a web search) only when the others found nothing that answers it,
+        // and their passages checked like the rest: left to the model as a tool, it searched on 2 of 18
+        // world questions, and not on the one the lookups had missed (2026-10-30).
+        if (sourceCheck != null && !sourceCheck.answered()) {
+            List<SourcePassage> lastResort = lookUp(sorted, true);
+            if (!lastResort.isEmpty()) {
+                worldPassages = Stream.concat(worldPassages.stream(), lastResort.stream()).toList();
+                sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
+            }
+        }
         if (sourceCheck != null && !sourceCheck.answered()) {
             unanswered.put(scoped(conversationId), standingAlone(input, sorted));
         } else {
@@ -403,17 +414,20 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         return sorted == null || sorted.kind().answeredFromTheWorld() && !ABOUT_THE_USER.matcher(question).find();
     }
 
-    /** Every world source's passages for the question, in source order. */
-    private List<SourcePassage> lookUp(SortedQuestion question) {
+    /** The passages for the question of every world source that is (or isn't) a last resort, in source order. */
+    private List<SourcePassage> lookUp(SortedQuestion question, boolean lastResort) {
         List<SourcePassage> passages = new java.util.ArrayList<>();
         for (WorldSource source : worldSources) {
+            if (source.lastResort() != lastResort) {
+                continue;
+            }
             try {
                 passages.addAll(source.lookUp(question));
             } catch (RuntimeException e) {
                 log.warn("A world source failed ({}); answering without it", e.getClass().getSimpleName());
             }
         }
-        log.info("World sources returned {} passage(s)", passages.size());
+        log.info("{} returned {} passage(s)", lastResort ? "Last-resort world sources" : "World sources", passages.size());
         return passages;
     }
 
