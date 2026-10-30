@@ -68,7 +68,7 @@ public class ModelAnswerFinder implements AnswerFinder {
                 return Optional.empty();
             }
             log.debug("Answer finder for subject '{}', lookup '{}' replied: {}", sorted.subject(), sorted.lookup(), reply);
-            SourceCheck check = check(reply, passages, sorted);
+            SourceCheck check = check(reply, passages, asAsked(sorted, question));
             log.info("The sources {} the question", check.answered() ? "answer" : "don't answer");
             return Optional.of(check);
         } catch (RuntimeException e) {
@@ -107,6 +107,32 @@ public class ModelAnswerFinder implements AnswerFinder {
         }
         log.info("The answering sentence the model gave isn't in the sources; treating it as not found");
         return SourceCheck.NOT_FOUND;
+    }
+
+    /** Words for the kind of place a subject is, which its article's title may leave out. */
+    private static final Set<String> PLACE_KINDS = Set.of("island", "islands", "river", "lake", "bay", "beach",
+            "mountain", "mount", "city", "town", "village");
+
+    /**
+     * The question's subject without the place-kind words the sorter added and the user didn't
+     * write: asked "Chincoteague", the sorter gave "Chincoteague Island", which the town's article
+     * ("Chincoteague, Virginia") doesn't hold as a phrase, and the right source was thrown away
+     * (live, 2026-10-30). Names it added stay: "Delaware" in "Milford, Delaware" is what keeps
+     * Milford, Pennsylvania out.
+     */
+    static SortedQuestion asAsked(SortedQuestion sorted, String question) {
+        if (sorted.subject() == null) {
+            return sorted;
+        }
+        Set<String> written = Set.of(singular(normalized(question)).split(" "));
+        String kept = Arrays.stream(sorted.subject().split("\\s+"))
+                .filter(word -> {
+                    String plain = normalized(word);
+                    return !PLACE_KINDS.contains(plain) || written.contains(singular(plain));
+                })
+                .collect(Collectors.joining(" "));
+        return kept.isBlank() || kept.equals(sorted.subject()) ? sorted
+                : new SortedQuestion(sorted.kind(), kept.replaceAll(",$", ""), sorted.lookup());
     }
 
     /** Small words a described subject is made of, which don't show a sentence is about it. */
