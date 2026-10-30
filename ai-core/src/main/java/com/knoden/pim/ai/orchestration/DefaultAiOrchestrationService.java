@@ -313,7 +313,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     sources.add(citation, memory.getText());
                 }
             });
-            String withSaved = withMemories(asked, memories, toolsWired);
+            // Small talk with nothing saved matching goes alone: given the "nothing saved matches" note,
+            // "thanks!" was answered "I will use all the saved details I have while adhering strictly
+            // to the guidelines we discussed" (2026-10-29).
+            String withSaved = memories.isEmpty() && sorted != null && sorted.kind().smallTalk()
+                    ? asked : withMemories(asked, memories, toolsWired);
             // The place may be in what the user saved, not the question: "what time is it where my
             // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
             // check a clock, 2026-10-29).
@@ -617,7 +621,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * against that was outweighed; placed first but worded only about the user, mistral-nemo also
      * refused world facts ("I don't have the population of Dover saved"). Naming both kinds of
      * question, with examples of each, held on mistral-nemo and gemma4 (probed 2026-10-12; see
-     * withMemories).
+     * withMemories). The one-thing rule: asked the capital of France's country, gemma4 added the
+     * Gauls and Haussmann; asked the deepest trench, a fact sheet (2026-10-29).
      */
     static final String GENERAL_GUIDANCE = """
                     There are two kinds of question. A question about the user's own life - what \
@@ -626,6 +631,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     don't have it, say you don't have it saved, and never invent it. Every other \
                     question - places, history, science, numbers, how to do things - is about the \
                     world: answer it fully, as follows. \
+                    When the question asks for one thing - a number, a name, a date, a place, yes \
+                    or no - give it in your first sentence, add at most a sentence or two that \
+                    matter most for it, and stop; give more only when asked. \
                     Answer directly and concisely. Do not write poetic or atmospheric prose — no \
                     scene-setting adjectives, no filler that just restates the question. When the \
                     user just names a place, person or thing ("seaford delaware", "tell me about \
