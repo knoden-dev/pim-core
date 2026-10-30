@@ -23,27 +23,32 @@ public record SourceCheck(String citation, String sentence, String answer) {
     }
 
     /**
-     * Whether {@code reply} gives the answer found: every number in it, and one of its words when
-     * it has any, not counting the question's own words ("president" in "President Richard Nixon"). With the source in front of it, gemma4 still answered "Lyndon B. Johnson" for the
-     * president at the Moon landing, the sentence found naming "President Richard Nixon"
-     * (2026-10-29). True when there is no answer to compare.
+     * Whether {@code reply} gives the answer found, when that answer is a name: one of its
+     * capitalized words that the question doesn't already hold ("Richard", "Nixon" of "President
+     * Richard Nixon" for "who was president...?"). With the source in front of it, gemma4 still
+     * answered "Lyndon B. Johnson" (2026-10-29). Figures aren't compared: a reply may rightly give a
+     * newer one from another source (Rehoboth Beach's 2024 population over the 2020 census), round
+     * it or change its unit ("meters" for Wikidata's "metre"), and the sentence found was sometimes
+     * another day's forecast; checking them made three good answers worse the same day. True when
+     * there is no name to compare.
      */
     public boolean givenIn(String reply, String question) {
         if (answer == null) {
             return true;
         }
-        Set<String> said = words(reply);
         Set<String> asked = words(question);
-        Set<String> numbers = new HashSet<>();
         Set<String> names = new HashSet<>();
-        for (String word : words(answer)) {
-            if (word.chars().anyMatch(Character::isDigit)) {
-                numbers.add(word);
-            } else if (word.length() >= 3 && !asked.contains(word)) {
-                names.add(word);
+        for (String word : answer.split("[^\\p{L}\\p{N}]+")) {
+            if (word.length() >= 3 && Character.isUpperCase(word.charAt(0))
+                    && !asked.contains(word.toLowerCase(Locale.ROOT))) {
+                names.add(word.toLowerCase(Locale.ROOT));
             }
         }
-        return said.containsAll(numbers) && (names.isEmpty() || names.stream().anyMatch(said::contains));
+        if (names.isEmpty()) {
+            return true;
+        }
+        Set<String> said = words(reply);
+        return names.stream().anyMatch(said::contains);
     }
 
     private static Set<String> words(String text) {

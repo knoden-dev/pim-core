@@ -17,14 +17,18 @@ class SourceCheckTest {
         assertThat(NIXON.givenIn("Richard Nixon was president when Apollo 11 landed.", asked)).isTrue();
     }
 
+    // Live, 2026-10-29: checking figures made three good answers worse (a newer population,
+    // "meters" for "metre", another day's forecast), so only names are compared.
     @Test
-    void everyNumberMustBeThere_writtenWithOrWithoutSeparators() {
-        var population = new SourceCheck("Wikidata: Seaford, Delaware", "population: 7,957 (2020)", "7,957");
-        assertThat(population.givenIn("Seaford had 7957 people in 2020.", "how many people live in Seaford?")).isTrue();
-        assertThat(population.givenIn("Seaford has about 8,000 people.", "how many people live in Seaford?")).isFalse();
-        var founded = new SourceCheck("Wikipedia: Delaware", "Delaware ratified it on December 7, 1787.", "December 7, 1787");
-        assertThat(founded.givenIn("It became a state on December 7, 1787.", "when did Delaware become a state?")).isTrue();
-        assertThat(founded.givenIn("It became a state in 1787.", "when did Delaware become a state?")).isFalse();
+    void figures_andAnswersWithoutANewName_areNotCompared() {
+        var population = new SourceCheck("Wikipedia: Rehoboth Beach, Delaware",
+                "As of the 2020 census, Rehoboth Beach had a population of 1,108.", "1,108");
+        assertThat(population.givenIn("As of 2024, the population was 1,370.", "how many people live in Rehoboth Beach?")).isTrue();
+        var height = new SourceCheck("Wikidata: Mount Everest", "elevation: 8,848.86 metre", "8,848.86 metre");
+        assertThat(height.givenIn("Mount Everest is 8,848.86 meters high.", "how tall is Mount Everest?")).isTrue();
+        var seat = new SourceCheck("Wikipedia: Sussex County, Delaware", "Its county seat is Georgetown.", "Georgetown");
+        assertThat(seat.givenIn("The county seat is Georgetown.", "what is the county seat of Sussex County?")).isTrue();
+        assertThat(seat.givenIn("The county seat is Lewes.", "what is the county seat of Sussex County?")).isFalse();
     }
 
     @Test
