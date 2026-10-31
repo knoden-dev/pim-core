@@ -126,6 +126,28 @@ public final class WorldClock {
         return question != null && TIME_QUESTION.matcher(question).find();
     }
 
+    // The whole question, so "what year did the war end?" and "what day is the election?" stay world
+    // questions.
+    private static final Pattern DATE_QUESTION = Pattern.compile(
+            "(?:what(?:'s| is)?|tell me) (?:the |today's )?(?:current )?(?:year|month|date|day(?: of the week)?)"
+                    + "(?: is it| it is| is today| today)?(?: now| today)?"
+                    + "|what(?:'s| is) today(?:'s date)?|today's date|is it [a-z]+day today",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Whether a question asks only today's date, year, month or weekday, which the clock answers,
+     * whatever it was sorted as: gemma4 sorted "what year is it?" as a world question, and it was
+     * looked up on Wikipedia ("Year") and the web (2026-10-30).
+     */
+    public static boolean asksTheDate(String question) {
+        if (question == null) {
+            return false;
+        }
+        String plain = question.strip().replaceAll("[?.!]+$", "").replaceFirst("(?i)^(?:hey|hi|so|ok|okay|pim)\\W+", "")
+                .replace('’', '\'').strip();
+        return DATE_QUESTION.matcher(plain).matches();
+    }
+
     /** What the model is told: the time here, then how far each named city is from here and its time now. */
     public static String note(String question, ZonedDateTime now) {
         StringBuilder note = new StringBuilder("The time here is ").append(now.format(TIME))

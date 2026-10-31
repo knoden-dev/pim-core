@@ -75,6 +75,19 @@ class WorldClockTest {
     }
 
     @Test
+    void dateQuestions_areTheWholeQuestion() {
+        for (String asked : java.util.List.of("what year is it?", "What's the date today?", "what day is it",
+                "what is today's date?", "what's today?", "today's date", "what month is it now?",
+                "hey, what day of the week is it?", "is it Friday today?", "what’s the current year?")) {
+            assertThat(WorldClock.asksTheDate(asked)).as(asked).isTrue();
+        }
+        for (String asked : java.util.List.of("what year did World War II end?", "what day is the election?",
+                "what date is Easter next year?", "what is the year of the dragon?", "what time is it in Tokyo?")) {
+            assertThat(WorldClock.asksTheDate(asked)).as(asked).isFalse();
+        }
+    }
+
+    @Test
     void everydayWords_areNotZones() {
         assertThat(WorldClock.note("how many hours until Easter if I wake up at 7 heading west?", NOW))
                 .doesNotContain(" there now");

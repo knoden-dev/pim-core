@@ -5,6 +5,7 @@ import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.conversation.ScopedConversationId;
 import com.knoden.pim.ai.routing.AnswerFinder;
 import com.knoden.pim.ai.routing.QuestionSorter;
+import com.knoden.pim.ai.routing.QuestionKind;
 import com.knoden.pim.ai.routing.Calculation;
 import com.knoden.pim.ai.routing.Calculator;
 import com.knoden.pim.ai.routing.SourceCheck;
@@ -211,6 +212,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // General chat only: an app's context already says where its answers come from.
         SortedQuestion sorted = context == null && questionSorter != null
                 ? questionSorter.sort(input, previousQuestion(history)).orElse(null) : null;
+        // Today's date is the clock's, never a lookup's (see WorldClock#asksTheDate).
+        if (sorted != null && sorted.kind() != QuestionKind.MATH && WorldClock.asksTheDate(input)) {
+            sorted = new SortedQuestion(QuestionKind.MATH, null, null);
+        }
         boolean outward = goesOutside(sorted, input);
         if (sorted != null) {
             log.info("Conversation {}'s question sorted as {}{}", conversationId, sorted.kind(),
@@ -239,9 +244,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             }
         }
         // A calculation is worked out, not left to the model's arithmetic (see ModelCalculator); not
-        // for the time somewhere, which WorldClock gives.
+        // for the time somewhere or today's date, which WorldClock and the date preamble give.
         Calculation calculation = sorted != null && sorted.kind().calculated() && calculator != null
-                && !WorldClock.asksTheTime(input)
+                && !WorldClock.asksTheTime(input) && !WorldClock.asksTheDate(input)
                 ? calculator.calculate(input, previousQuestion(history)).orElse(null) : null;
         if (sourceCheck != null && !sourceCheck.answered()) {
             unanswered.put(scoped(conversationId), standingAlone(input, sorted));
