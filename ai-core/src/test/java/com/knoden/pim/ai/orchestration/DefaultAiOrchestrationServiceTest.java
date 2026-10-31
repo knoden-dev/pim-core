@@ -610,6 +610,29 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(system.getValue()).doesNotContain("The time here is ");
     }
 
+    // Live, 2026-10-30: gemma4 sorted "what year is it?" as a world question; Wikipedia's "Year" and
+    // two web pages were cited for the date.
+    @Test
+    void testChat_todaysDate_isTheClocks_whateverItWasSortedAs() {
+        var looked = new java.util.concurrent.atomic.AtomicInteger();
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        orchestrationService.setCalculator((question, previous) -> {
+            asked.incrementAndGet();
+            return java.util.Optional.empty();
+        });
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, "current year", "current year"),
+                "what year is it?", lookup -> {
+                    looked.incrementAndGet();
+                    return java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: Year", "A year is ..."));
+                });
+
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).contains("The time here is ").doesNotContain("Wikipedia: Year");
+        assertThat(looked).hasValue(0);
+        assertThat(asked).hasValue(0);
+    }
+
     // Live, 2026-10-30: gemma4's own arithmetic gave 179.2 cm for 5 feet 10 inches.
     @Test
     void testChat_aCalculation_isWorkedOut_andAReplyWithAnotherFigureNeverReachesTheUser() {
