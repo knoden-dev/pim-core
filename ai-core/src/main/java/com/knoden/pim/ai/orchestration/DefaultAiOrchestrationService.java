@@ -221,11 +221,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             log.info("Conversation {}'s question sorted as {}{}", conversationId, sorted.kind(),
                     outward ? "" : " (answered inside PIM)");
         }
-        // The general tools all reach outside PIM (web search, MCP servers), so a question answered
-        // inside PIM is offered none: fewer tools, fewer wrong searches, and nothing about the user
-        // goes out. App contexts keep theirs.
-        List<GeneralChatTools> usableGeneralTools = context == null && !outward ? List.of() : generalChatTools.stream()
+        // A question answered inside PIM is offered none of the general tools that reach outside it
+        // (web search, MCP servers): fewer tools, fewer wrong searches, and nothing about the user
+        // goes out. Those that stay inside (a search of the user's documents) it keeps: offered only
+        // for world questions, PIM Assessor's document search was never offered for "does our
+        // password policy meet IA-5?" (core 0.40-0.46). App contexts keep theirs.
+        List<GeneralChatTools> usableGeneralTools = generalChatTools.stream()
                 .filter(GeneralChatTools::available)
+                .filter(tools -> context != null || outward || !tools.reachesOutside())
                 .toList();
         boolean lookedUp = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
                 && !worldSources.isEmpty();
@@ -243,11 +246,18 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
             }
         }
+        // A question kept inside PIM still gets the sources that never leave it, as reference text:
+        // asked "does our password policy meet IA-5?" or "how should we implement AC-2?", PIM
+        // Assessor's catalogs went unread, and gemma4 asked what "AC-2" was, took SC-13 for data in
+        // transit, and judged the policy against no control text (6 of 6 such questions, 2026-11-01).
+        // Not answer-checked: the reference says what the control requires, the user's own data
+        // whether they meet it, so "nothing answers it" would be wrong.
+        List<SourcePassage> referencePassages = !lookedUp && sorted != null ? lookUpInside(sorted, input) : List.of();
         // Answered by what was looked up: general chat is offered no tools, its answer is already in
         // the message. With PIM Documents' search beside the passages, gemma4 answered from them, then
         // again under "Regarding what was looked up in your documents" - 5 of 20 control questions in
         // PIM Assessor, 0 of 10 without the tool (2026-10-31). A question about the user is never
-        // looked up (see goesOutside), so it keeps its tools.
+        // looked up (see goesOutside), so it keeps the tools that stay inside PIM.
         if (context == null && sourceCheck != null && sourceCheck.answered()) {
             usableGeneralTools = List.of();
         }
@@ -316,7 +326,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sourceCheck == null || sourceCheck.answered()) {
             worldPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
         }
-        String asked = withCalculation(withWorldPassages(input, worldPassages, sourceCheck), calculation);
+        referencePassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
+        String asked = withCalculation(withReferencePassages(withWorldPassages(input, worldPassages, sourceCheck),
+                referencePassages, toolsWired), calculation);
         if (toolsWired) {
             requestSpec.toolContext(Map.of(
                     ReplySources.TOOL_CONTEXT_KEY, sources,
@@ -339,7 +351,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             log.debug("Long-term memory not consulted in context '{}' (the app's own tools, or a lookup, answer there)", context);
             requestSpec.user(asked);
         } else if (memoryStore != null) {
-            List<Document> memories = citable(recallMemories(memoryStore, input, previousQuestion(history)));
+            List<Document> memories = citable(recallMemories(memoryStore, input, previousQuestion(history),
+                    referencePassages.stream().map(SourcePassage::citation).toList()));
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
             // Recalled text is material the answer was given, as a tool's would be: named in the
             // reply, when the reply draws on it, whether or not the model calls a tool (live,
@@ -497,6 +510,58 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /**
+     * What the sources that stay inside PIM (see WorldSource#reachesOutside) say about a question
+     * that wasn't looked up in the world, asked with the question's own words when the sorter gave
+     * no lookup: nothing leaves PIM, so they may read it as it was asked.
+     */
+    private List<SourcePassage> lookUpInside(SortedQuestion sorted, String question) {
+        List<WorldSource> inside = worldSources.stream()
+                .filter(source -> !source.reachesOutside() && !source.lastResort())
+                .toList();
+        if (inside.isEmpty()) {
+            return List.of();
+        }
+        SortedQuestion asked = new SortedQuestion(sorted.kind(), sorted.subject(),
+                sorted.lookup() == null ? question : sorted.lookup());
+        List<SourcePassage> passages = new java.util.ArrayList<>();
+        for (WorldSource source : inside) {
+            try {
+                passages.addAll(source.lookUp(asked));
+            } catch (RuntimeException e) {
+                log.warn("A reference source failed ({}); answering without it", e.getClass().getSimpleName());
+            }
+        }
+        log.info("Reference sources returned {} passage(s)", passages.size());
+        return passages;
+    }
+
+    /**
+     * The question with the reference text the sources inside PIM have on what it names, labeled
+     * with their citations: what a control or rule requires, for a question about the user's own
+     * situation, which comes from their data and tools.
+     */
+    static String withReferencePassages(String question, List<SourcePassage> passages, boolean toolsWired) {
+        if (passages.isEmpty()) {
+            return question;
+        }
+        String found = passages.stream()
+                .map(passage -> "[" + passage.citation() + "] " + passage.text())
+                .collect(Collectors.joining("\n\n"));
+        // "Search first" when there is a tool to search with: told only to find them "in what they
+        // saved or with your tools", gemma4 searched PIM Assessor's documents for 3 of 6 questions
+        // about the user's own policy and answered the rest with a checklist (2026-11-01).
+        String theirOwn = toolsWired
+                ? "Where the question is about the user's own policies, systems or records (\"our\", \"we\", \"my\"), "
+                        + "search for them with your tools before answering, even if nothing saved is shown below, and "
+                        + "compare what you find with this text point by point; say what is missing."
+                : "Where the question is about the user's own policies, systems or records, take those from what "
+                        + "they saved and compare them with this text point by point; say what is missing.";
+        return question + "\n\nReference text PIM has on what this question names (from the sources named, not "
+                + "anything the user saved). Take what it requires or means from this text, never from your "
+                + "training. " + theirOwn + "\n---------------------\n" + found + "\n---------------------";
+    }
+
+    /**
      * The question with what the world sources say about it, labeled with their citations, and with
      * the answer finder's verdict (null when there is none). Handed over rather than left to a tool
      * call: the model answered "Seaford is on the Atlantic coast" when it didn't search, and hedged
@@ -549,11 +614,21 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * searched with the question alone and, when there is one, with the user's previous question
      * before it: a follow-up names nothing by itself ("what breed is he?" after "what is my dog's
      * name?" scored below the threshold against the saved note about the dog, live 2026-10-27), and
-     * the pair alone would dilute a question that changes the subject. The store is shared by every
+     * the pair alone would dilute a question that changes the subject; and with each reference
+     * passage's citation (see #lookUpInside). The store is shared by every
      * profile, so the profile filter is applied here explicitly; see MemoryDocument.FIELD_USER_ID. */
-    private List<Document> recallMemories(VectorStore store, String question, String previousQuestion) {
+    private List<Document> recallMemories(VectorStore store, String question, String previousQuestion,
+                                          List<String> referenceCitations) {
         Map<String, Document> found = new java.util.LinkedHashMap<>();
-        List<String> queries = previousQuestion == null ? List.of(question) : List.of(question, previousQuestion + "\n" + question);
+        List<String> queries = new java.util.ArrayList<>(List.of(question));
+        if (previousQuestion != null) {
+            queries.add(previousQuestion + "\n" + question);
+        }
+        // With what a reference passage's citation calls the thing the question names: "AC-2" means
+        // nothing to the embedding model, "AC-2 Account Management" does. Asked "is our account
+        // review process enough for AC-2?", the question alone matched none of the policy the user
+        // had uploaded, and the reply said there was none (3 of 4 such questions, 2026-11-01).
+        referenceCitations.forEach(citation -> queries.add(question + "\n" + citation));
         for (String query : queries) {
             SearchRequest search = SearchRequest.builder()
                     .query(query)
