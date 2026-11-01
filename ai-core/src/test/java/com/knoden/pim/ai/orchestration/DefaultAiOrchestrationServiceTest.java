@@ -484,6 +484,49 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_whenTheSourcesAnswer_generalChatIsOfferedNoTools_andStillNamesTheSource() {
+        // Live (PIM Assessor, 2026-10-31): with the documents search beside the passages, gemma4
+        // answered SC-13 from them, then again under "Regarding what was looked up in your documents".
+        var seaford = new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: Seaford, Delaware", "Seaford is a city along the Nanticoke River.");
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("Seaford is a city along the Nanticoke River.");
+        orchestrationService.setGeneralChatTools(java.util.List.of(generalTools("Use the search tool for current facts.", false)));
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Seaford, Delaware", "Seaford, Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(seaford)));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SourceCheck("Wikipedia: Seaford, Delaware", "Seaford is a city along the Nanticoke River.")));
+
+        String reply = orchestrationService.chat(conversationId, "seaford delaware", null);
+
+        verify(requestSpec, never()).tools(any(Object[].class));
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).doesNotContain("search tool");
+        assertThat(reply).endsWith("Sources: Wikipedia: Seaford, Delaware");
+    }
+
+    @Test
+    void testChat_whenTheSourcesDontAnswer_generalChatKeepsItsTools() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("I couldn't find it.");
+        orchestrationService.setGeneralChatTools(java.util.List.of(generalTools("", false)));
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Milford, Delaware", "river through Milford, Delaware")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(
+                new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: Delaware River", "The Delaware River is a major river."))));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND));
+
+        orchestrationService.chat(conversationId, "what river runs through Milford, Delaware?", null);
+
+        verify(requestSpec).tools(any(Object[].class));
+    }
+
+    @Test
     void takeUnanswered_aFollowUpNamesItsSubject_andAnAnsweredQuestionLeavesNothing() {
         assertThat(DefaultAiOrchestrationService.standingAlone("what's its population? ", new com.knoden.pim.ai.routing.SortedQuestion(
                 com.knoden.pim.ai.routing.QuestionKind.WORLD, "Seaford, Delaware", "Seaford, Delaware population")))
