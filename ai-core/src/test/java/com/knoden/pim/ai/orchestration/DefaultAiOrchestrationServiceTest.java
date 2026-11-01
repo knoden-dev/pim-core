@@ -371,6 +371,89 @@ class DefaultAiOrchestrationServiceTest {
         return requestSpec;
     }
 
+    private static com.knoden.pim.ai.routing.WorldSource insidePim(java.util.List<com.knoden.pim.ai.routing.SortedQuestion> asked) {
+        return new com.knoden.pim.ai.routing.WorldSource() {
+            @Override
+            public java.util.List<com.knoden.pim.ai.routing.SourcePassage> lookUp(com.knoden.pim.ai.routing.SortedQuestion question) {
+                asked.add(question);
+                return java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage("NIST SP 800-53 AC-2 Account Management",
+                        "AC-2 is Account Management. AC-2 requires: review accounts for compliance with account management requirements."));
+            }
+
+            @Override
+            public boolean reachesOutside() {
+                return false;
+            }
+        };
+    }
+
+    // Live, 2026-11-01: PIM Assessor's catalogs went unread for "is our account review process
+    // enough for AC-2?", and gemma4 judged the policy against no control text.
+    @Test
+    void testChat_aQuestionAboutTheUser_getsTheSourcesInsidePim_asReferenceText_notAnswerChecked() {
+        var asked = new java.util.ArrayList<com.knoden.pim.ai.routing.SortedQuestion>();
+        var checked = new java.util.concurrent.atomic.AtomicInteger();
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> {
+            checked.incrementAndGet();
+            return java.util.Optional.empty();
+        });
+        String question = "Is our account review process enough for AC-2?";
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("No: AC-2 requires a review of accounts, and your policy has none.");
+        orchestrationService.setGeneralChatTools(java.util.List.of(generalTools("", false)));
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.REASONING, null, null)));
+        orchestrationService.setWorldSources(java.util.List.of(insidePim(asked)));
+
+        String reply = orchestrationService.chat(conversationId, question, null);
+
+        assertThat(asked).singleElement().extracting(com.knoden.pim.ai.routing.SortedQuestion::lookup).isEqualTo(question);
+        assertThat(checked).hasValue(0);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).startsWith(question + "\n\nReference text PIM has on what this question names")
+                .contains("[NIST SP 800-53 AC-2 Account Management] AC-2 is Account Management.");
+        assertThat(reply).endsWith("Sources: NIST SP 800-53 AC-2 Account Management");
+    }
+
+    // Core 0.40-0.46 offered PIM Assessor's document search only for world questions, never for
+    // "does our password policy meet IA-5?".
+    @Test
+    void testChat_aQuestionAboutTheUser_keepsTheToolsInsidePim_only() {
+        GeneralChatTools web = generalTools("", false);
+        GeneralChatTools documents = insidePimTools();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(web, documents));
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null)));
+
+        orchestrationService.chat(conversationId, "Does our password policy meet IA-5?", null);
+
+        verify(requestSpec).tools(documents.provider());
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).contains("Search the user's documents.");
+    }
+
+    @Test
+    void testChat_aQuestionAboutTheUser_neverAsksASourceThatReachesOutside() {
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD,
+                        "AC-2", "AC-2 account review"), "Is our account review process enough for AC-2?", lookup -> {
+                    asked.incrementAndGet();
+                    return java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage("Web: AC-2", "AC-2 is Account Management."));
+                });
+
+        assertThat(asked).hasValue(0);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).doesNotContain("Reference text").doesNotContain("Web: AC-2");
+    }
+
     @Test
     void testChat_aWorldQuestion_isLookedUp_andTheReplyNamesTheSource() {
         com.knoden.pim.ai.routing.WorldSource wikipedia = lookup -> java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage(
@@ -838,6 +921,26 @@ class DefaultAiOrchestrationServiceTest {
             @Override
             public boolean offeredInAppContexts() {
                 return offeredInAppContexts;
+            }
+        };
+    }
+
+    private static GeneralChatTools insidePimTools() {
+        ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
+        return new GeneralChatTools() {
+            @Override
+            public ToolCallbackProvider provider() {
+                return provider;
+            }
+
+            @Override
+            public String guidance() {
+                return "Search the user's documents.";
+            }
+
+            @Override
+            public boolean reachesOutside() {
+                return false;
             }
         };
     }

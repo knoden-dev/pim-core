@@ -5,7 +5,8 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 /**
  * Tools an edition offers the assistant in general chat (no app context) - web search, a user's own
  * MCP servers - each with the guidance the model needs to use them well. Every bean of this type is
- * wired into general chat; pim-core itself declares none, since tools that reach the network stay
+ * wired into general chat (those that {@linkplain #reachesOutside() reach outside PIM} only for
+ * questions about the world); pim-core itself declares none, since tools that reach the network stay
  * out of core (an edition's opt-in module provides them).
  *
  * <p>Distinct from an app's own {@code <context>ToolCallbackProvider}, which is only offered inside
@@ -30,6 +31,15 @@ public interface GeneralChatTools {
      */
     default boolean offeredInAppContexts() {
         return false;
+    }
+
+    /**
+     * Whether these tools leave PIM (a web search, an MCP server). Those are offered only for
+     * questions about the world; tools that stay inside, such as a search of the user's own
+     * documents, are offered for the questions kept inside PIM too, which they exist for.
+     */
+    default boolean reachesOutside() {
+        return true;
     }
 
     /**
