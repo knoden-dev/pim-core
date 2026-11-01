@@ -83,6 +83,16 @@ class AppWireCodecTest {
     }
 
     @Test
+    void carriesADownloadTicket_whichOnlyTheServerSends() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        AppUiMessage.FileDownload download = new AppUiMessage.FileDownload(UUID.randomUUID(), "t0k3n", "Lease.pdf");
+
+        assertEquals(download, mapper.readValue(mapper.writeValueAsString(download), EventMessage.class));
+        assertFalse(ClientRequest.class.isAssignableFrom(AppUiMessage.FileDownload.class));
+        assertFalse(ClientRequest.class.isAssignableFrom(AppUiMessage.OpenFile.class));
+    }
+
+    @Test
     void deserializesARichReplyAsAUiMessage() {
         JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
 
