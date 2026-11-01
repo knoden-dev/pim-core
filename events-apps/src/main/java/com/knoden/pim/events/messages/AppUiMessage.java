@@ -119,11 +119,29 @@ public interface AppUiMessage extends UiMessage {
     record FormRejected(UUID conversationId, String error) implements AppUiMessage {}
 
     /**
-     * Any Module -&gt; UI: open this local file with the operating system's default handler for
-     * its type (a PDF viewer, an image viewer, ...). Local mode only - the path names a file on
-     * the machine running the engine, so the client drops this over a Remote connection (the file
-     * is on the server, not the viewer's disk). Mirrors {@code MailMessage.HandoffResponse}, which
-     * hands a {@code mailto:} URI to the native mail client the same way.
+     * Any Module -&gt; UI: open this file with the operating system's default handler for its
+     * type (a PDF viewer, an image viewer, ...); {@code name} is what the user calls it (a
+     * document's title with its extension), null for the file's own name; {@code conversationId}
+     * the conversation it was asked from, null for none. The path names a file on
+     * the machine running the engine: a local UI opens it; a server never sends it to a client, and
+     * one that serves downloads offers the signed-in user their own file as a {@link FileDownload}
+     * instead. Mirrors {@code MailMessage.HandoffResponse}, which hands a {@code mailto:} URI to the
+     * native mail client the same way.
      */
-    record OpenFile(String path) implements AppUiMessage {}
+    record OpenFile(String path, String name, UUID conversationId) implements AppUiMessage {
+
+        /** The file under its own name, asked from no conversation. */
+        public OpenFile(String path) {
+            this(path, null, null);
+        }
+    }
+
+    /**
+     * Server -&gt; remote client: a file the user asked to open (an {@link OpenFile} on the server),
+     * ready to fetch once from the server that sent this, with {@code ticket} as the only
+     * credential (single use, short-lived, the user's own file only), and to save as
+     * {@code fileName}. It goes to every session of the user, like every message for them; only
+     * the client showing {@code conversationId} (null: any) fetches it, since the ticket works once.
+     */
+    record FileDownload(UUID conversationId, String ticket, String fileName) implements AppUiMessage {}
 }
