@@ -243,6 +243,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
             }
         }
+        // Answered by what was looked up: general chat is offered no tools, its answer is already in
+        // the message. With PIM Documents' search beside the passages, gemma4 answered from them, then
+        // again under "Regarding what was looked up in your documents" - 5 of 20 control questions in
+        // PIM Assessor, 0 of 10 without the tool (2026-10-31). A question about the user is never
+        // looked up (see goesOutside), so it keeps its tools.
+        if (context == null && sourceCheck != null && sourceCheck.answered()) {
+            usableGeneralTools = List.of();
+        }
         // A calculation is worked out, not left to the model's arithmetic (see ModelCalculator); not
         // for the time somewhere or today's date, which WorldClock and the date preamble give.
         Calculation calculation = sorted != null && sorted.kind().calculated() && calculator != null
