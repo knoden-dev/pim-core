@@ -5,6 +5,7 @@ import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.conversation.ScopedConversationId;
 import com.knoden.pim.ai.routing.AnswerFinder;
 import com.knoden.pim.ai.routing.QuestionSorter;
+import com.knoden.pim.ai.routing.SavedSource;
 import com.knoden.pim.ai.routing.QuestionKind;
 import com.knoden.pim.ai.routing.Calculation;
 import com.knoden.pim.ai.routing.Calculator;
@@ -159,6 +160,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Autowired(required = false)
     public void setWorldSources(List<WorldSource> worldSources) {
         this.worldSources = List.copyOf(worldSources);
+    }
+
+    // Searches of the user's own saved material, asked by PIM for a question kept inside it (see
+    // SavedSource). pim-core declares none.
+    private List<SavedSource> savedSources = List.of();
+
+    @Autowired(required = false)
+    public void setSavedSources(List<SavedSource> savedSources) {
+        this.savedSources = List.copyOf(savedSources);
     }
 
     /** Each conversation's last question when it was looked up and nothing answered it (see #takeUnanswered). */
@@ -351,8 +361,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             log.debug("Long-term memory not consulted in context '{}' (the app's own tools, or a lookup, answer there)", context);
             requestSpec.user(asked);
         } else if (memoryStore != null) {
-            List<Document> memories = citable(recallMemories(memoryStore, input, previousQuestion(history),
-                    referencePassages.stream().map(SourcePassage::citation).toList()));
+            List<String> wordings = recallQueries(input, previousQuestion(history),
+                    referencePassages.stream().map(SourcePassage::citation).toList());
+            List<Document> memories = citable(recallMemories(memoryStore, wordings));
+            // The edition's searches of the user's saved material too, for a question kept inside PIM.
+            if (context == null && !outward && sorted != null) {
+                memories = withSaved(memories, lookUpSaved(wordings));
+            }
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
             // Recalled text is material the answer was given, as a tool's would be: named in the
             // reply, when the reply draws on it, whether or not the model calls a tool (live,
@@ -610,25 +625,30 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      */
     static final double MEMORY_SIMILARITY_THRESHOLD = 0.55;
 
-    /** The acting profile's memories closest to the question (at most four, above the threshold),
-     * searched with the question alone and, when there is one, with the user's previous question
-     * before it: a follow-up names nothing by itself ("what breed is he?" after "what is my dog's
-     * name?" scored below the threshold against the saved note about the dog, live 2026-10-27), and
-     * the pair alone would dilute a question that changes the subject; and with each reference
-     * passage's citation (see #lookUpInside). The store is shared by every
-     * profile, so the profile filter is applied here explicitly; see MemoryDocument.FIELD_USER_ID. */
-    private List<Document> recallMemories(VectorStore store, String question, String previousQuestion,
-                                          List<String> referenceCitations) {
-        Map<String, Document> found = new java.util.LinkedHashMap<>();
+    /**
+     * The wordings memory is searched with: the question; with the previous question before it; and
+     * with what each reference passage's citation calls the thing the question names.
+     */
+    static List<String> recallQueries(String question, String previousQuestion, List<String> referenceCitations) {
         List<String> queries = new java.util.ArrayList<>(List.of(question));
         if (previousQuestion != null) {
             queries.add(previousQuestion + "\n" + question);
         }
-        // With what a reference passage's citation calls the thing the question names: "AC-2" means
-        // nothing to the embedding model, "AC-2 Account Management" does. Asked "is our account
-        // review process enough for AC-2?", the question alone matched none of the policy the user
-        // had uploaded, and the reply said there was none (3 of 4 such questions, 2026-11-01).
+        // "AC-2" means nothing to the embedding model, "AC-2 Account Management" does. Asked "is our
+        // account review process enough for AC-2?", the question alone matched none of the policy
+        // the user had uploaded, and the reply said there was none (3 of 4 such questions, 2026-11-01).
         referenceCitations.forEach(citation -> queries.add(question + "\n" + citation));
+        return queries;
+    }
+
+    /** The acting profile's memories closest to any of {@code queries} (see #recallQueries; at most
+     * four, above the threshold): with the previous question because a follow-up names nothing by
+     * itself ("what breed is he?" after "what is my dog's name?" scored below the threshold against
+     * the saved note about the dog, live 2026-10-27), and the pair alone would dilute a question that
+     * changes the subject. The store is shared by every profile, so the profile filter is applied
+     * here explicitly; see MemoryDocument.FIELD_USER_ID. */
+    private List<Document> recallMemories(VectorStore store, List<String> queries) {
+        Map<String, Document> found = new java.util.LinkedHashMap<>();
         for (String query : queries) {
             SearchRequest search = SearchRequest.builder()
                     .query(query)
@@ -654,6 +674,42 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             }
         }
         return null;
+    }
+
+    /** What the saved sources find for {@code wordings}, in source order; a failing source is skipped. */
+    private List<SourcePassage> lookUpSaved(List<String> wordings) {
+        List<SourcePassage> passages = new java.util.ArrayList<>();
+        for (SavedSource source : savedSources) {
+            try {
+                passages.addAll(source.lookUp(wordings));
+            } catch (RuntimeException e) {
+                log.warn("A saved source failed ({}); answering without it", e.getClass().getSimpleName());
+            }
+        }
+        if (!savedSources.isEmpty()) {
+            log.info("Saved sources returned {} passage(s)", passages.size());
+        }
+        return passages;
+    }
+
+    /**
+     * The recalled memories followed by the saved sources' passages that aren't among them already,
+     * each passage as a memory with its citation, so it is offered and named in the reply as a
+     * recalled document passage is.
+     */
+    static List<Document> withSaved(List<Document> memories, List<SourcePassage> saved) {
+        if (saved.isEmpty()) {
+            return memories;
+        }
+        List<Document> all = new java.util.ArrayList<>(memories);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        memories.forEach(memory -> seen.add(citation(memory) + "\n" + memory.getText().strip()));
+        for (SourcePassage passage : saved) {
+            if (seen.add(passage.citation() + "\n" + passage.text().strip())) {
+                all.add(new Document(passage.text(), Map.of(MemoryDocument.FIELD_CITATION, passage.citation())));
+            }
+        }
+        return all;
     }
 
     /** The recalled memories that may be offered: a document passage only with its citation

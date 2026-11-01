@@ -393,14 +393,14 @@ class DefaultAiOrchestrationServiceTest {
     void testChat_aQuestionAboutTheUser_getsTheSourcesInsidePim_asReferenceText_notAnswerChecked() {
         var asked = new java.util.ArrayList<com.knoden.pim.ai.routing.SortedQuestion>();
         var checked = new java.util.concurrent.atomic.AtomicInteger();
-        orchestrationService.setAnswerFinder((question, sorted, passages) -> {
-            checked.incrementAndGet();
-            return java.util.Optional.empty();
-        });
         String question = "Is our account review process enough for AC-2?";
         UUID conversationId = UUID.randomUUID();
         when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
         var requestSpec = mockedRequestSpec();
+        orchestrationService.setAnswerFinder((q, sorted, passages) -> {
+            checked.incrementAndGet();
+            return java.util.Optional.empty();
+        });
         when(requestSpec.call().content()).thenReturn("No: AC-2 requires a review of accounts, and your policy has none.");
         orchestrationService.setGeneralChatTools(java.util.List.of(generalTools("", false)));
         orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
@@ -437,6 +437,54 @@ class DefaultAiOrchestrationServiceTest {
         ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).system(system.capture());
         assertThat(system.getValue()).contains("Search the user's documents.");
+    }
+
+    // Live, 2026-11-01: asked "is our account review process enough for AC-2?", gemma4 never called
+    // PIM Assessor's document search, and recall found nothing in the page-sized policy passage.
+    @Test
+    void testChat_aQuestionAboutTheUser_isSearchedInTheSavedSources_withTheReferenceNames() {
+        var wordings = new java.util.ArrayList<java.util.List<String>>();
+        String question = "Is our account review process enough for AC-2?";
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setSavedSources(java.util.List.of(asked -> {
+            wordings.add(asked);
+            return java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage("policy, lines 1-50",
+                    "There is no scheduled review of existing accounts."));
+        }));
+        when(requestSpec.call().content()).thenReturn("No: your policy has no scheduled review of existing accounts.");
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.REASONING, null, null)));
+        orchestrationService.setWorldSources(java.util.List.of(insidePim(new java.util.ArrayList<>())));
+
+        String reply = orchestrationService.chat(conversationId, question, null);
+
+        assertThat(wordings).singleElement().isEqualTo(java.util.List.of(question,
+                question + "\nNIST SP 800-53 AC-2 Account Management"));
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("Everything the user saved in PIM that may relate to this")
+                .contains("[policy, lines 1-50] There is no scheduled review of existing accounts.");
+        assertThat(reply).contains("Sources:").contains("policy, lines 1-50");
+    }
+
+    @Test
+    void testChat_aWorldQuestion_isNeverSearchedInTheSavedSources() {
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        mockedRequestSpec();
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Seaford, Delaware", "Seaford, Delaware")));
+        orchestrationService.setSavedSources(java.util.List.of(wordings -> {
+            asked.incrementAndGet();
+            return java.util.List.of();
+        }));
+
+        orchestrationService.chat(conversationId, "seaford delaware", null);
+
+        assertThat(asked).hasValue(0);
     }
 
     @Test
