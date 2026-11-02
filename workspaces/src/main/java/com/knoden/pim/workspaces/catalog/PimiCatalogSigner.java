@@ -40,7 +40,8 @@ import java.util.List;
  * ({@code <key file>.pub}, the base64 an application configures as
  * {@code pim.workspaces.catalog.public-keys}). It never overwrites a key. Keep the key file out of
  * every repository. {@code sign} refuses a catalog that wouldn't be accepted, signs it, checks the
- * signature with the public key, and writes {@code <catalog>.sig}. Passphrases are read from the
+ * signature with the public key, and writes {@code <catalog>.signed}, the form applications
+ * fetch ({@link PimiCatalogStore#acceptSigned}). Passphrases are read from the
  * console only, never from arguments or the environment.
  */
 public final class PimiCatalogSigner {
@@ -70,8 +71,9 @@ public final class PimiCatalogSigner {
         } else if (args.length == 3 && args[0].equals("sign")) {
             char[] passphrase = console.readPassword("Passphrase for %s: ", args[1]);
             Path catalog = Path.of(args[2]);
-            byte[] signature = sign(Files.readAllBytes(catalog), Path.of(args[1]), passphrase);
-            Path written = Files.write(Path.of(args[2] + ".sig"), signature);
+            byte[] bytes = Files.readAllBytes(catalog);
+            byte[] signature = sign(bytes, Path.of(args[1]), passphrase);
+            Path written = Files.write(Path.of(args[2] + ".signed"), PimiCatalogStore.signedForm(bytes, signature));
             console.printf("Signed catalog sequence %d; wrote %s.%n",
                     PimiCatalog.parse(Files.readAllBytes(catalog)).sequence(), written);
         } else {
@@ -110,7 +112,7 @@ public final class PimiCatalogSigner {
      * Signs {@code catalog} with the key in {@code keyFile}, after checking it is a catalog an
      * application would accept and before returning, that the public key beside it verifies it.
      *
-     * @return the signature, base64 - the {@code .sig} file's contents
+     * @return the signature, base64
      */
     static byte[] sign(byte[] catalog, Path keyFile, char[] passphrase) throws IOException {
         PimiCatalog.parse(catalog);
