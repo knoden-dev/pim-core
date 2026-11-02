@@ -1,0 +1,117 @@
+package com.knoden.pim.workspaces.catalog;
+
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+
+import static com.knoden.pim.workspaces.catalog.CatalogKeys.catalog;
+import static com.knoden.pim.workspaces.catalog.CatalogKeys.entry;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class PimiCatalogVerifierTest {
+
+    private static final String HASH = "ab".repeat(32);
+
+    private final CatalogKeys publisher = CatalogKeys.p256();
+
+    @Test
+    void signedCatalog_isReadWithEveryField() {
+        byte[] bytes = catalog(7, entry("diary", HASH.toUpperCase()),
+                "pimi.diary.type=Journal", "pimi.diary.subtype=Personal Reflection",
+                "pimi.diary.description=Ein privates Tagebuch – täglich", "pimi.diary.core-min=0.51.0",
+                "pimi.diary.publisher=Knoden", "pimi.diary.licence=free", "catalog.issued=2026-11-02");
+
+        PimiCatalog verified = new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
+
+        assertThat(verified.sequence()).isEqualTo(7);
+        PimiCatalog.Entry diary = verified.pimi("diary").orElseThrow();
+        assertThat(diary.sha256()).isEqualTo(HASH);
+        assertThat(diary.file()).isEqualTo("diary-1.0.0.pimi");
+        assertThat(diary.subtype()).isEqualTo("Personal Reflection");
+        assertThat(diary.description()).isEqualTo("Ein privates Tagebuch – täglich");
+        assertThat(diary.coreMin()).isEqualTo("0.51.0");
+        assertThat(diary.coreMax()).isEmpty();
+    }
+
+    @Test
+    void oneChangedByte_isRefused() {
+        byte[] bytes = catalog(1, entry("diary", HASH));
+        byte[] signature = publisher.sign(bytes);
+        byte[] tampered = Arrays.copyOf(bytes, bytes.length);
+        tampered[tampered.length - 2] ^= 1;
+
+        assertThatThrownBy(() -> new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(tampered, signature))
+                .isInstanceOf(PimiCatalogException.class).hasMessageContaining("signature");
+    }
+
+    @Test
+    void anotherPublishersSignature_isRefused() {
+        byte[] bytes = catalog(1, entry("diary", HASH));
+        CatalogKeys stranger = CatalogKeys.p256();
+
+        assertThatThrownBy(() -> new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, stranger.sign(bytes)))
+                .isInstanceOf(PimiCatalogException.class);
+    }
+
+    @Test
+    void duringAKeyRollover_eitherKeyVerifies() {
+        CatalogKeys next = CatalogKeys.p256();
+        PimiCatalogVerifier verifier = new PimiCatalogVerifier(List.of(publisher.publicKey(), next.publicKey()));
+        byte[] bytes = catalog(2, entry("diary", HASH));
+
+        assertThat(verifier.verify(bytes, next.sign(bytes)).sequence()).isEqualTo(2);
+        assertThat(verifier.verify(bytes, publisher.sign(bytes)).sequence()).isEqualTo(2);
+    }
+
+    @Test
+    void withNoKeyConfigured_everyCatalogIsRefused() {
+        byte[] bytes = catalog(1, entry("diary", HASH));
+
+        assertThatThrownBy(() -> new PimiCatalogVerifier(List.of()).verify(bytes, publisher.sign(bytes)))
+                .isInstanceOf(PimiCatalogException.class).hasMessageContaining("No catalog key");
+    }
+
+    @Test
+    void aKeyOnAnotherCurve_isRefusedAtConfiguration() {
+        String p384 = CatalogKeys.generate("secp384r1").publicKey();
+
+        assertThatThrownBy(() -> new PimiCatalogVerifier(List.of(p384)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("P-256");
+    }
+
+    @Test
+    void aKeyThatIsntBase64_isRefusedAtConfiguration() {
+        assertThatThrownBy(() -> new PimiCatalogVerifier(List.of("not a key!")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aSignatureThatIsntBase64_isRefused() {
+        byte[] bytes = catalog(1, entry("diary", HASH));
+
+        assertThatThrownBy(() -> new PimiCatalogVerifier(List.of(publisher.publicKey()))
+                .verify(bytes, "%%%".getBytes(StandardCharsets.US_ASCII)))
+                .isInstanceOf(PimiCatalogException.class).hasMessageContaining("base64");
+    }
+
+    @Test
+    void signedButMalformedCatalogs_areRefused() {
+        PimiCatalogVerifier verifier = new PimiCatalogVerifier(List.of(publisher.publicKey()));
+        List<byte[]> malformed = List.of(
+                catalog(0, entry("diary", HASH)),
+                catalog(1, entry("diary", "not-a-hash")),
+                catalog(1, entry("bad/id", HASH)),
+                catalog(1, "pimi.diary.name=Diary", "pimi.diary.version=1", "pimi.diary.file=d.pimi"),
+                catalog(1, entry("diary", HASH), "pimi.diary=oops"),
+                ("catalog.format=2\ncatalog.sequence=1\n").getBytes(StandardCharsets.UTF_8),
+                new byte[]{'c', 'a', 't', (byte) 0xff});
+
+        for (byte[] bytes : malformed) {
+            assertThatThrownBy(() -> verifier.verify(bytes, publisher.sign(bytes)))
+                    .isInstanceOf(PimiCatalogException.class);
+        }
+    }
+}

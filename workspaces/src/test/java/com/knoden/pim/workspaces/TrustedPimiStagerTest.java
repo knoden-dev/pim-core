@@ -71,4 +71,26 @@ class TrustedPimiStagerTest {
 
         assertThat(stager.stage("notes", pimi)).isEmpty();
     }
+
+    @Test
+    void anInstalledChecksum_isTrustedToo() throws IOException {
+        Path pimi = PimiTestPackages.write(tempDir, "notes");
+        TrustedPimiStager stager = new TrustedPimiStager(Map.of(), Map.of("notes", PimiTestPackages.sha256Hex(pimi)),
+                new PimiLog(org.apache.commons.logging.LogFactory.getLog(getClass())));
+
+        assertThat(stager.stage("notes", pimi)).isPresent();
+    }
+
+    @Test
+    void configuredAndInstalledChecksums_eitherBuildLoads() throws IOException {
+        Path bundled = PimiTestPackages.write(Files.createDirectories(tempDir.resolve("bundled")), "notes");
+        Path installed = Files.writeString(tempDir.resolve("notes-newer.pimi"), "a newer build");
+        Map<String, String> configured = Map.of("notes", PimiTestPackages.sha256Hex(bundled));
+        Map<String, String> fromCatalog = Map.of("notes", PimiTestPackages.sha256Hex(installed));
+        PimiLog log = new PimiLog(org.apache.commons.logging.LogFactory.getLog(getClass()));
+
+        // One stager per start, which stages each id once.
+        assertThat(new TrustedPimiStager(configured, fromCatalog, log).stage("notes", bundled)).isPresent();
+        assertThat(new TrustedPimiStager(configured, fromCatalog, log).stage("notes", installed)).isPresent();
+    }
 }

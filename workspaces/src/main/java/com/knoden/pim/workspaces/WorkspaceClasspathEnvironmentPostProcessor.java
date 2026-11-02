@@ -1,5 +1,7 @@
 package com.knoden.pim.workspaces;
 
+import com.knoden.pim.workspaces.catalog.InstalledPimiTrust;
+
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -9,6 +11,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -110,7 +113,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
             return;
         }
 
-        TrustedPimiStager stager = new TrustedPimiStager(properties.getTrusted(), log);
+        TrustedPimiStager stager = new TrustedPimiStager(properties.getTrusted(), installedTrust(properties), log);
         PimiPackageReader packageReader = new PimiPackageReader(log);
         List<PimiDescriptor> descriptors = new ArrayList<>();
         List<String> refused = new ArrayList<>();
@@ -214,5 +217,19 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    /** The installed pimis' checksums; none if the file can't be read, so those pimis are refused, not trusted. */
+    private Map<String, String> installedTrust(WorkspaceProperties properties) {
+        if (isBlank(properties.getInstalledTrustFile())) {
+            return Map.of();
+        }
+        try {
+            return InstalledPimiTrust.read(Path.of(properties.getInstalledTrustFile()));
+        } catch (UncheckedIOException e) {
+            log.warn("[pimi] Can't read the installed pimis' checksums in {} - pimis installed from the "
+                    + "catalog won't load.", properties.getInstalledTrustFile(), e);
+            return Map.of();
+        }
     }
 }

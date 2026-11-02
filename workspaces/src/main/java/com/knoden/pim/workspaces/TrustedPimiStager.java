@@ -7,8 +7,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -30,22 +32,37 @@ class TrustedPimiStager {
     private static final Pattern SHA256_HEX = Pattern.compile("^[0-9a-fA-F]{64}$");
 
     private final PimiLog log;
-    private final Map<String, byte[]> trustedDigests = new LinkedHashMap<>();
+    private final Map<String, List<byte[]>> trustedDigests = new LinkedHashMap<>();
     private Path stagingDir;
 
     TrustedPimiStager(Map<String, String> trusted) {
-        this(trusted, new PimiLog(LogFactory.getLog(TrustedPimiStager.class)));
+        this(trusted, Map.of(), new PimiLog(LogFactory.getLog(TrustedPimiStager.class)));
     }
 
     TrustedPimiStager(Map<String, String> trusted, PimiLog log) {
+        this(trusted, Map.of(), log);
+    }
+
+    /**
+     * @param trusted   the configured checksums ({@code pim.workspaces.trusted.*})
+     * @param installed the checksums of pimis installed from a verified catalog
+     *                  ({@code pim.workspaces.installed-trust-file}); a pimi matching either loads
+     */
+    TrustedPimiStager(Map<String, String> trusted, Map<String, String> installed, PimiLog log) {
         this.log = log;
-        trusted.forEach((id, hex) -> {
+        addAll(trusted, "configured");
+        addAll(installed, "installed");
+    }
+
+    private void addAll(Map<String, String> checksums, String source) {
+        checksums.forEach((id, hex) -> {
             String value = hex == null ? "" : hex.strip();
             if (SHA256_HEX.matcher(value).matches()) {
-                trustedDigests.put(id, HexFormat.of().parseHex(value.toLowerCase(Locale.ROOT)));
+                trustedDigests.computeIfAbsent(id, unused -> new ArrayList<>())
+                        .add(HexFormat.of().parseHex(value.toLowerCase(Locale.ROOT)));
             } else {
-                log.warn("[pimi] The trusted checksum configured for '{}' isn't a SHA-256 hex value - "
-                        + "that pimi won't load.", id);
+                log.warn("[pimi] The {} trusted checksum for '{}' isn't a SHA-256 hex value - "
+                        + "it won't let that pimi load.", source, id);
             }
         });
     }
@@ -55,7 +72,7 @@ class TrustedPimiStager {
      * checksum doesn't match, or it couldn't be copied. Every refusal is logged.
      */
     Optional<Path> stage(String pimiId, Path source) {
-        byte[] expected = trustedDigests.get(pimiId);
+        List<byte[]> expected = trustedDigests.get(pimiId);
         if (expected == null) {
             log.warn("[pimi] Refused '{}' ({}): it has no trusted checksum configured "
                     + "(pim.workspaces.trusted.{}).", pimiId, source, pimiId);
@@ -77,7 +94,7 @@ class TrustedPimiStager {
             log.warn("[pimi] Refused '{}': couldn't read {}.", pimiId, copy, e);
             return Optional.empty();
         }
-        if (!MessageDigest.isEqual(expected, actual)) {
+        if (expected.stream().noneMatch(digest -> MessageDigest.isEqual(digest, actual))) {
             log.warn("[pimi] Refused '{}': {} has SHA-256 {}, which isn't the trusted checksum.",
                     pimiId, source, HexFormat.of().formatHex(actual));
             return Optional.empty();
