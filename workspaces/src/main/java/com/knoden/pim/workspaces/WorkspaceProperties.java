@@ -28,6 +28,9 @@ import java.util.Map;
  *     ({@link WorkspaceSelectionPreferences}).</li>
  *     <li>{@code trusted.<pimi id>} - the SHA-256 (hex) of the one {@code .pimi} build allowed to
  *     load under that id. A pimi without an entry, or whose file doesn't match, is refused.</li>
+ *     <li>{@code installed-trust-file} - optional; the checksums of pimis installed from a verified
+ *     catalog ({@code catalog.InstalledPimiTrust}). A pimi loads if its file matches its
+ *     {@code trusted.<id>} or its entry there.</li>
  * </ul>
  * Unlike upstream PIM there are no default folders (upstream used {@code ~/.pim/...}): nothing is
  * loaded until the application sets {@code dir} and at least one pimi folder, so a server never
@@ -40,6 +43,7 @@ public class WorkspaceProperties {
     private String pimisDir;
     private List<String> additionalPimisDirs = new ArrayList<>();
     private String selectionFile;
+    private String installedTrustFile;
     private Map<String, String> trusted = new LinkedHashMap<>();
 
     public boolean isEnabled() {
@@ -90,6 +94,14 @@ public class WorkspaceProperties {
 
     public void setSelectionFile(String selectionFile) {
         this.selectionFile = selectionFile;
+    }
+
+    public String getInstalledTrustFile() {
+        return installedTrustFile;
+    }
+
+    public void setInstalledTrustFile(String installedTrustFile) {
+        this.installedTrustFile = installedTrustFile;
     }
 
     public Map<String, String> getTrusted() {

@@ -70,6 +70,34 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
     }
 
     @Test
+    void aPimiTrustedOnlyThroughTheInstalledTrustFile_loads() throws IOException {
+        new WorkspaceManifest("home", List.of("notes", "diary")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        PimiTestPackages.write(pimisDir, "diary");
+        Path trustFile = tempDir.resolve("installed-trust.properties");
+        Files.writeString(trustFile, "notes=" + PimiTestPackages.sha256Hex(notes) + "\n");
+        environment.setProperty("pim.workspaces.installed-trust-file", trustFile.toString());
+
+        run();
+
+        assertThat(onClassPath("notes")).isTrue();
+        assertThat(loadResult().refusedPimiIds()).containsExactly("diary");
+    }
+
+    @Test
+    void anUnreadableInstalledTrustFile_refusesThosePimis_withoutFailingTheStart() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        PimiTestPackages.write(pimisDir, "notes");
+        Path notAFile = Files.createDirectories(tempDir.resolve("trust-is-a-folder"));
+        Files.writeString(notAFile.resolve("x"), "");
+        environment.setProperty("pim.workspaces.installed-trust-file", notAFile.toString());
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+    }
+
+    @Test
     void theLoadResultCarriesTheWorkspaceName() throws IOException {
         new WorkspaceManifest("just-my-diary", "Just my diary", List.of("notes"))
                 .writeTo(workspacesDir.resolve("just-my-diary.properties"));
