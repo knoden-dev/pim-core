@@ -4,3 +4,7 @@
 
 # Test fixture: a deliberately wrong decryption key ("wrong-key-456") in a unit test.
 17161c44389d3366ab3a46e22aa74c5b9f3ab7a1:security/src/test/java/com/knoden/pim/security/crypto/DefaultCryptoServiceTest.java:generic-api-key:110
+
+# PimiCatalogSigner.pem(): the PEM label strings "BEGIN/END ENCRYPTED PRIVATE KEY" around a key
+# encoded at run time; the source holds no key material (reviewed 2026-11-02).
+655fd27463ce9c9d7ba129fd038ea3b3d191089e:workspaces/src/main/java/com/knoden/pim/workspaces/catalog/PimiCatalogSigner.java:private-key:162
