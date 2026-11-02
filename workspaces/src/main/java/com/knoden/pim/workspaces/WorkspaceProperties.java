@@ -31,6 +31,9 @@ import java.util.Map;
  *     <li>{@code installed-trust-file} - optional; the checksums of pimis installed from a verified
  *     catalog ({@code catalog.InstalledPimiTrust}). A pimi loads if its file matches its
  *     {@code trusted.<id>} or its entry there.</li>
+ *     <li>{@code catalog.public-keys} - the publishers' catalog keys (base64 X.509, P-256); with none,
+ *     no catalog is read and nothing can be installed from one.</li>
+ *     <li>{@code catalog.dir} - where the accepted catalog is kept.</li>
  * </ul>
  * Unlike upstream PIM there are no default folders (upstream used {@code ~/.pim/...}): nothing is
  * loaded until the application sets {@code dir} and at least one pimi folder, so a server never
@@ -45,6 +48,33 @@ public class WorkspaceProperties {
     private String selectionFile;
     private String installedTrustFile;
     private Map<String, String> trusted = new LinkedHashMap<>();
+    private final Catalog catalog = new Catalog();
+
+    /** {@code pim.workspaces.catalog.*}: see the class comment. */
+    public static class Catalog {
+        private List<String> publicKeys = new ArrayList<>();
+        private String dir;
+
+        public List<String> getPublicKeys() {
+            return publicKeys;
+        }
+
+        public void setPublicKeys(List<String> publicKeys) {
+            this.publicKeys = publicKeys;
+        }
+
+        public String getDir() {
+            return dir;
+        }
+
+        public void setDir(String dir) {
+            this.dir = dir;
+        }
+    }
+
+    public Catalog getCatalog() {
+        return catalog;
+    }
 
     public boolean isEnabled() {
         return enabled;
