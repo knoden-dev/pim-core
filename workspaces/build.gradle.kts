@@ -27,3 +27,12 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa")
     testImplementation("com.h2database:h2")
 }
+
+// The release this jar belongs to, read by PimCoreVersion for the pimis' core-min/core-max checks.
+val coreVersion = project.version.toString()
+tasks.processResources {
+    inputs.property("coreVersion", coreVersion)
+    filesMatching("com/knoden/pim/workspaces/pim-core.properties") {
+        expand("coreVersion" to coreVersion)
+    }
+}

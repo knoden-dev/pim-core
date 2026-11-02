@@ -1,5 +1,9 @@
 package com.knoden.pim.workspaces.catalog;
 
+import com.knoden.pim.workspaces.PimCoreVersion;
+import com.knoden.pim.workspaces.PimiMigrations;
+import com.knoden.pim.workspaces.PimiVersions;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -8,7 +12,18 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Enumeration;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 
 /**
  * Installs a pimi the edition has fetched for a verified catalog's entry: copies it into the pimi
@@ -20,25 +35,52 @@ import java.util.HexFormat;
  * can be swapped in between check and use. A mismatch leaves no file and no trust behind. The
  * package goes into place before its checksum is trusted: a crash between the two leaves a pimi
  * the loader refuses, never trust in a file that isn't there.
+ * <p>
+ * Installing over a build already in one of the pimi folders is an update, and is refused
+ * ({@link PimiInstallRefusedException}) where it couldn't run safely: a build older than the one
+ * there (that build's database steps may already have run, and the older code wouldn't match the
+ * data), or one that changes or drops a database step ({@code db/pimi/<id>/V*}) the build there
+ * brings, since an applied migration is never edited. New steps are what an update brings; the
+ * loader runs them at the next start ({@link PimiMigrations}). A build that doesn't run on this
+ * pim-core ({@code core-min}/{@code core-max}) isn't installed either.
  */
 public final class PimiInstaller {
 
     private final Path pimisDir;
+    private final List<Path> otherPimiDirs;
     private final InstalledPimiTrust trust;
+    private final Optional<String> coreVersion;
 
     public PimiInstaller(Path pimisDir, InstalledPimiTrust trust) {
+        this(pimisDir, List.of(), trust);
+    }
+
+    /** @param otherPimiDirs further folders the loader finds pimis in ({@code additional-pimis-dirs}) */
+    public PimiInstaller(Path pimisDir, List<Path> otherPimiDirs, InstalledPimiTrust trust) {
+        this(pimisDir, otherPimiDirs, trust, PimCoreVersion.current());
+    }
+
+    /** @param coreVersion the pim-core release to install for; empty for a development build */
+    PimiInstaller(Path pimisDir, List<Path> otherPimiDirs, InstalledPimiTrust trust, Optional<String> coreVersion) {
         this.pimisDir = pimisDir;
+        this.otherPimiDirs = List.copyOf(otherPimiDirs);
         this.trust = trust;
+        this.coreVersion = coreVersion;
     }
 
     /**
      * @return the installed package, {@code <pimis-dir>/<id>.pimi}
-     * @throws PimiCatalogException if the catalog doesn't offer {@code pimiId}, or {@code fetched}
-     *                              isn't the build it vouches for
+     * @throws PimiInstallRefusedException if the build can't safely run here (see the class comment)
+     * @throws PimiCatalogException        if the catalog doesn't offer {@code pimiId}, or {@code fetched}
+     *                                     isn't the build it vouches for
      */
     public Path install(PimiCatalog catalog, String pimiId, Path fetched) {
         PimiCatalog.Entry entry = catalog.pimi(pimiId).orElseThrow(() ->
                 new PimiCatalogException("The catalog doesn't offer a pimi called '" + pimiId + "'"));
+        if (!entry.runsOn(coreVersion)) {
+            throw new PimiInstallRefusedException(entry.name() + " " + entry.version()
+                    + (entry.needsNewerCore(coreVersion) ? " needs a newer PIM" : " was made for an older PIM"));
+        }
         String name = entry.id() + ".pimi";
         try {
             Path copy = OwnerOnlyFiles.tempFileIn(pimisDir, name);
@@ -49,6 +91,7 @@ public final class PimiInstaller {
                     throw new PimiCatalogException("The file fetched for '" + entry.id()
                             + "' isn't the build the catalog vouches for (SHA-256 " + actual + ")");
                 }
+                checkReplaces(entry, copy);
                 Path installed = pimisDir.resolve(name);
                 OwnerOnlyFiles.moveIntoPlace(copy, installed);
                 trust.trust(entry.id(), entry.sha256());
@@ -58,6 +101,73 @@ public final class PimiInstaller {
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Can't install '" + entry.id() + "' into " + pimisDir, e);
+        }
+    }
+
+    /** Refuses {@code update} if it can't safely replace a build already in a pimi folder. */
+    private void checkReplaces(PimiCatalog.Entry entry, Path update) throws IOException {
+        Optional<Build> incoming = Build.read(update, entry.id());
+        for (Path dir : searchPath()) {
+            Optional<Build> present = Build.read(dir.resolve(entry.id() + ".pimi"), entry.id());
+            if (present.isEmpty()) {
+                continue;
+            }
+            if (PimiVersions.isNewer(present.get().version(), entry.version())) {
+                throw new PimiInstallRefusedException(entry.name() + " " + entry.version() + " is older than the "
+                        + present.get().version() + " already here, whose data it might not read");
+            }
+            List<String> changed = new ArrayList<>();
+            present.get().migrations().forEach((script, bytes) -> {
+                byte[] now = incoming.map(build -> build.migrations().get(script)).orElse(null);
+                if (now == null || !Arrays.equals(bytes, now)) {
+                    changed.add(script.substring(script.lastIndexOf('/') + 1));
+                }
+            });
+            if (!changed.isEmpty()) {
+                throw new PimiInstallRefusedException(entry.name() + " " + entry.version() + " changes database steps the "
+                        + present.get().version() + " already here may have run (" + String.join(", ", changed)
+                        + "), so it can't replace it safely");
+            }
+        }
+    }
+
+    private List<Path> searchPath() {
+        List<Path> dirs = new ArrayList<>(List.of(pimisDir));
+        dirs.addAll(otherPimiDirs);
+        return dirs;
+    }
+
+    /** What an update is checked against: a build's version and its versioned database steps. */
+    private record Build(String version, Map<String, byte[]> migrations) {
+
+        /** Empty if there's no such file or it isn't a package (nothing to compare with). */
+        static Optional<Build> read(Path pimi, String pimiId) throws IOException {
+            if (!Files.isRegularFile(pimi)) {
+                return Optional.empty();
+            }
+            String prefix = PimiMigrations.LOCATION_PREFIX + pimiId + "/";
+            try (ZipFile zip = new ZipFile(pimi.toFile())) {
+                Properties properties = new Properties();
+                ZipEntry identity = zip.getEntry("pimi.properties");
+                if (identity != null) {
+                    try (InputStream in = zip.getInputStream(identity)) {
+                        properties.load(in);
+                    }
+                }
+                Map<String, byte[]> migrations = new TreeMap<>();
+                for (Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
+                    ZipEntry entry = entries.nextElement();
+                    String fileName = entry.getName().substring(entry.getName().lastIndexOf('/') + 1);
+                    if (!entry.isDirectory() && entry.getName().startsWith(prefix) && fileName.startsWith("V")) {
+                        try (InputStream in = zip.getInputStream(entry)) {
+                            migrations.put(entry.getName(), in.readAllBytes());
+                        }
+                    }
+                }
+                return Optional.of(new Build(properties.getProperty("version", "").strip(), migrations));
+            } catch (ZipException e) {
+                return Optional.empty();
+            }
         }
     }
 

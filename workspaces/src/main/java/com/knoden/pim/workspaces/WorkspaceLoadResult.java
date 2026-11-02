@@ -9,17 +9,35 @@ import java.util.Optional;
 
 /**
  * What {@link WorkspaceClasspathEnvironmentPostProcessor} loaded, and which referenced pimis it
- * refused (not trusted, or not matching their trusted checksum), handed to
- * {@link WorkspaceStartupNarrator} via the {@code Environment}. {@code workspaceName} is the
- * manifest's name, what the user sees.
+ * refused (not trusted, or not matching their trusted checksum) or couldn't run (no trusted build
+ * runs on this pim-core), handed to {@link WorkspaceStartupNarrator} via the {@code Environment}.
+ * {@code workspaceName} is the manifest's name, what the user sees.
  */
 public record WorkspaceLoadResult(String workspaceId, String workspaceName, List<PimiDescriptor> descriptors,
-                                  List<String> refusedPimiIds) {
+                                  List<String> refusedPimiIds, List<IncompatiblePimi> incompatiblePimis) {
+
+    /**
+     * A trusted pimi that wasn't loaded because no build of it runs on this pim-core.
+     *
+     * @param name   its display name
+     * @param reason why, in plain words ("it needs a newer PIM")
+     */
+    public record IncompatiblePimi(String id, String name, String version, String reason) {
+    }
 
     public WorkspaceLoadResult {
         if (workspaceName == null || workspaceName.isBlank()) {
             workspaceName = workspaceId;
         }
+        descriptors = List.copyOf(descriptors);
+        refusedPimiIds = List.copyOf(refusedPimiIds);
+        incompatiblePimis = List.copyOf(incompatiblePimis);
+    }
+
+    /** A result in which every trusted pimi ran on this core. */
+    public WorkspaceLoadResult(String workspaceId, String workspaceName, List<PimiDescriptor> descriptors,
+                               List<String> refusedPimiIds) {
+        this(workspaceId, workspaceName, descriptors, refusedPimiIds, List.of());
     }
 
     /** A workspace named by its id. */

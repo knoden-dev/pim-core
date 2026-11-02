@@ -21,7 +21,8 @@ import java.util.stream.Collectors;
  * {@code ApplicationReadyEvent}: the latter never fires in upstream PIM's Shell mode.
  * <p>
  * One narration line covers all loaded pimis (and one all refused ones) rather than one per pimi:
- * a startup batch gets a summary, not a stream.
+ * a startup batch gets a summary, not a stream. A pimi that doesn't run on this pim-core gets a line
+ * of its own, since each has its own reason.
  */
 @Component
 public class WorkspaceStartupNarrator extends BaseEventService {
@@ -50,6 +51,10 @@ public class WorkspaceStartupNarrator extends BaseEventService {
         if (!refused.isEmpty()) {
             narrate("pimi", "Didn't load " + String.join(", ", refused) + ": "
                     + (refused.size() == 1 ? "it isn't" : "they aren't") + " on the trusted list for this installation.");
+        }
+
+        for (WorkspaceLoadResult.IncompatiblePimi pimi : result.incompatiblePimis()) {
+            narrate("pimi", "Didn't load " + pimi.name() + " " + pimi.version() + ": " + pimi.reason() + ".");
         }
     }
 

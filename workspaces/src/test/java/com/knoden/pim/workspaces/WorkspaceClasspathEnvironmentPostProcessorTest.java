@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,6 +42,11 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
 
     private void run() {
         new WorkspaceClasspathEnvironmentPostProcessor(destination -> destination.get()).postProcessEnvironment(environment, new SpringApplication());
+    }
+
+    private void runOnCore(String coreVersion) {
+        new WorkspaceClasspathEnvironmentPostProcessor(destination -> destination.get(), Optional.ofNullable(coreVersion))
+                .postProcessEnvironment(environment, new SpringApplication());
     }
 
     private WorkspaceLoadResult loadResult() {
@@ -264,5 +271,130 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
 
         assertThat(onClassPath("notes")).isFalse();
         assertThat(loadResult().refusedPimiIds()).containsExactly("notes");
+    }
+
+    // An update installed into pimis-dir beside the build an application ships: the newer one loads.
+    @Test
+    void theNewestTrustedBuild_loads_whicheverFolderItIsIn() throws IOException {
+        Path bundled = tempDir.resolve("bundled");
+        environment.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path shipped = PimiTestPackages.write(bundled, "notes", "1.2.0", Map.of(), Map.of());
+        Path update = PimiTestPackages.write(pimisDir, "notes", "1.10.0", Map.of(), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(shipped));
+        Path trustFile = tempDir.resolve("installed.properties");
+        Files.writeString(trustFile, "notes=" + PimiTestPackages.sha256Hex(update) + "\n");
+        environment.setProperty("pim.workspaces.installed-trust-file", trustFile.toString());
+
+        runOnCore("0.51.0");
+
+        assertThat(loadResult().descriptors()).extracting(PimiDescriptor::version).containsExactly("1.10.0");
+        assertThat(marker("notes")).isEqualTo("notes 1.10.0");
+    }
+
+    // A newer build in pimis-dir that isn't trusted doesn't hide the trusted one shipped beside it.
+    @Test
+    void anUntrustedNewerBuild_doesntHideTheTrustedOne() throws IOException {
+        Path bundled = tempDir.resolve("bundled");
+        environment.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path shipped = PimiTestPackages.write(bundled, "notes", "1.0.0", Map.of(), Map.of());
+        PimiTestPackages.write(pimisDir, "notes", "2.0.0", Map.of(), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(shipped));
+
+        runOnCore("0.51.0");
+
+        assertThat(marker("notes")).isEqualTo("notes 1.0.0");
+        assertThat(loadResult().refusedPimiIds()).isEmpty();
+    }
+
+    @Test
+    void aBuildThatNeedsANewerCore_isNotLoaded_andTheResultSaysWhy() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes", "2.0.0", Map.of("core-min", "0.52"), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        runOnCore("0.51.9");
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().descriptors()).isEmpty();
+        assertThat(loadResult().incompatiblePimis()).containsExactly(
+                new WorkspaceLoadResult.IncompatiblePimi("notes", "notes", "2.0.0", "it needs a newer PIM"));
+    }
+
+    @Test
+    void aBuildForAnOlderCore_isNotLoaded() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes", "1.0.0", Map.of("core-max", "0.50"), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        runOnCore("0.51.0");
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().incompatiblePimis()).extracting(WorkspaceLoadResult.IncompatiblePimi::reason)
+                .containsExactly("it was made for an older PIM and needs an update");
+    }
+
+    // core-max=0.51 covers every 0.51.x.
+    @Test
+    void aBuildWithinItsRange_loads() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes", "1.0.0",
+                Map.of("core-min", "0.50", "core-max", "0.51"), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        runOnCore("0.51.7");
+
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
+    // The newest build needs a newer core; the older trusted one still runs, so it loads instead.
+    @Test
+    void whenTheNewestDoesntRunHere_theNewestThatDoes_loads() throws IOException {
+        Path bundled = tempDir.resolve("bundled");
+        environment.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path shipped = PimiTestPackages.write(bundled, "notes", "1.0.0", Map.of(), Map.of());
+        Path update = PimiTestPackages.write(pimisDir, "notes", "2.0.0", Map.of("core-min", "0.60"), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(shipped));
+        Path trustFile = tempDir.resolve("installed.properties");
+        Files.writeString(trustFile, "notes=" + PimiTestPackages.sha256Hex(update) + "\n");
+        environment.setProperty("pim.workspaces.installed-trust-file", trustFile.toString());
+
+        runOnCore("0.51.0");
+
+        assertThat(marker("notes")).isEqualTo("notes 1.0.0");
+        assertThat(loadResult().incompatiblePimis()).isEmpty();
+    }
+
+    @Test
+    void anUnreadableRange_isNotLoaded() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes", "1.0.0", Map.of("core-min", "soon"), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        runOnCore("0.51.0");
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().incompatiblePimis()).extracting(WorkspaceLoadResult.IncompatiblePimi::reason)
+                .containsExactly("the PIM versions it runs on can't be read");
+    }
+
+    // A development core (-SNAPSHOT) has no release to check against.
+    @Test
+    void onADevelopmentCore_theRangeIsntChecked() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes", "1.0.0", Map.of("core-min", "9.0"), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        runOnCore(null);
+
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
+    private String marker(String pimiId) throws IOException {
+        try (var in = Thread.currentThread().getContextClassLoader().getResourceAsStream("pimi-marker/" + pimiId + ".txt")) {
+            return in == null ? null : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
     }
 }

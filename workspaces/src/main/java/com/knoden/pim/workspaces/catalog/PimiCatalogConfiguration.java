@@ -40,7 +40,10 @@ public class PimiCatalogConfiguration {
 
     @Bean
     public PimiInstaller pimiInstaller(WorkspaceProperties properties, InstalledPimiTrust trust) {
-        return new PimiInstaller(required(properties.getPimisDir(), "pim.workspaces.pimis-dir"), trust);
+        return new PimiInstaller(required(properties.getPimisDir(), "pim.workspaces.pimis-dir"),
+                properties.getAdditionalPimisDirs().stream().filter(dir -> dir != null && !dir.isBlank())
+                        .map(Path::of).toList(),
+                trust);
     }
 
     private static Path required(String value, String property) {

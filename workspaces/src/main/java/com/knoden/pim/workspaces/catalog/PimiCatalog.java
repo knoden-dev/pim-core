@@ -1,5 +1,8 @@
 package com.knoden.pim.workspaces.catalog;
 
+import com.knoden.pim.workspaces.PimCoreVersion;
+import com.knoden.pim.workspaces.PimiVersions;
+
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.ByteBuffer;
@@ -38,7 +41,8 @@ import java.util.regex.Pattern;
  * pimi.diary.licence=free
  * </pre>
  * {@code name}, {@code version}, {@code sha256} and {@code file} are required for every pimi; the
- * rest may be absent (blank). {@code file} says where the edition fetches the package from: the
+ * rest may be absent (blank). {@code version} and the {@code core-min}/{@code core-max} pim-core
+ * versions the build runs on follow {@link PimiVersions}. {@code file} says where the edition fetches the package from: the
  * kernel never downloads anything. {@code catalog.sequence} rises with every catalog a publisher
  * signs, so an older signed catalog can't be replayed over a newer one ({@link PimiCatalogStore}).
  * Keys this version doesn't know are ignored, so later catalogs can add fields.
@@ -52,11 +56,27 @@ public final class PimiCatalog {
 
     /**
      * One pimi the catalog offers. {@code sha256} is lower-case hex; optional fields are blank,
-     * never null. {@code coreMin}/{@code coreMax} are carried, not yet checked.
+     * never null. {@code version} is comparable ({@link PimiVersions}); {@code coreMin} and
+     * {@code coreMax} are blank or valid bounds, checked with {@link #runsOn}.
      */
     public record Entry(String id, String name, String version, String sha256, String file, String type,
                         String subtype, String description, String coreMin, String coreMax, String publisher,
                         String licence) {
+
+        /** True if this build runs on {@code core}, a pim-core release (empty: a development build). */
+        public boolean runsOn(Optional<String> core) {
+            return PimCoreVersion.runs(core, coreMin, coreMax);
+        }
+
+        /** True if this build runs on the pim-core this application runs on. */
+        public boolean runsHere() {
+            return runsOn(PimCoreVersion.current());
+        }
+
+        /** True if it needs a newer pim-core than {@code core}; false for a development build. */
+        public boolean needsNewerCore(Optional<String> core) {
+            return core.filter(version -> !PimiVersions.meetsMin(version, coreMin)).isPresent();
+        }
     }
 
     private final long sequence;
@@ -122,9 +142,18 @@ public final class PimiCatalog {
         if (!SHA256_HEX.matcher(sha256).matches()) {
             throw new PimiCatalogException("The catalog's sha256 for '" + id + "' isn't a SHA-256 hex value");
         }
+        String version = required(id, "version", properties);
+        if (!PimiVersions.isVersion(version)) {
+            throw new PimiCatalogException("The catalog's version for '" + id + "' isn't a version: " + version);
+        }
+        for (String bound : new String[] {"core-min", "core-max"}) {
+            if (!PimiVersions.isBound(optional(id, bound, properties))) {
+                throw new PimiCatalogException("The catalog's " + bound + " for '" + id + "' isn't a version bound");
+            }
+        }
         return new Entry(id,
                 required(id, "name", properties),
-                required(id, "version", properties),
+                version,
                 sha256.toLowerCase(Locale.ROOT),
                 required(id, "file", properties),
                 optional(id, "type", properties),
