@@ -37,7 +37,9 @@ public abstract class BaseDatabaseStorageService implements DatabaseStorage {
                 log.debug("Updated data for key: {}", key);
                 return 1;
             }
-            log.warn("No existing record found for key: {}", key);
+            // Not a fault: 0 tells the caller there was nothing to update, and update-then-store
+            // (AppUsage) reaches here on every first write. DEBUG, as delete's same case.
+            log.debug("No existing record found for key: {}", key);
             return 0;
         } catch (DataAccessException e) {
             log.error("Database access exception during update for key: {}", key, e);
