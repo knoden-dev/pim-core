@@ -92,4 +92,15 @@ class PimiCatalogStoreTest {
 
         assertThat(store.current()).isEmpty();
     }
+
+    @Test
+    void thePublishedOneFileForm_isAccepted_andAFileWithoutASignatureLineIsNot() {
+        PimiCatalogStore store = new PimiCatalogStore(dir, verifier);
+        byte[] bytes = catalog(9, entry("diary", "ab".repeat(32)));
+
+        assertThat(store.acceptSigned(PimiCatalogStore.signedForm(bytes, publisher.sign(bytes))).sequence()).isEqualTo(9);
+        assertThat(store.current().orElseThrow().sequence()).isEqualTo(9);
+        assertThatThrownBy(() -> store.acceptSigned("no newline here".getBytes(StandardCharsets.US_ASCII)))
+                .isInstanceOf(PimiCatalogException.class);
+    }
 }

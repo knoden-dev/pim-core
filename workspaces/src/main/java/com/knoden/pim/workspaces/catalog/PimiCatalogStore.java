@@ -54,6 +54,40 @@ public final class PimiCatalogStore {
         return offered;
     }
 
+    /**
+     * Verifies and keeps a catalog in its published form, {@code catalog.signed}: the base64
+     * signature on the first line, then the catalog's exact bytes - the form this store keeps it in,
+     * so a reader never gets a catalog beside the wrong signature.
+     *
+     * @throws PimiCatalogException as {@link #accept}, or if the file has no signature line
+     */
+    public PimiCatalog acceptSigned(byte[] signed) {
+        Signed parts = split(signed).orElseThrow(() ->
+                new PimiCatalogException("The signed catalog has no signature line"));
+        return accept(parts.catalog(), parts.signature());
+    }
+
+    /** The published form of {@code catalog} under {@code signature}: see {@link #acceptSigned}. */
+    public static byte[] signedForm(byte[] catalog, byte[] signature) {
+        byte[] line = (new String(signature, StandardCharsets.US_ASCII).replaceAll("\\s", "") + "\n")
+                .getBytes(StandardCharsets.US_ASCII);
+        byte[] signed = Arrays.copyOf(line, line.length + catalog.length);
+        System.arraycopy(catalog, 0, signed, line.length, catalog.length);
+        return signed;
+    }
+
+    private record Signed(byte[] signature, byte[] catalog) {
+    }
+
+    private static Optional<Signed> split(byte[] signed) {
+        int newline = indexOf(signed, (byte) '\n');
+        if (newline < 0) {
+            return Optional.empty();
+        }
+        return Optional.of(new Signed(Arrays.copyOfRange(signed, 0, newline),
+                Arrays.copyOfRange(signed, newline + 1, signed.length)));
+    }
+
     /** The accepted catalog, verified again; empty if there is none or it no longer verifies. */
     public synchronized Optional<PimiCatalog> current() {
         return read().map(Stored::catalog);
@@ -68,14 +102,12 @@ public final class PimiCatalogStore {
             return Optional.empty();
         }
         try {
-            byte[] stored = Files.readAllBytes(file);
-            int newline = indexOf(stored, (byte) '\n');
-            if (newline < 0) {
+            Optional<Signed> parts = split(Files.readAllBytes(file));
+            if (parts.isEmpty()) {
                 return Optional.empty();
             }
-            byte[] signature = Arrays.copyOfRange(stored, 0, newline);
-            byte[] catalog = Arrays.copyOfRange(stored, newline + 1, stored.length);
-            return Optional.of(new Stored(verifier.verify(catalog, signature), catalog));
+            byte[] catalog = parts.get().catalog();
+            return Optional.of(new Stored(verifier.verify(catalog, parts.get().signature()), catalog));
         } catch (IOException e) {
             throw new UncheckedIOException("Can't read the accepted catalog in " + dir, e);
         } catch (PimiCatalogException e) {
@@ -83,14 +115,9 @@ public final class PimiCatalogStore {
         }
     }
 
-    /** The base64 signature on the first line, then the catalog's exact bytes. */
     private void write(byte[] catalog, byte[] signature) {
-        byte[] line = (new String(signature, StandardCharsets.US_ASCII).replaceAll("\\s", "") + "\n")
-                .getBytes(StandardCharsets.US_ASCII);
-        byte[] stored = Arrays.copyOf(line, line.length + catalog.length);
-        System.arraycopy(catalog, 0, stored, line.length, catalog.length);
         try {
-            OwnerOnlyFiles.writeAtomically(dir, FILE, stored);
+            OwnerOnlyFiles.writeAtomically(dir, FILE, signedForm(catalog, signature));
         } catch (IOException e) {
             throw new UncheckedIOException("Can't keep the accepted catalog in " + dir, e);
         }
