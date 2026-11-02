@@ -1,23 +1,27 @@
 package com.knoden.pim.events.messages;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
- * Usage-history signal for the nav bar's live ranking (see CONFIGURATION_TOOL_VISION.md's
- * "usage-ranked, mostly-silent loading" revision) - replaces the old manually-configured
- * NavGroupPreferences/MenuButton popup with a computed top-N of recently-used modules.
+ * The nav bar's usage ranking: which apps a person uses most get the bar's few buttons (the rest are
+ * under its More menu). A client reports every switch into an app ({@link Recorded}) and asks for
+ * the ranking once, at sign-in ({@link RankingRequested}), so the bar is ranked then and never
+ * reshuffles while the person works. Kept per profile by the engine (apps-runtime's AppUsage).
  */
 public sealed interface UsageMessage extends EventMessage
-        permits UsageMessage.Recorded, UsageMessage.RankedModules {
+        permits UsageMessage.Recorded, UsageMessage.RankingRequested, UsageMessage.RankedModules {
 
-    // UI -> storage: fire-and-forget, "this module was just switched into". No response is
-    // awaited directly - storage answers with a fresh RankedModules broadcast instead (see below),
-    // the same push style BaseEventService#narrate already uses for Activity.
+    /** Client -&gt; engine, fire-and-forget: the person just switched into this app. */
     record Recorded(String moduleId) implements UsageMessage, ClientRequest {}
 
-    // storage -> UI: the current top-ranked module ids for this profile, most-recently-used
-    // first. Pushed once at startup (from whatever history already exists) and again after every
-    // Recorded event - never a reply to a specific request, so no correlationId, same shape as
-    // UiMessage.Activity/Notification.
-    record RankedModules(List<String> moduleIds) implements UsageMessage {}
+    /** Client -&gt; engine, at sign-in: the person's ranking, please; answered by {@link RankedModules}. */
+    record RankingRequested(UUID correlationId) implements UsageMessage, ClientRequest {}
+
+    /**
+     * Engine -&gt; the asking client: the person's apps, most used first (only those used lately).
+     * It reaches every session of the person; only the one that asked ({@code correlationId})
+     * applies it.
+     */
+    record RankedModules(UUID correlationId, List<String> moduleIds) implements UsageMessage {}
 }
