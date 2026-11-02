@@ -19,6 +19,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +41,12 @@ import java.util.regex.Pattern;
  * Each referenced package must pass {@link TrustedPimiStager}: its SHA-256 must match the one
  * configured for its id, and only the verified private copy goes on the class path. A refused pimi
  * is logged and reported in the startup narration; the others still load.
+ * <p>
+ * When several pimi folders hold a trusted build of the same pimi (an update installed beside the
+ * build an application ships), the newest that runs on this pim-core loads ({@code core-min}/
+ * {@code core-max} in its {@code pimi.properties}, see {@link PimiVersions}); at equal versions the
+ * first folder's. A pimi with trusted builds of which none runs here isn't loaded, and the startup
+ * narration says why, rather than loading it to fail later.
  * <p>
  * Pimis are first-party code, so there's no class loader isolation and no child Spring context: a
  * pimi's classes just need to become visible under {@code com.knoden.pim.**} the same way any
@@ -69,11 +76,46 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
     /** Workspace and pimi ids name files, so they're kept to plain names: no separators, no dots. */
     private static final Pattern VALID_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$");
 
+    /** Newest version first; a version that can't be compared counts as oldest. */
+    private static final Comparator<PimiDescriptor> NEWEST_FIRST = (a, b) -> {
+        boolean aKnown = PimiVersions.isVersion(a.version());
+        boolean bKnown = PimiVersions.isVersion(b.version());
+        if (aKnown && bKnown) {
+            return PimiVersions.compare(b.version(), a.version());
+        }
+        return Boolean.compare(bKnown, aKnown);
+    };
+
     private final PimiLog log;
+    private final Optional<String> coreVersion;
 
     /** Spring Boot supplies the factory; see {@link PimiLog} for why the loader can't log directly. */
     public WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory) {
+        this(logFactory, PimCoreVersion.current());
+    }
+
+    /** @param coreVersion the pim-core release pimis must run on; empty for a development build */
+    WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory, Optional<String> coreVersion) {
         this.log = new PimiLog(logFactory.getLog(WorkspaceClasspathEnvironmentPostProcessor.class));
+        this.coreVersion = coreVersion;
+    }
+
+    /** A trusted build of a pimi and the pim-core versions it says it runs on. */
+    private record Candidate(PimiDescriptor descriptor, PimiPackageReader.CoreRange range) {
+
+        boolean runsOn(Optional<String> core) {
+            return range.valid() && PimCoreVersion.runs(core, range.min(), range.max());
+        }
+
+        /** Why it doesn't run here, in the words the person sees. */
+        String whyNot(Optional<String> core) {
+            if (!range.valid()) {
+                return "the PIM versions it runs on can't be read";
+            }
+            return core.filter(version -> !PimiVersions.meetsMin(version, range.min())).isPresent()
+                    ? "it needs a newer PIM"
+                    : "it was made for an older PIM and needs an update";
+        }
     }
 
     @Override
@@ -117,34 +159,51 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         PimiPackageReader packageReader = new PimiPackageReader(log);
         List<PimiDescriptor> descriptors = new ArrayList<>();
         List<String> refused = new ArrayList<>();
+        List<WorkspaceLoadResult.IncompatiblePimi> incompatible = new ArrayList<>();
         List<URL> urls = new ArrayList<>();
         for (String pimiId : manifest.get().pimiIds()) {
             if (!VALID_ID.matcher(pimiId).matches()) {
                 log.warn("[pimi] Workspace '{}' references invalid pimi id '{}' - skipping it.", workspaceId, pimiId);
                 continue;
             }
-            Optional<Path> found = pimiSearchPath.stream().map(dir -> dir.resolve(pimiId + ".pimi"))
-                    .filter(Files::isRegularFile).findFirst();
+            List<Path> found = pimiSearchPath.stream().map(dir -> dir.resolve(pimiId + ".pimi"))
+                    .filter(Files::isRegularFile).toList();
             if (found.isEmpty()) {
                 log.warn("[pimi] Workspace '{}' references pimi '{}', but no {}.pimi in {} - skipping it.",
                         workspaceId, pimiId, pimiId, pimiSearchPath);
                 continue;
             }
-            Path pimiPackage = found.get();
-            Optional<Path> verified = stager.stage(pimiId, pimiPackage);
-            if (verified.isEmpty()) {
+            List<Candidate> trusted = new ArrayList<>();
+            for (Path pimiPackage : found) {
+                Optional<Path> verified = stager.stage(pimiId, pimiPackage);
+                Optional<PimiDescriptor> descriptor = verified.flatMap(packageReader::read);
+                if (descriptor.isPresent()) {
+                    trusted.add(new Candidate(descriptor.get(), coreRange(packageReader, verified.get())));
+                }
+            }
+            if (trusted.isEmpty()) {
                 refused.add(pimiId);
                 continue;
             }
-            Optional<PimiDescriptor> descriptor = packageReader.read(verified.get());
-            if (descriptor.isEmpty()) {
+            // The newest build wins; at equal versions, the first folder's (a stable sort keeps search order).
+            trusted.sort(Comparator.comparing(Candidate::descriptor, NEWEST_FIRST));
+            Optional<Candidate> runnable = trusted.stream().filter(candidate -> candidate.runsOn(coreVersion)).findFirst();
+            if (runnable.isEmpty()) {
+                Candidate newest = trusted.getFirst();
+                String reason = newest.whyNot(coreVersion);
+                log.warn("[pimi] Not loading '{}' {}: {} (core-min '{}', core-max '{}', this core {}).", pimiId,
+                        newest.descriptor().version(), reason, newest.range().min(), newest.range().max(),
+                        coreVersion.orElse("a development build"));
+                incompatible.add(new WorkspaceLoadResult.IncompatiblePimi(pimiId, newest.descriptor().name(),
+                        newest.descriptor().version(), reason));
                 continue;
             }
+            PimiDescriptor chosen = runnable.get().descriptor();
             try {
-                urls.add(verified.get().toUri().toURL());
-                descriptors.add(descriptor.get());
+                urls.add(chosen.pimiPath().toUri().toURL());
+                descriptors.add(chosen);
             } catch (MalformedURLException e) {
-                log.warn("[pimi] Skipping {} - could not resolve as a URL.", pimiPackage, e);
+                log.warn("[pimi] Skipping {} - could not resolve as a URL.", chosen.pimiPath(), e);
             }
         }
 
@@ -156,9 +215,9 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                     pimiSearchPath, descriptors.stream().map(PimiDescriptor::id).toList());
         }
 
-        if (!descriptors.isEmpty() || !refused.isEmpty()) {
+        if (!descriptors.isEmpty() || !refused.isEmpty() || !incompatible.isEmpty()) {
             environment.getPropertySources().addFirst(new MapPropertySource(LOADED_PROPERTY_SOURCE, Map.of(LOADED_KEY,
-                    new WorkspaceLoadResult(workspaceId, manifest.get().name(), List.copyOf(descriptors), List.copyOf(refused)))));
+                    new WorkspaceLoadResult(workspaceId, manifest.get().name(), descriptors, refused, incompatible))));
         }
     }
 
@@ -217,6 +276,16 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    /** An unreadable range is one that can't be checked: the build doesn't run. */
+    private PimiPackageReader.CoreRange coreRange(PimiPackageReader reader, Path verified) {
+        try {
+            return reader.coreRange(verified);
+        } catch (IOException e) {
+            log.warn("[pimi] Could not read the PIM versions {} runs on.", verified.getFileName(), e);
+            return new PimiPackageReader.CoreRange("unreadable", "");
+        }
     }
 
     /** The installed pimis' checksums; none if the file can't be read, so those pimis are refused, not trusted. */

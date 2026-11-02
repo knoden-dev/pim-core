@@ -100,6 +100,19 @@ class WorkspaceStartupNarratorTest {
     }
 
     @Test
+    void onApplicationStarted_aPimiThatDoesntRunHere_isNarratedWithItsReason() {
+        givenLoadResult(new WorkspaceLoadResult("home", "Home", List.of(), List.of(), List.of(
+                new WorkspaceLoadResult.IncompatiblePimi("notes", "Notes", "2.0.0", "it needs a newer PIM"))));
+
+        narrator.onApplicationStarted();
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(publisher, times(1)).publishEvent(events.capture());
+        assertThat(events.getValue()).isInstanceOfSatisfying(UiMessage.Activity.class, activity ->
+                assertThat(activity.text()).isEqualTo("Didn't load Notes 2.0.0: it needs a newer PIM."));
+    }
+
+    @Test
     void onApplicationStarted_noLoadResult_publishesNothing() {
         narrator = new WorkspaceStartupNarrator(publisher, environment);
 

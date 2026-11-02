@@ -106,6 +106,9 @@ class PimiCatalogVerifierTest {
                 catalog(1, entry("bad/id", HASH)),
                 catalog(1, "pimi.diary.name=Diary", "pimi.diary.version=1", "pimi.diary.file=d.pimi"),
                 catalog(1, entry("diary", HASH), "pimi.diary=oops"),
+                catalog(1, entry("diary", HASH).replace("version=1.0.0", "version=latest")),
+                catalog(1, entry("diary", HASH), "pimi.diary.core-min=0.51-rc1"),
+                catalog(1, entry("diary", HASH), "pimi.diary.core-max=soon"),
                 ("catalog.format=2\ncatalog.sequence=1\n").getBytes(StandardCharsets.UTF_8),
                 new byte[]{'c', 'a', 't', (byte) 0xff});
 

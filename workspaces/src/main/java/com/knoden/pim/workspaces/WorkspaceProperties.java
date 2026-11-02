@@ -21,9 +21,10 @@ import java.util.Map;
  *     {@code .pimi} lives there once (e.g. {@code <pimis-dir>/mail.pimi}), however many workspaces
  *     reference it.</li>
  *     <li>{@code additional-pimis-dirs} - optional further pools, searched in order after
- *     {@code pimis-dir}: e.g. the pimis an application ships with. The first folder holding
- *     {@code <id>.pimi} supplies it, so a user's own build in {@code pimis-dir} wins. Every package
- *     still has to pass the trust check, wherever it was found.</li>
+ *     {@code pimis-dir}: e.g. the pimis an application ships with. Of the trusted builds of a
+ *     pimi found in these folders, the newest that runs on this pim-core loads; at equal versions
+ *     the first folder's, so a user's own build in {@code pimis-dir} wins. Every package still has
+ *     to pass the trust check, wherever it was found.</li>
  *     <li>{@code selection-file} - optional; the saved choice of workspace
  *     ({@link WorkspaceSelectionPreferences}).</li>
  *     <li>{@code trusted.<pimi id>} - the SHA-256 (hex) of the one {@code .pimi} build allowed to

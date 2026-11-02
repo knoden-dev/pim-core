@@ -47,7 +47,7 @@ import java.util.Locale;
 @Slf4j
 public class PimiMigrations {
 
-    static final String LOCATION_PREFIX = "db/pimi/";
+    public static final String LOCATION_PREFIX = "db/pimi/";
 
     /** Each pimi's grants for the application role, run only when {@value #APP_ROLE} is defined. */
     static final String GRANTS_PREFIX = "db/pimi-grants/";

@@ -34,6 +34,7 @@ class TrustedPimiStager {
     private final PimiLog log;
     private final Map<String, List<byte[]>> trustedDigests = new LinkedHashMap<>();
     private Path stagingDir;
+    private int staged;
 
     TrustedPimiStager(Map<String, String> trusted) {
         this(trusted, Map.of(), new PimiLog(LogFactory.getLog(TrustedPimiStager.class)));
@@ -80,7 +81,10 @@ class TrustedPimiStager {
         }
         Path copy;
         try {
-            copy = stagingDir().resolve(pimiId + ".pimi");
+            // A folder per copy: several builds of one pimi (one per pimi folder) may be staged.
+            Path folder = Files.createDirectory(stagingDir().resolve(Integer.toString(++staged)));
+            folder.toFile().deleteOnExit();
+            copy = folder.resolve(pimiId + ".pimi");
             Files.copy(source, copy);
             copy.toFile().deleteOnExit();
         } catch (IOException e) {
