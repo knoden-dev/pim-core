@@ -9,8 +9,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -39,29 +41,43 @@ import java.util.regex.Pattern;
  * pimi.diary.core-max=0.99.0
  * pimi.diary.publisher=Knoden
  * pimi.diary.licence=free
+ * pimi.diary.keywords=journal, feelings, gratitude, my day
+ * workspace.household.name=Household
+ * workspace.household.description=Money, dates and people at home
+ * workspace.household.pimis=finance, calendar, contacts
  * </pre>
  * {@code name}, {@code version}, {@code sha256} and {@code file} are required for every pimi; the
  * rest may be absent (blank). {@code version} and the {@code core-min}/{@code core-max} pim-core
  * versions the build runs on follow {@link PimiVersions}. {@code file} says where the edition fetches the package from: the
  * kernel never downloads anything. {@code catalog.sequence} rises with every catalog a publisher
  * signs, so an older signed catalog can't be replayed over a newer one ({@link PimiCatalogStore}).
+ * {@code keywords} are the words people use for what the pimi is for ("money, spending, budget"),
+ * comma-separated, which its description may not say; {@link PimiFinder} matches a need against
+ * them. A {@code workspace.<id>} is a starter workspace: a named set of the catalog's pimis that a
+ * new person can begin with, every one of them offered in the same catalog.
  * Keys this version doesn't know are ignored, so later catalogs can add fields.
  */
 public final class PimiCatalog {
 
     static final String FORMAT = "1";
     private static final Pattern PIMI_KEY = Pattern.compile("^pimi\\.([^.]+)\\.([a-z0-9-]+)$");
+    private static final Pattern STARTER_KEY = Pattern.compile("^workspace\\.([^.]+)\\.([a-z0-9-]+)$");
     private static final Pattern VALID_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$");
     private static final Pattern SHA256_HEX = Pattern.compile("^[0-9a-fA-F]{64}$");
 
     /**
      * One pimi the catalog offers. {@code sha256} is lower-case hex; optional fields are blank,
      * never null. {@code version} is comparable ({@link PimiVersions}); {@code coreMin} and
-     * {@code coreMax} are blank or valid bounds, checked with {@link #runsOn}.
+     * {@code coreMax} are blank or valid bounds, checked with {@link #runsOn}. {@code keywords} are
+     * lower-case, possibly empty.
      */
     public record Entry(String id, String name, String version, String sha256, String file, String type,
                         String subtype, String description, String coreMin, String coreMax, String publisher,
-                        String licence) {
+                        String licence, List<String> keywords) {
+
+        public Entry {
+            keywords = List.copyOf(keywords);
+        }
 
         /** True if this build runs on {@code core}, a pim-core release (empty: a development build). */
         public boolean runsOn(Optional<String> core) {
@@ -79,12 +95,25 @@ public final class PimiCatalog {
         }
     }
 
+    /**
+     * A starter workspace: a named set of the catalog's pimis, in the order the publisher listed
+     * them. {@code description} may be blank.
+     */
+    public record Starter(String id, String name, String description, List<String> pimiIds) {
+
+        public Starter {
+            pimiIds = List.copyOf(pimiIds);
+        }
+    }
+
     private final long sequence;
     private final Map<String, Entry> pimis;
+    private final Map<String, Starter> starters;
 
-    private PimiCatalog(long sequence, Map<String, Entry> pimis) {
+    private PimiCatalog(long sequence, Map<String, Entry> pimis, Map<String, Starter> starters) {
         this.sequence = sequence;
         this.pimis = Collections.unmodifiableMap(pimis);
+        this.starters = Collections.unmodifiableMap(starters);
     }
 
     public long sequence() {
@@ -98,6 +127,11 @@ public final class PimiCatalog {
 
     public Optional<Entry> pimi(String id) {
         return Optional.ofNullable(pimis.get(id));
+    }
+
+    /** The starter workspaces offered, by id, in id order; empty if the catalog offers none. */
+    public Map<String, Starter> starters() {
+        return starters;
     }
 
     /**
@@ -119,11 +153,15 @@ public final class PimiCatalog {
         long sequence = sequence(properties.getProperty("catalog.sequence", ""));
 
         TreeSet<String> ids = new TreeSet<>();
+        TreeSet<String> starterIds = new TreeSet<>();
         for (String key : properties.stringPropertyNames()) {
-            Matcher matcher = PIMI_KEY.matcher(key);
-            if (matcher.matches()) {
-                ids.add(matcher.group(1));
-            } else if (key.startsWith("pimi.")) {
+            Matcher pimi = PIMI_KEY.matcher(key);
+            Matcher starter = STARTER_KEY.matcher(key);
+            if (pimi.matches()) {
+                ids.add(pimi.group(1));
+            } else if (starter.matches()) {
+                starterIds.add(starter.group(1));
+            } else if (key.startsWith("pimi.") || key.startsWith("workspace.")) {
                 throw new PimiCatalogException("The catalog has a malformed key: " + key);
             }
         }
@@ -131,7 +169,38 @@ public final class PimiCatalog {
         for (String id : ids) {
             pimis.put(id, entry(id, properties));
         }
-        return new PimiCatalog(sequence, pimis);
+        Map<String, Starter> starters = new LinkedHashMap<>();
+        for (String id : starterIds) {
+            starters.put(id, starter(id, properties, pimis));
+        }
+        return new PimiCatalog(sequence, pimis, starters);
+    }
+
+    private static Starter starter(String id, Properties properties, Map<String, Entry> pimis) {
+        if (!VALID_ID.matcher(id).matches()) {
+            throw new PimiCatalogException("The catalog offers an invalid workspace id: " + id);
+        }
+        String name = properties.getProperty("workspace." + id + ".name", "").strip();
+        if (name.isEmpty()) {
+            throw new PimiCatalogException("The catalog's workspace '" + id + "' has no name");
+        }
+        List<String> pimiIds = list(properties.getProperty("workspace." + id + ".pimis", "")).stream()
+                .distinct().toList();
+        if (pimiIds.isEmpty()) {
+            throw new PimiCatalogException("The catalog's workspace '" + id + "' lists no pimis");
+        }
+        for (String pimiId : pimiIds) {
+            if (!pimis.containsKey(pimiId)) {
+                throw new PimiCatalogException("The catalog's workspace '" + id + "' lists '" + pimiId
+                        + "', which the catalog doesn't offer");
+            }
+        }
+        return new Starter(id, name, properties.getProperty("workspace." + id + ".description", "").strip(), pimiIds);
+    }
+
+    /** A comma-separated value, each item stripped, blanks dropped. */
+    private static List<String> list(String value) {
+        return Arrays.stream(value.split(",")).map(String::strip).filter(item -> !item.isEmpty()).toList();
     }
 
     private static Entry entry(String id, Properties properties) {
@@ -162,7 +231,8 @@ public final class PimiCatalog {
                 optional(id, "core-min", properties),
                 optional(id, "core-max", properties),
                 optional(id, "publisher", properties),
-                optional(id, "licence", properties));
+                optional(id, "licence", properties),
+                list(optional(id, "keywords", properties).toLowerCase(Locale.ROOT)));
     }
 
     private static String required(String id, String field, Properties properties) {
