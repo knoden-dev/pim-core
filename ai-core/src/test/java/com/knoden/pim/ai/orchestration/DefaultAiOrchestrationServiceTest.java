@@ -953,6 +953,98 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(reply).isEqualTo("Teal.");
     }
 
+    @Test
+    void testChat_generalToolsPastTheToolPromptBudget_areLeftOut_withTheirGuidance() {
+        // A user's MCP server can bring dozens of tools; past ~15,200 characters of prompt and tools
+        // local models answer empty (see ToolPromptBudget). The small web search still goes.
+        GeneralChatTools search = sizedTools("Use the search tool for current facts.", true,
+                com.knoden.pim.ai.tools.ToolPromptBudgetTest.provider("searchWeb", "Searches the web.", "{}"));
+        GeneralChatTools mcp = sizedTools("Use the user's MCP tools for their calendar.", false,
+                com.knoden.pim.ai.tools.ToolPromptBudgetTest.provider("mcpEverything", "x".repeat(20_000), "{}"));
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(mcp, search));
+
+        orchestrationService.chat(conversationId, "what's new in Seaford?", null);
+
+        ArgumentCaptor<Object[]> toolsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(requestSpec).tools(toolsCaptor.capture());
+        assertThat(toolsCaptor.getValue()).containsExactly(search.provider());
+        ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(systemCaptor.capture());
+        assertThat(systemCaptor.getValue()).contains("Use the search tool").doesNotContain("MCP tools");
+    }
+
+    @Test
+    void testChat_anAppsOwnTools_alwaysStay_generalOnesMakeRoom() {
+        ToolCallbackProvider calendarTools = com.knoden.pim.ai.tools.ToolPromptBudgetTest.provider(
+                "scheduleAppointment", "y".repeat(15_000), "{}");
+        GeneralChatTools search = sizedTools("", true,
+                com.knoden.pim.ai.tools.ToolPromptBudgetTest.provider("searchWeb", "Searches the web.", "{}"));
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setToolCallbackProvidersByBeanName(Map.of("calendarToolCallbackProvider", calendarTools));
+        orchestrationService.setGeneralChatTools(java.util.List.of(search));
+
+        orchestrationService.chat(conversationId, "book a meeting tomorrow", "calendar");
+
+        ArgumentCaptor<Object[]> toolsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(requestSpec).tools(toolsCaptor.capture());
+        assertThat(toolsCaptor.getValue()).containsExactly(calendarTools);
+    }
+
+    @Test
+    void testChat_theBudgetIsConfigurable_forAnotherModel() {
+        GeneralChatTools search = sizedTools("", true,
+                com.knoden.pim.ai.tools.ToolPromptBudgetTest.provider("searchWeb", "Searches the web.", "{}"));
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(search));
+        orchestrationService.setToolPromptBudget(100);
+
+        orchestrationService.chat(conversationId, "what's new in Seaford?", null);
+
+        verify(requestSpec, never()).tools(any(Object[].class));
+    }
+
+    // A pimi's tools are a <pimi id>ToolCallbackProvider bean, offered only in its own app's tab:
+    // many pimis never add to any one turn's prompt.
+    @Test
+    void testChat_aPimisOwnTools_neverReachGeneralChat() {
+        ToolCallbackProvider notesTools = com.knoden.pim.ai.tools.ToolPromptBudgetTest.provider("addNote", "Adds a note.", "{}");
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setToolCallbackProvidersByBeanName(Map.of("notesToolCallbackProvider", notesTools));
+
+        orchestrationService.chat(conversationId, "add a note: buy milk", null);
+        orchestrationService.chat(conversationId, "book a meeting tomorrow", "calendar");
+
+        verify(requestSpec, never()).tools(any(Object[].class));
+    }
+
+    private static GeneralChatTools sizedTools(String guidance, boolean offeredInAppContexts, ToolCallbackProvider provider) {
+        return new GeneralChatTools() {
+            @Override
+            public ToolCallbackProvider provider() {
+                return provider;
+            }
+
+            @Override
+            public String guidance() {
+                return guidance;
+            }
+
+            @Override
+            public boolean offeredInAppContexts() {
+                return offeredInAppContexts;
+            }
+        };
+    }
+
     private static GeneralChatTools generalTools(String guidance, boolean offeredInAppContexts) {
         ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
         return new GeneralChatTools() {
