@@ -2,6 +2,7 @@
 // skill declares no output_schema of its own since its JSON contract is the plain shared
 // envelope with no extra fields.
 skill FactFinderSkill {
+    description = "Gathers the details a request still needs by asking clarifying questions before answering."
 
     // The instruction set to guide the AI's posture
     system = "You are the FactFinder. Your goal is to gather the necessary data to answer the user's request.
