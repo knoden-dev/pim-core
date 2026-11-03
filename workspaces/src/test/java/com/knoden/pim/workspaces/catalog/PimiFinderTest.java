@@ -107,10 +107,10 @@ class PimiFinderTest {
     @Test
     void stems() {
         assertThat(List.of("budgets", "diaries", "notes", "addresses", "address", "planning", "planned",
-                "calling", "status", "news", "boxes", "expenses"))
+                "calling", "status", "news", "boxes", "expenses", "savings", "saving", "meetings", "things"))
                 .map(PimiFinder::stem)
                 .containsExactly("budget", "diary", "note", "address", "address", "plan", "plan",
-                        "call", "status", "new", "box", "expense");
+                        "call", "status", "new", "box", "expense", "sav", "sav", "meet", "thing");
     }
 
     private static String pimi(String id, String name, String type, String subtype, String description,

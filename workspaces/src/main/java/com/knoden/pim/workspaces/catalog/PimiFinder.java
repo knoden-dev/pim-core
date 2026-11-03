@@ -127,6 +127,15 @@ public final class PimiFinder {
      * design: both sides of a match go through the same steps, so a stem only has to be consistent.
      */
     static String stem(String word) {
+        // Until nothing more comes off, so "savings" and "saving" both end as "sav".
+        String stem = word;
+        for (String shorter = once(stem); !shorter.equals(stem); shorter = once(stem)) {
+            stem = shorter;
+        }
+        return stem;
+    }
+
+    private static String once(String word) {
         return ENDINGS.stream()
                 .filter(ending -> ending.fits(word))
                 .findFirst()
