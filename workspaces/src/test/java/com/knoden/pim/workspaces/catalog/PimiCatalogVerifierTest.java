@@ -22,7 +22,8 @@ class PimiCatalogVerifierTest {
         byte[] bytes = catalog(7, entry("diary", HASH.toUpperCase()),
                 "pimi.diary.type=Journal", "pimi.diary.subtype=Personal Reflection",
                 "pimi.diary.description=Ein privates Tagebuch – täglich", "pimi.diary.core-min=0.51.0",
-                "pimi.diary.publisher=Knoden", "pimi.diary.licence=free", "catalog.issued=2026-11-02");
+                "pimi.diary.publisher=Knoden", "pimi.diary.licence=free", "catalog.issued=2026-11-02",
+                "pimi.diary.keywords=Journal,  my day ,,Feelings");
 
         PimiCatalog verified = new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
 
@@ -34,6 +35,26 @@ class PimiCatalogVerifierTest {
         assertThat(diary.description()).isEqualTo("Ein privates Tagebuch – täglich");
         assertThat(diary.coreMin()).isEqualTo("0.51.0");
         assertThat(diary.coreMax()).isEmpty();
+        assertThat(diary.keywords()).containsExactly("journal", "my day", "feelings");
+        assertThat(verified.starters()).isEmpty();
+    }
+
+    @Test
+    void starterWorkspaces_areReadInTheOrderListed() {
+        byte[] bytes = catalog(3, entry("diary", HASH), entry("notes", HASH), entry("finance", HASH),
+                "workspace.household.name=Household", "workspace.household.description=Money and dates at home",
+                "workspace.household.pimis=finance, notes,finance", "workspace.student.name=Student",
+                "workspace.student.pimis=notes");
+
+        PimiCatalog verified = new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
+
+        assertThat(verified.starters()).containsOnlyKeys("household", "student");
+        PimiCatalog.Starter household = verified.starters().get("household");
+        assertThat(household.name()).isEqualTo("Household");
+        assertThat(household.description()).isEqualTo("Money and dates at home");
+        assertThat(household.pimiIds()).containsExactly("finance", "notes");
+        assertThat(verified.starters().get("student").description()).isEmpty();
+        assertThat(verified.pimi("diary").orElseThrow().keywords()).isEmpty();
     }
 
     @Test
@@ -109,6 +130,11 @@ class PimiCatalogVerifierTest {
                 catalog(1, entry("diary", HASH).replace("version=1.0.0", "version=latest")),
                 catalog(1, entry("diary", HASH), "pimi.diary.core-min=0.51-rc1"),
                 catalog(1, entry("diary", HASH), "pimi.diary.core-max=soon"),
+                catalog(1, entry("diary", HASH), "workspace.home.pimis=diary"),
+                catalog(1, entry("diary", HASH), "workspace.home.name=Home"),
+                catalog(1, entry("diary", HASH), "workspace.home.name=Home", "workspace.home.pimis=diary, mail"),
+                catalog(1, entry("diary", HASH), "workspace.bad/id.name=Home", "workspace.bad/id.pimis=diary"),
+                catalog(1, entry("diary", HASH), "workspace.home=oops"),
                 ("catalog.format=2\ncatalog.sequence=1\n").getBytes(StandardCharsets.UTF_8),
                 new byte[]{'c', 'a', 't', (byte) 0xff});
 

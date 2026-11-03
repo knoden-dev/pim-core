@@ -1367,4 +1367,87 @@ class DefaultAiOrchestrationServiceTest {
 
         assertThatThrownBy(() -> orchestrationService.save(conversationId)).hasMessage("store down");
     }
+
+    private String suggestedChat(UUID conversationId, com.knoden.pim.ai.routing.QuestionKind kind, String input,
+                                 ReplySuggestion suggestion) {
+        lenient().when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        lenient().when(requestSpec.call().content()).thenReturn("Here is how to start.");
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(kind, null, null)));
+        orchestrationService.setReplySuggestions(java.util.List.of(suggestion));
+        return orchestrationService.chat(conversationId, input, null);
+    }
+
+    private static final ReplySuggestion FINANCE =
+            question -> java.util.Optional.of("The Finance app can help with this. Add it from the Apps page.");
+
+    @Test
+    void testChat_aSuggestion_goesUnderTheAnswer_butNotIntoTheHistory() {
+        UUID conversationId = UUID.randomUUID();
+
+        String reply = suggestedChat(conversationId, com.knoden.pim.ai.routing.QuestionKind.ACTION,
+                "I want to keep track of my spending", FINANCE);
+
+        assertThat(reply).isEqualTo("Here is how to start.\n\nThe Finance app can help with this. Add it from the Apps page.");
+        var saved = org.mockito.ArgumentCaptor.forClass(org.springframework.ai.chat.messages.Message.class);
+        verify(conversationStore, atLeastOnce()).save(eq(conversationId), saved.capture());
+        assertThat(saved.getAllValues()).extracting(org.springframework.ai.chat.messages.Message::getText)
+                .noneMatch(text -> text.contains("Finance app"));
+    }
+
+    @Test
+    void testChat_aSecondSuggestion_inTheSameConversation_isNotGiven() {
+        UUID conversationId = UUID.randomUUID();
+        suggestedChat(conversationId, com.knoden.pim.ai.routing.QuestionKind.ACTION, "track my spending", FINANCE);
+
+        assertThat(orchestrationService.chat(conversationId, "and my bills?", null)).isEqualTo("Here is how to start.");
+    }
+
+    @Test
+    void testChat_aClosedConversation_mayBeSuggestedToAgain() {
+        UUID conversationId = UUID.randomUUID();
+        suggestedChat(conversationId, com.knoden.pim.ai.routing.QuestionKind.ACTION, "track my spending", FINANCE);
+        orchestrationService.close(conversationId);
+
+        assertThat(orchestrationService.chat(conversationId, "my bills", null)).contains("Finance app");
+    }
+
+    @Test
+    void testChat_worldQuestions_smallTalkAndSums_getNoSuggestion() {
+        for (var kind : java.util.List.of(com.knoden.pim.ai.routing.QuestionKind.WORLD,
+                com.knoden.pim.ai.routing.QuestionKind.CHAT, com.knoden.pim.ai.routing.QuestionKind.MATH,
+                com.knoden.pim.ai.routing.QuestionKind.ROUTE)) {
+            assertThat(suggestedChat(UUID.randomUUID(), kind, "what does a budget cost?", FINANCE))
+                    .isEqualTo("Here is how to start.");
+        }
+    }
+
+    @Test
+    void testChat_insideAnApp_getsNoSuggestion() {
+        UUID conversationId = UUID.randomUUID();
+        lenient().when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        lenient().when(requestSpec.call().content()).thenReturn("Noted.");
+        orchestrationService.setReplySuggestions(java.util.List.of(FINANCE));
+
+        assertThat(orchestrationService.chat(conversationId, "track my spending", "diary")).isEqualTo("Noted.");
+    }
+
+    @Test
+    void testChat_aFailingSuggestion_stillAnswers_andTheNextOneIsAsked() {
+        ReplySuggestion broken = question -> {
+            throw new IllegalStateException("catalog unreadable");
+        };
+        UUID conversationId = UUID.randomUUID();
+        lenient().when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        lenient().when(requestSpec.call().content()).thenReturn("Here is how to start.");
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null)));
+        orchestrationService.setReplySuggestions(java.util.List.of(broken, FINANCE));
+
+        assertThat(orchestrationService.chat(conversationId, "my spending", null))
+                .isEqualTo("Here is how to start.\n\nThe Finance app can help with this. Add it from the Apps page.");
+    }
 }

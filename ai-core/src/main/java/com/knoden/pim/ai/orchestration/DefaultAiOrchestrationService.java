@@ -38,11 +38,13 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -185,6 +187,22 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
     /** Each conversation's last question when it was looked up and nothing answered it (see #takeUnanswered). */
     private final Map<ScopedConversationId, String> unanswered = new ConcurrentHashMap<>();
+
+    // What an edition may point to under a general-chat answer (see ReplySuggestion). pim-core
+    // declares none.
+    private List<ReplySuggestion> replySuggestions = List.of();
+
+    @Autowired(required = false)
+    public void setReplySuggestions(List<ReplySuggestion> replySuggestions) {
+        this.replySuggestions = List.copyOf(replySuggestions);
+    }
+
+    /** The question kinds an app in PIM may help with: the person's own things, things to do, how-tos. */
+    private static final Set<QuestionKind> SUGGESTED_FOR =
+            EnumSet.of(QuestionKind.PERSONAL, QuestionKind.ACTION, QuestionKind.REASONING);
+
+    /** Conversations that have had their one suggestion (see ReplySuggestion). */
+    private final Set<ScopedConversationId> suggested = ConcurrentHashMap.newKeySet();
 
     @Override
     public Optional<String> takeUnanswered(UUID conversationId) {
@@ -445,6 +463,34 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         conversationStore.save(conversationId, new org.springframework.ai.chat.messages.UserMessage(input));
         conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(response));
 
+        // After the history is saved: the suggestion is for the person, not words the model said.
+        return context == null && sorted != null ? withSuggestion(response, input, sorted, conversationId) : response;
+    }
+
+    /**
+     * {@code response} with the first line an edition suggests for {@code input} under it, once per
+     * conversation and only for the kinds of question an app may help with (see ReplySuggestion).
+     */
+    private String withSuggestion(String response, String input, SortedQuestion sorted, UUID conversationId) {
+        if (replySuggestions.isEmpty() || !SUGGESTED_FOR.contains(sorted.kind())
+                || suggested.contains(scoped(conversationId))) {
+            return response;
+        }
+        for (ReplySuggestion suggestion : replySuggestions) {
+            Optional<String> line;
+            try {
+                line = suggestion.suggest(input).filter(text -> !text.isBlank());
+            } catch (RuntimeException e) {
+                // A suggestion is an extra; it never costs the person their answer.
+                log.warn("A reply suggestion failed ({}); answering without it", e.getClass().getSimpleName());
+                continue;
+            }
+            if (line.isPresent()) {
+                suggested.add(scoped(conversationId));
+                log.info("Conversation {}'s answer carries a suggestion", conversationId);
+                return response + "\n\n" + line.get().strip();
+            }
+        }
         return response;
     }
 
@@ -1092,6 +1138,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     public void close(UUID conversationId) {
         log.info("Evicting volatile local memory store context frames for ID: {}", conversationId);
         unanswered.remove(scoped(conversationId));
+        suggested.remove(scoped(conversationId));
 
         try {
             // Delete conversation from ConversationStore (Tier 1 memory)
