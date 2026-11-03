@@ -143,3 +143,4 @@ Upstream fixes are ported deliberately, never merged wholesale.
 
 | Date | Upstream commit | What was ported | Notes |
 | --- | --- | --- | --- |
+| 2026-11-02 | `ToolPromptBudgetTest` (PIM `ai`, 82e9459e) | The measured tool-prompt ceiling (15,200 characters of system prompt and tool definitions, ~3,000 tokens for mistral-nemo) as `ai-core`'s `ToolPromptBudget`, enforced per turn | Upstream only tested its fixed contexts; here every turn is measured and general tools that don't fit are left out, since editions add MCP servers of any size |

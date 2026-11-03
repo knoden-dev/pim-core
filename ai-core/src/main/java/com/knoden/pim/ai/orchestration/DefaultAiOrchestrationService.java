@@ -18,6 +18,7 @@ import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.tools.ChatTurn;
 import com.knoden.pim.ai.tools.GeneralChatTools;
 import com.knoden.pim.ai.tools.ReplySources;
+import com.knoden.pim.ai.tools.ToolPromptBudget;
 import com.knoden.pim.ai.vector.MemoryDocument;
 import com.knoden.pim.profile.CurrentProfile;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +32,7 @@ import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -130,6 +132,16 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Autowired(required = false)
     public void setGeneralChatTools(List<GeneralChatTools> generalChatTools) {
         this.generalChatTools = List.copyOf(generalChatTools);
+    }
+
+    // What a turn may offer the model before it stops calling tools (see ToolPromptBudget); a
+    // different local model may need another figure, measured as that class describes.
+    private ToolPromptBudget toolPromptBudget = new ToolPromptBudget(ToolPromptBudget.DEFAULT_MAX_CHARS);
+
+    @Autowired(required = false)
+    public void setToolPromptBudget(
+            @Value("${pim.ai.tool-prompt-budget-chars:" + ToolPromptBudget.DEFAULT_MAX_CHARS + "}") int maxChars) {
+        this.toolPromptBudget = new ToolPromptBudget(maxChars);
     }
 
     // General chat sorts each question first (see QuestionSorter) and looks a question about the
@@ -271,6 +283,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (context == null && sourceCheck != null && sourceCheck.answered()) {
             usableGeneralTools = List.of();
         }
+        usableGeneralTools = withinToolPromptBudget(context, conversationId, usableGeneralTools);
         // A calculation is worked out, not left to the model's arithmetic (see ModelCalculator); not
         // for the time somewhere or today's date, which WorldClock and the date preamble give.
         Calculation calculation = sorted != null && sorted.kind().calculated() && calculator != null
@@ -889,6 +902,40 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     one in place of giving the fact.
                     """;
 
+
+    /**
+     * The general tools this turn can offer without passing the tool prompt budget: the context's
+     * own tools and system prompt always count in full, and general tools (with their guidance in
+     * general chat) are kept cheapest first while they fit. Those left out are logged, so a user's
+     * large MCP server costs that server's tools for the turn, not every tool call.
+     */
+    private List<GeneralChatTools> withinToolPromptBudget(String context, UUID conversationId,
+                                                          List<GeneralChatTools> usableGeneralTools) {
+        List<GeneralChatTools> candidates = context == null ? usableGeneralTools
+                : usableGeneralTools.stream().filter(GeneralChatTools::offeredInAppContexts).toList();
+        if (candidates.isEmpty()) {
+            return candidates;
+        }
+        ToolCallbackProvider own = context == null ? null : toolCallbackProvidersByBeanName.get(context + "ToolCallbackProvider");
+        String directive = buildContextSystemPrompt(context, conversationId, List.of());
+        int required = todayPreamble().length() + (directive == null ? 0 : directive.length())
+                + (own == null ? 0 : ToolPromptBudget.definitionChars(own));
+        if (own != null && required > toolPromptBudget.maxChars()) {
+            log.warn("Context '{}' alone comes to {} characters of system prompt and tools, past the tool prompt "
+                    + "budget of {}: local models may answer empty there. Shorten its tool descriptions.",
+                    context, required, toolPromptBudget.maxChars());
+        }
+        List<GeneralChatTools> kept = toolPromptBudget.fit(required, candidates, tools ->
+                ToolPromptBudget.definitionChars(tools.provider())
+                        + (context == null && tools.guidance() != null ? tools.guidance().length() + 1 : 0));
+        if (kept.size() < candidates.size()) {
+            log.warn("Left {} general tool set(s) out of this turn in context '{}' to stay under the tool prompt "
+                    + "budget of {} characters: {}", candidates.size() - kept.size(), context == null ? "ai" : context,
+                    toolPromptBudget.maxChars(), candidates.stream().filter(tools -> !kept.contains(tools))
+                            .map(tools -> tools.getClass().getSimpleName()).toList());
+        }
+        return kept;
+    }
 
     private String buildContextSystemPrompt(String context, UUID conversationId, List<GeneralChatTools> usableGeneralTools) {
         if ("calendar".equals(context)) {
