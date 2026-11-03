@@ -240,4 +240,55 @@ class PimiMigrationsTest {
     void hyphenatedId_makesAValidTableName() {
         assertThat(PimiMigrations.historyTable("my-App")).isEqualTo("pimi_my_app_schema_history");
     }
+
+    // An update installed beside the build the application ships, whose new step fails: set aside,
+    // so the older build starts on the next start, not a failed start every time.
+    @Test
+    void anUpdateWhoseStepFails_isSetAside_andTheOlderBuildStartsCleanly() throws Exception {
+        String v1 = "CREATE TABLE notes_record (id UUID PRIMARY KEY);";
+        Path bundled = pimi(tempDir.resolve("bundled"), "notes", Map.of("V1__notes.sql", v1));
+        migrate(bundled);
+        Path installed = tempDir.resolve("pimis");
+        Path update = pimi(installed, "notes", Map.of("V1__notes.sql", v1,
+                "V2__tags.sql", "CREATE TABLE notes_tags (note_id UUID); ALTER TABLE no_such_table ADD COLUMN x INT;"));
+        var installedUpdate = new WorkspaceLoadResult.InstalledUpdate("notes", "Notes", "2.0.0", update, "1.0.0");
+
+        assertThatThrownBy(() -> migrateWithUpdates(List.of(installedUpdate), update))
+                .isInstanceOf(PimiUpdateSetAsideException.class)
+                .hasMessage("Notes 2.0.0 couldn't update its data, so the update was set aside; Notes 1.0.0 opens instead.");
+
+        assertThat(update).doesNotExist();
+        assertThat(PimiMigrations.setAsidePath(installed, "notes", "2.0.0")).exists();
+        // H2 records the failed step; left there, a fixed update installed later would refuse to start.
+        try (Connection connection = dataSource.getConnection(); ResultSet rs = connection.createStatement().executeQuery(
+                "SELECT COUNT(*) FROM pimi_notes_schema_history WHERE \"success\" = FALSE")) {
+            rs.next();
+            assertThat(rs.getInt(1)).isZero();
+        }
+        // The next start: the older build, on the same database, migrates without complaint.
+        migrate(pimi(tempDir.resolve("bundled-again"), "notes", Map.of("V1__notes.sql", v1)));
+        assertThat(tables()).contains("notes_record");
+    }
+
+    @Test
+    void aFailingStep_withNoOlderBuildToFallBackOn_stillStopsStartup_andMovesNothing() throws Exception {
+        Path notes = pimi("notes", Map.of("V1__notes.sql", "ALTER TABLE no_such_table ADD COLUMN x INT;"));
+
+        assertThatThrownBy(() -> migrate(notes))
+                .isNotInstanceOf(PimiUpdateSetAsideException.class)
+                .isInstanceOf(RuntimeException.class);
+        assertThat(notes).exists();
+    }
+
+    private void migrateWithUpdates(List<WorkspaceLoadResult.InstalledUpdate> updates, Path... pimis) throws IOException {
+        List<URL> urls = new ArrayList<>();
+        List<PimiDescriptor> descriptors = new ArrayList<>();
+        for (Path pimi : pimis) {
+            urls.add(pimi.toUri().toURL());
+            descriptors.add(descriptor(pimi.getFileName().toString().replace(".pimi", ""), pimi));
+        }
+        try (URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]), getClass().getClassLoader())) {
+            new PimiMigrations(descriptors, updates, null, dataSource, loader).migrate();
+        }
+    }
 }

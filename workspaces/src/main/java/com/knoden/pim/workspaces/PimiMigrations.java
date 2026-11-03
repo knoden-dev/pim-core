@@ -10,9 +10,15 @@ import org.flywaydb.core.api.configuration.Configuration;
 import org.flywaydb.core.api.migration.JavaMigration;
 
 import javax.sql.DataSource;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Runs each loaded pimi's own database migrations, so installing a pimi brings its tables with it
@@ -58,7 +64,11 @@ public class PimiMigrations {
     /** Where pimis built for pim-core 0.10 and earlier kept their scripts; no longer run. */
     static final String FORMER_LOCATION_PREFIX = "db/migration/pimi/";
 
+    /** Where an update whose migrations failed is moved, inside the pimis folder it was installed in. */
+    public static final String SET_ASIDE_DIR = "set-aside";
+
     private final List<PimiDescriptor> pimis;
+    private final Map<String, WorkspaceLoadResult.InstalledUpdate> updates;
     private final Configuration base;
     private final DataSource dataSource;
     private final ClassLoader classLoader;
@@ -70,6 +80,17 @@ public class PimiMigrations {
      */
     public PimiMigrations(List<PimiDescriptor> pimis, Configuration base, DataSource dataSource,
                           ClassLoader classLoader) {
+        this(pimis, List.of(), base, dataSource, classLoader);
+    }
+
+    /**
+     * @param updates the loaded builds that are installed updates with an older build to fall back
+     *                on: one whose migrations fail is set aside rather than left to fail every start
+     */
+    public PimiMigrations(List<PimiDescriptor> pimis, List<WorkspaceLoadResult.InstalledUpdate> updates,
+                          Configuration base, DataSource dataSource, ClassLoader classLoader) {
+        this.updates = updates.stream().collect(Collectors.toUnmodifiableMap(
+                WorkspaceLoadResult.InstalledUpdate::id, update -> update, (a, b) -> a));
         this.pimis = List.copyOf(pimis);
         this.base = base;
         this.dataSource = dataSource;
@@ -116,10 +137,57 @@ public class PimiMigrations {
                 throw new IllegalStateException("Pimi '" + pimi.id() + "' brings database tables but no grants "
                         + "for the application role (" + GRANTS_PREFIX + pimi.id() + "/); it can't be used here.");
             }
-            int applied = flyway.migrate().migrationsExecuted;
+            int applied;
+            try {
+                applied = flyway.migrate().migrationsExecuted;
+            } catch (RuntimeException e) {
+                WorkspaceLoadResult.InstalledUpdate update = updates.get(pimi.id());
+                if (update == null) {
+                    throw e;
+                }
+                throw setAside(update, flyway, e);
+            }
             log.info("[pimi] Database migrations for '{}': {} applied now, schema at version {}.",
                     pimi.id(), applied, flyway.info().current() == null ? "none" : flyway.info().current().getVersion());
         }
+    }
+
+    /**
+     * An update's migrations failed: removes the failed step from its history (a database without
+     * transactional DDL, such as H2, records it, and the older build would refuse to start on it),
+     * moves the update out of the pimis folder so the older build loads from the next start, and
+     * returns the exception that stops this start. If the update can't be moved, the original
+     * failure stands: nothing would change at the next start.
+     * <p>
+     * On such a database the failed step's earlier statements stay done (a table it created stays),
+     * so a pimi's steps should tolerate a repeat ({@code CREATE TABLE IF NOT EXISTS}) for a fixed
+     * update to apply over a failed one.
+     */
+    private RuntimeException setAside(WorkspaceLoadResult.InstalledUpdate update, Flyway flyway, RuntimeException failure) {
+        try {
+            flyway.repair();
+        } catch (RuntimeException e) {
+            log.warn("[pimi] Couldn't clean up the failed database step of '{}' {} ({}).", update.id(),
+                    update.version(), e.getClass().getSimpleName());
+        }
+        Path target = setAsidePath(update.source().getParent(), update.id(), update.version());
+        try {
+            Files.createDirectories(target.getParent());
+            Files.move(update.source(), target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            log.error("[pimi] The update of '{}' to {} failed its database migration, and couldn't be set aside "
+                    + "({}): remove {} to start with {} again.", update.id(), update.version(),
+                    e.getClass().getSimpleName(), update.source(), update.fallbackVersion());
+            return failure;
+        }
+        log.error("[pimi] The update of '{}' to {} failed its database migration; it is set aside at {} and "
+                + "{} loads from the next start.", update.id(), update.version(), target, update.fallbackVersion(), failure);
+        return new PimiUpdateSetAsideException(update, failure);
+    }
+
+    /** Where an update of {@code pimiId} to {@code version} installed in {@code pimisDir} is set aside. */
+    public static Path setAsidePath(Path pimisDir, String pimiId, String version) {
+        return pimisDir.resolve(SET_ASIDE_DIR).resolve(pimiId + "-" + version + ".pimi");
     }
 
     /** Pimi ids are plain names (see the loader); a hyphen isn't valid in an unquoted SQL name. */

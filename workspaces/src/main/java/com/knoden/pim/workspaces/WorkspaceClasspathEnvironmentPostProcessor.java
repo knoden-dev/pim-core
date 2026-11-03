@@ -100,8 +100,8 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         this.coreVersion = coreVersion;
     }
 
-    /** A trusted build of a pimi and the pim-core versions it says it runs on. */
-    private record Candidate(PimiDescriptor descriptor, PimiPackageReader.CoreRange range) {
+    /** A trusted build of a pimi, the file it came from, and the pim-core versions it says it runs on. */
+    private record Candidate(PimiDescriptor descriptor, Path source, PimiPackageReader.CoreRange range) {
 
         boolean runsOn(Optional<String> core) {
             return range.valid() && PimCoreVersion.runs(core, range.min(), range.max());
@@ -160,6 +160,9 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         List<PimiDescriptor> descriptors = new ArrayList<>();
         List<String> refused = new ArrayList<>();
         List<WorkspaceLoadResult.IncompatiblePimi> incompatible = new ArrayList<>();
+        List<WorkspaceLoadResult.InstalledUpdate> updates = new ArrayList<>();
+        Path installedDir = isBlank(properties.getPimisDir()) ? null
+                : Path.of(properties.getPimisDir()).toAbsolutePath().normalize();
         List<URL> urls = new ArrayList<>();
         for (String pimiId : manifest.get().pimiIds()) {
             if (!VALID_ID.matcher(pimiId).matches()) {
@@ -178,7 +181,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                 Optional<Path> verified = stager.stage(pimiId, pimiPackage);
                 Optional<PimiDescriptor> descriptor = verified.flatMap(packageReader::read);
                 if (descriptor.isPresent()) {
-                    trusted.add(new Candidate(descriptor.get(), coreRange(packageReader, verified.get())));
+                    trusted.add(new Candidate(descriptor.get(), pimiPackage, coreRange(packageReader, verified.get())));
                 }
             }
             if (trusted.isEmpty()) {
@@ -199,6 +202,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                 continue;
             }
             PimiDescriptor chosen = runnable.get().descriptor();
+            installedUpdate(runnable.get(), trusted, installedDir).ifPresent(updates::add);
             try {
                 urls.add(chosen.pimiPath().toUri().toURL());
                 descriptors.add(chosen);
@@ -217,8 +221,29 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
         if (!descriptors.isEmpty() || !refused.isEmpty() || !incompatible.isEmpty()) {
             environment.getPropertySources().addFirst(new MapPropertySource(LOADED_PROPERTY_SOURCE, Map.of(LOADED_KEY,
-                    new WorkspaceLoadResult(workspaceId, manifest.get().name(), descriptors, refused, incompatible))));
+                    new WorkspaceLoadResult(workspaceId, manifest.get().name(), descriptors, refused, incompatible,
+                            updates))));
         }
+    }
+
+    /**
+     * {@code chosen}, if it is an update installed in the pimis folder and an older trusted build of
+     * the same pimi runs here too: what {@link PimiMigrations} may set aside if its tables can't migrate.
+     */
+    private Optional<WorkspaceLoadResult.InstalledUpdate> installedUpdate(Candidate chosen, List<Candidate> trusted,
+                                                                          Path installedDir) {
+        if (installedDir == null || !installedDir.equals(chosen.source().toAbsolutePath().normalize().getParent())) {
+            return Optional.empty();
+        }
+        String version = chosen.descriptor().version();
+        return trusted.stream()
+                .filter(candidate -> candidate != chosen && candidate.runsOn(coreVersion))
+                .filter(candidate -> PimiVersions.isVersion(version)
+                        && PimiVersions.isVersion(candidate.descriptor().version())
+                        && PimiVersions.isNewer(version, candidate.descriptor().version()))
+                .findFirst()
+                .map(older -> new WorkspaceLoadResult.InstalledUpdate(chosen.descriptor().id(), chosen.descriptor().name(),
+                        version, chosen.source(), older.descriptor().version()));
     }
 
     private Optional<String> resolveActiveWorkspaceId(ConfigurableEnvironment environment,
