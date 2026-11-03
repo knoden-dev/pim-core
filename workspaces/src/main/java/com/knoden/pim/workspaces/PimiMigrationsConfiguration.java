@@ -11,6 +11,7 @@ import org.springframework.core.env.Environment;
 
 import javax.sql.DataSource;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Registers {@link PimiMigrations} in an application that has Flyway and a {@code DataSource},
@@ -36,13 +37,14 @@ public class PimiMigrationsConfiguration {
         if (beanFactory.containsBean(APPLICATION_MIGRATIONS)) {
             beanFactory.getBean(APPLICATION_MIGRATIONS);
         }
-        List<PimiDescriptor> loaded = WorkspaceLoadResult.from(environment)
-                .map(WorkspaceLoadResult::descriptors)
-                .orElse(List.of());
+        Optional<WorkspaceLoadResult> result = WorkspaceLoadResult.from(environment);
+        List<PimiDescriptor> loaded = result.map(WorkspaceLoadResult::descriptors).orElse(List.of());
+        List<WorkspaceLoadResult.InstalledUpdate> updates =
+                result.map(WorkspaceLoadResult::installedUpdates).orElse(List.of());
         DataSource source = dataSource.getIfAvailable();
         Flyway flyway = applicationFlyway.getIfAvailable();
         // Pimis sit on the context class loader the loader installed; Flyway finds their scripts there.
-        return new PimiMigrations(source == null ? List.of() : loaded,
+        return new PimiMigrations(source == null ? List.of() : loaded, updates,
                 flyway == null ? null : flyway.getConfiguration(), source,
                 Thread.currentThread().getContextClassLoader());
     }

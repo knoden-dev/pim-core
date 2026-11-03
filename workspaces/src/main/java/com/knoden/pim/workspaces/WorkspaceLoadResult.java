@@ -4,6 +4,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.PropertySource;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,7 +15,19 @@ import java.util.Optional;
  * {@code workspaceName} is the manifest's name, what the user sees.
  */
 public record WorkspaceLoadResult(String workspaceId, String workspaceName, List<PimiDescriptor> descriptors,
-                                  List<String> refusedPimiIds, List<IncompatiblePimi> incompatiblePimis) {
+                                  List<String> refusedPimiIds, List<IncompatiblePimi> incompatiblePimis,
+                                  List<InstalledUpdate> installedUpdates) {
+
+    /**
+     * A loaded build that is an update installed in the pimis folder, beside an older trusted build
+     * that also runs here (the one the application ships): if the update can't migrate its tables,
+     * {@link PimiMigrations} sets it aside so the older build loads from the next start.
+     *
+     * @param source          the update's own file in the pimis folder (not the verified copy loaded)
+     * @param fallbackVersion the older build's version
+     */
+    public record InstalledUpdate(String id, String name, String version, Path source, String fallbackVersion) {
+    }
 
     /**
      * A trusted pimi that wasn't loaded because no build of it runs on this pim-core.
@@ -32,6 +45,13 @@ public record WorkspaceLoadResult(String workspaceId, String workspaceName, List
         descriptors = List.copyOf(descriptors);
         refusedPimiIds = List.copyOf(refusedPimiIds);
         incompatiblePimis = List.copyOf(incompatiblePimis);
+        installedUpdates = List.copyOf(installedUpdates);
+    }
+
+    /** A result with no installed update to fall back from. */
+    public WorkspaceLoadResult(String workspaceId, String workspaceName, List<PimiDescriptor> descriptors,
+                               List<String> refusedPimiIds, List<IncompatiblePimi> incompatiblePimis) {
+        this(workspaceId, workspaceName, descriptors, refusedPimiIds, incompatiblePimis, List.of());
     }
 
     /** A result in which every trusted pimi ran on this core. */

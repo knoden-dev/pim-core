@@ -290,6 +290,31 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
 
         assertThat(loadResult().descriptors()).extracting(PimiDescriptor::version).containsExactly("1.10.0");
         assertThat(marker("notes")).isEqualTo("notes 1.10.0");
+        // The update can be set aside for the shipped build if its tables don't migrate (PimiMigrations).
+        assertThat(loadResult().installedUpdates()).containsExactly(
+                new WorkspaceLoadResult.InstalledUpdate("notes", "notes", "1.10.0", update, "1.2.0"));
+    }
+
+    // Nothing to fall back on: a pimi installed only in pimis-dir, or a shipped build newer than the
+    // one installed, is no installed update.
+    @Test
+    void withoutAnOlderBuildBesideIt_noInstalledUpdateIsRecorded() throws IOException {
+        Path bundled = tempDir.resolve("bundled");
+        environment.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes", "diary")).writeTo(workspacesDir.resolve("home.properties"));
+        Path installedOnly = PimiTestPackages.write(pimisDir, "notes", "1.0.0", Map.of(), Map.of());
+        Path shipped = PimiTestPackages.write(bundled, "diary", "2.0.0", Map.of(), Map.of());
+        Path older = PimiTestPackages.write(pimisDir, "diary", "1.0.0", Map.of(), Map.of());
+        environment.setProperty("pim.workspaces.trusted.diary", PimiTestPackages.sha256Hex(shipped));
+        Path trustFile = tempDir.resolve("installed.properties");
+        Files.writeString(trustFile, "notes=" + PimiTestPackages.sha256Hex(installedOnly) + "\ndiary="
+                + PimiTestPackages.sha256Hex(older) + "\n");
+        environment.setProperty("pim.workspaces.installed-trust-file", trustFile.toString());
+
+        runOnCore("0.51.0");
+
+        assertThat(loadResult().descriptors()).extracting(PimiDescriptor::id).containsExactlyInAnyOrder("notes", "diary");
+        assertThat(loadResult().installedUpdates()).isEmpty();
     }
 
     // A newer build in pimis-dir that isn't trusted doesn't hide the trusted one shipped beside it.
