@@ -98,8 +98,7 @@ public class SecurityConfiguration {
                     keyStore.store(fos, password);
                     log.debug("Successfully stored new keystore");
                 }
-                Files.setPosixFilePermissions(keystoreFilePath,
-                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+                ownerOnly(keystoreFilePath, "rw-------");
             }
 
             return keyStore;
@@ -110,12 +109,22 @@ public class SecurityConfiguration {
         }
     }
 
+    /**
+     * Makes {@code path} readable by its owner only where the file system has POSIX permissions.
+     * Windows (NTFS) has none: setting them throws, which stopped every first start there; a
+     * folder in the user's own profile is already private to them.
+     */
+    static void ownerOnly(Path path, String permissions) throws java.io.IOException {
+        if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.setPosixFilePermissions(path, java.nio.file.attribute.PosixFilePermissions.fromString(permissions));
+        }
+    }
+
     private void createKeystoreDirectory(Path keystorePath) throws Exception {
         Path directory = keystorePath.getParent();
         if (!Files.exists(directory)) {
             Files.createDirectories(directory);
-            Files.setPosixFilePermissions(directory,
-                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            ownerOnly(directory, "rwx------");
             log.info("Created secure keystore directory: {}", directory);
         }
     }
