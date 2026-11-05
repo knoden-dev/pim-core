@@ -41,6 +41,14 @@ public final class PimiFinder {
             "this", "to", "track", "up", "us", "use", "want", "way", "we", "what", "when", "where", "which",
             "while", "who", "why", "will", "with", "would", "you", "your");
 
+    /**
+     * Words about the answer's shape ("give me five numbered steps", "as a list"), not the need:
+     * left out when offering a pimi unasked, or Plan's "steps" and Notes' "list" would answer the
+     * way a question is phrased. Searching still takes them. Stemmed like every other word.
+     */
+    private static final Set<String> ANSWER_SHAPE = Set.of(
+            "list", "step", "numbered", "bullet", "point", "table", "outline", "paragraph", "sentence");
+
     private PimiFinder() {}
 
     /** A pimi and how well it fits; higher is better. */
@@ -63,7 +71,8 @@ public final class PimiFinder {
      * a guess between them is no suggestion.
      */
     public static Optional<PimiCatalog.Entry> suggestion(PimiCatalog catalog, String text, Set<String> exclude) {
-        List<String> words = words(text);
+        Set<String> shape = ANSWER_SHAPE.stream().map(PimiFinder::stem).collect(java.util.stream.Collectors.toSet());
+        List<String> words = words(text).stream().filter(word -> !shape.contains(word)).toList();
         List<Match> matches = catalog.pimis().values().stream()
                 .filter(pimi -> !exclude.contains(pimi.id()))
                 .map(pimi -> new Match(pimi, score(pimi, words, false)))
