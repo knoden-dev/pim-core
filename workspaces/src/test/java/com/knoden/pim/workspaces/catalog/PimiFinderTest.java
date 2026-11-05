@@ -31,7 +31,7 @@ class PimiFinderTest {
                     "telegram, matrix, chat messages"),
             pimi("notes", "Notes", "Journal", "Reference & Notes",
                     "Quick, freeform notes for anything you want to remember.",
-                    "jot down, write down"),
+                    "jot down, write down, list"),
             pimi("plan", "Plan", "Plan", "Productivity",
                     "Turns a goal into a concrete task plan with AI assistance.",
                     "goal, steps"));
@@ -63,6 +63,22 @@ class PimiFinderTest {
     @Test
     void twoPimisFittingEquallyWell_suggestNeither() {
         assertThat(PimiFinder.suggestion(CATALOG, "notes on my budget", Set.of())).isEmpty();
+    }
+
+    @Test
+    void wordsAboutTheAnswersShape_pickNoPimi() {
+        // "steps" is Plan's keyword and "list" Notes', but here they say how to answer, not what
+        // the person needs: the spending question is Finance's, the groceries one nobody's.
+        assertThat(PimiFinder.suggestion(CATALOG, "How can I keep track of my monthly spending? Give me five numbered steps.", Set.of()))
+                .map(PimiCatalog.Entry::id).contains("finance");
+        assertThat(PimiFinder.suggestion(CATALOG, "Name four ways to save on groceries as a numbered list", Set.of())).isEmpty();
+        assertThat(PimiFinder.suggestion(CATALOG, "Explain it in bullet points, in a table or an outline", Set.of())).isEmpty();
+    }
+
+    @Test
+    void search_stillTakesThoseWords() {
+        assertThat(PimiFinder.search(CATALOG, "steps to a goal")).extracting(PimiCatalog.Entry::id).first().isEqualTo("plan");
+        assertThat(PimiFinder.search(CATALOG, "list")).extracting(PimiCatalog.Entry::id).contains("notes");
     }
 
     @Test
