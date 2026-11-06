@@ -97,4 +97,14 @@ class WorkspaceManifestTest {
         assertThat(WorkspaceManifest.readFrom(path, "fallback"))
                 .contains(new WorkspaceManifest("empty", List.of()));
     }
+
+    @Test
+    void sevenPimisFillAWorkspace_eightAreOverTheLimit() {
+        WorkspaceManifest seven = new WorkspaceManifest("home", List.of("a", "b", "c", "d", "e", "f", "g"));
+        assertThat(seven.full()).isTrue();
+        assertThat(seven.overLimit()).isFalse();
+        WorkspaceManifest eight = seven.withPimiIds(List.of("a", "b", "c", "d", "e", "f", "g", "h"));
+        assertThat(eight.overLimit()).isTrue();
+        assertThat(new WorkspaceManifest("home", List.of("a")).full()).isFalse();
+    }
 }

@@ -2,6 +2,7 @@ package com.knoden.pim.workspaces.catalog;
 
 import com.knoden.pim.workspaces.PimCoreVersion;
 import com.knoden.pim.workspaces.PimiVersions;
+import com.knoden.pim.workspaces.WorkspaceManifest;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -54,7 +55,9 @@ import java.util.regex.Pattern;
  * {@code keywords} are the words people use for what the pimi is for ("money, spending, budget"),
  * comma-separated, which its description may not say; {@link PimiFinder} matches a need against
  * them. A {@code workspace.<id>} is a starter workspace: a named set of the catalog's pimis that a
- * new person can begin with, every one of them offered in the same catalog.
+ * new person can begin with, every one of them offered in the same catalog. A starter listing more
+ * pimis than a workspace holds ({@link WorkspaceManifest#MAX_PIMIS}) isn't offered: an older
+ * catalog could have one, and refusing the whole signed catalog for it would cost every update.
  * Keys this version doesn't know are ignored, so later catalogs can add fields.
  */
 public final class PimiCatalog {
@@ -171,7 +174,10 @@ public final class PimiCatalog {
         }
         Map<String, Starter> starters = new LinkedHashMap<>();
         for (String id : starterIds) {
-            starters.put(id, starter(id, properties, pimis));
+            Starter starter = starter(id, properties, pimis);
+            if (starter.pimiIds().size() <= WorkspaceManifest.MAX_PIMIS) {
+                starters.put(id, starter);
+            }
         }
         return new PimiCatalog(sequence, pimis, starters);
     }

@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
  * <p>
  * One narration line covers all loaded pimis (and one all refused ones) rather than one per pimi:
  * a startup batch gets a summary, not a stream. A pimi that doesn't run on this pim-core gets a line
- * of its own, since each has its own reason.
+ * of its own, since each has its own reason. A workspace listing more pimis than it holds gets one
+ * line naming the ones left out.
  */
 @Component
 public class WorkspaceStartupNarrator extends BaseEventService {
@@ -55,6 +56,13 @@ public class WorkspaceStartupNarrator extends BaseEventService {
 
         for (WorkspaceLoadResult.IncompatiblePimi pimi : result.incompatiblePimis()) {
             narrate("pimi", "Didn't load " + pimi.name() + " " + pimi.version() + ": " + pimi.reason() + ".");
+        }
+
+        List<String> leftOut = result.leftOutPimiIds();
+        if (!leftOut.isEmpty()) {
+            narrate("pimi", "Your \"" + result.workspaceName() + "\" workspace lists more apps than the "
+                    + WorkspaceManifest.MAX_PIMIS + " a workspace holds, so " + String.join(", ", leftOut)
+                    + " didn't open. Remove apps from the workspace to choose which " + WorkspaceManifest.MAX_PIMIS + " open.");
         }
     }
 

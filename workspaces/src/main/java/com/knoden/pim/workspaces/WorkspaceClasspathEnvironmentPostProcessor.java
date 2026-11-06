@@ -164,7 +164,13 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         Path installedDir = isBlank(properties.getPimisDir()) ? null
                 : Path.of(properties.getPimisDir()).toAbsolutePath().normalize();
         List<URL> urls = new ArrayList<>();
+        List<String> leftOut = new ArrayList<>();
         for (String pimiId : manifest.get().pimiIds()) {
+            if (descriptors.size() >= WorkspaceManifest.MAX_PIMIS) {
+                // A workspace holds MAX_PIMIS; one listing more opens the first that load and names the rest.
+                leftOut.add(pimiId);
+                continue;
+            }
             if (!VALID_ID.matcher(pimiId).matches()) {
                 log.warn("[pimi] Workspace '{}' references invalid pimi id '{}' - skipping it.", workspaceId, pimiId);
                 continue;
@@ -219,10 +225,14 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                     pimiSearchPath, descriptors.stream().map(PimiDescriptor::id).toList());
         }
 
+        if (!leftOut.isEmpty()) {
+            log.warn("[pimi] Workspace '{}' lists {} pimis; a workspace holds {}: left out {}.", workspaceId,
+                    manifest.get().pimiIds().size(), WorkspaceManifest.MAX_PIMIS, leftOut);
+        }
         if (!descriptors.isEmpty() || !refused.isEmpty() || !incompatible.isEmpty()) {
             environment.getPropertySources().addFirst(new MapPropertySource(LOADED_PROPERTY_SOURCE, Map.of(LOADED_KEY,
                     new WorkspaceLoadResult(workspaceId, manifest.get().name(), descriptors, refused, incompatible,
-                            updates))));
+                            updates, leftOut))));
         }
     }
 

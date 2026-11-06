@@ -75,6 +75,21 @@ class WorkspaceStartupNarratorTest {
 
     // Before, the line named the file id ("just-my-diary"), not the name the user typed.
     @Test
+    void onApplicationStarted_namesTheAppsLeftOutForTheWorkspaceLimit() {
+        givenLoadResult(new WorkspaceLoadResult("home", "Home", List.of(descriptor("diary", "")), List.of(), List.of(),
+                List.of(), List.of("rss", "im")));
+
+        narrator.onApplicationStarted();
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(publisher, times(3)).publishEvent(events.capture());
+        assertThat(events.getAllValues()).filteredOn(UiMessage.Activity.class::isInstance)
+                .extracting(event -> ((UiMessage.Activity) event).text())
+                .contains("Your \"Home\" workspace lists more apps than the 7 a workspace holds, so rss, im didn't open."
+                        + " Remove apps from the workspace to choose which 7 open.");
+    }
+
+    @Test
     void onApplicationStarted_namesTheWorkspaceAsTheUserTypedIt() {
         givenLoadResult(new WorkspaceLoadResult("just-my-diary", "Just my diary", List.of(descriptor("diary", "")), List.of()));
 

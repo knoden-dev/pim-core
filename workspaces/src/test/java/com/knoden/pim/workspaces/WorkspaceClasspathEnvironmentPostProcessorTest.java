@@ -77,6 +77,38 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
     }
 
     @Test
+    void aWorkspaceListingMoreThanItHolds_opensTheFirstThatLoad_andNamesTheRest() throws IOException {
+        List<String> ids = List.of("untrusted", "a", "b", "c", "d", "e", "f", "g", "h", "i");
+        new WorkspaceManifest("home", ids).writeTo(workspacesDir.resolve("home.properties"));
+        for (String id : ids) {
+            Path pimi = PimiTestPackages.write(pimisDir, id);
+            if (!id.equals("untrusted")) {
+                environment.setProperty("pim.workspaces.trusted." + id, PimiTestPackages.sha256Hex(pimi));
+            }
+        }
+
+        run();
+
+        WorkspaceLoadResult result = loadResult();
+        // A refused pimi takes no place: seven open, the first seven that load.
+        assertThat(result.descriptors()).extracting(PimiDescriptor::id).containsExactly("a", "b", "c", "d", "e", "f", "g");
+        assertThat(result.refusedPimiIds()).containsExactly("untrusted");
+        assertThat(result.leftOutPimiIds()).containsExactly("h", "i");
+        assertThat(onClassPath("h")).isFalse();
+    }
+
+    @Test
+    void aWorkspaceWithinTheLimit_leavesNothingOut() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes");
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
+
+        run();
+
+        assertThat(loadResult().leftOutPimiIds()).isEmpty();
+    }
+
+    @Test
     void aPimiTrustedOnlyThroughTheInstalledTrustFile_loads() throws IOException {
         new WorkspaceManifest("home", List.of("notes", "diary")).writeTo(workspacesDir.resolve("home.properties"));
         Path notes = PimiTestPackages.write(pimisDir, "notes");
