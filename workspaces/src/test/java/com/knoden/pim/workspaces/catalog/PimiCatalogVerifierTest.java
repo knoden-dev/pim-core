@@ -40,6 +40,19 @@ class PimiCatalogVerifierTest {
     }
 
     @Test
+    void aStarterListingMoreThanAWorkspaceHolds_isNotOffered_theCatalogStillVerifies() {
+        byte[] bytes = catalog(4, entry("a", HASH), entry("b", HASH), entry("c", HASH), entry("d", HASH),
+                entry("e", HASH), entry("f", HASH), entry("g", HASH), entry("h", HASH),
+                "workspace.big.name=Big", "workspace.big.pimis=a,b,c,d,e,f,g,h",
+                "workspace.full.name=Full", "workspace.full.pimis=a,b,c,d,e,f,g");
+
+        PimiCatalog verified = new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
+
+        assertThat(verified.starters()).containsOnlyKeys("full");
+        assertThat(verified.pimis()).hasSize(8);
+    }
+
+    @Test
     void starterWorkspaces_areReadInTheOrderListed() {
         byte[] bytes = catalog(3, entry("diary", HASH), entry("notes", HASH), entry("finance", HASH),
                 "workspace.household.name=Household", "workspace.household.description=Money and dates at home",

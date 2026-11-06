@@ -34,8 +34,16 @@ import java.util.Properties;
  * two-argument constructor) is named after its id made readable ("Just my diary"), and so is one
  * whose stored name is just its id: PIM Desktop rewrote older manifests with the id as their name.
  * The typed name of such a workspace is gone; this is the closest one (pim-desktop #5).
+ * <p>
+ * A workspace holds at most {@value #MAX_PIMIS} pimis: with chat, that is eight apps, each a button
+ * on the nav bar. A manifest may still list more (one written before the limit, or by hand); the
+ * loader then opens only the first {@value #MAX_PIMIS} that load and says which it left out, and
+ * an edition asks the user to choose ({@link #overLimit()}).
  */
 public record WorkspaceManifest(String id, String name, List<String> pimiIds) {
+
+    /** The most pimis a workspace holds; with chat, eight apps on the nav bar. */
+    public static final int MAX_PIMIS = 7;
 
     private static final int CURRENT_VERSION = 1;
 
@@ -53,6 +61,16 @@ public record WorkspaceManifest(String id, String name, List<String> pimiIds) {
     /** The same workspace, keeping its id and name, with these pimis. */
     public WorkspaceManifest withPimiIds(List<String> pimiIds) {
         return new WorkspaceManifest(id, name, pimiIds);
+    }
+
+    /** Lists more pimis than a workspace holds ({@value #MAX_PIMIS}): someone must choose which stay. */
+    public boolean overLimit() {
+        return pimiIds.size() > MAX_PIMIS;
+    }
+
+    /** Holds as many pimis as it can: adding one means removing another first. */
+    public boolean full() {
+        return pimiIds.size() >= MAX_PIMIS;
     }
 
     public static Optional<WorkspaceManifest> readFrom(Path path, String fallbackId) {

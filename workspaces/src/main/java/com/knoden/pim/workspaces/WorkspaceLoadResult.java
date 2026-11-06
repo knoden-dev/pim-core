@@ -12,11 +12,12 @@ import java.util.Optional;
  * What {@link WorkspaceClasspathEnvironmentPostProcessor} loaded, and which referenced pimis it
  * refused (not trusted, or not matching their trusted checksum) or couldn't run (no trusted build
  * runs on this pim-core), handed to {@link WorkspaceStartupNarrator} via the {@code Environment}.
- * {@code workspaceName} is the manifest's name, what the user sees.
+ * {@code workspaceName} is the manifest's name, what the user sees. {@code leftOutPimiIds} are the
+ * pimis a workspace listing more than {@link WorkspaceManifest#MAX_PIMIS} had beyond the ones loaded.
  */
 public record WorkspaceLoadResult(String workspaceId, String workspaceName, List<PimiDescriptor> descriptors,
                                   List<String> refusedPimiIds, List<IncompatiblePimi> incompatiblePimis,
-                                  List<InstalledUpdate> installedUpdates) {
+                                  List<InstalledUpdate> installedUpdates, List<String> leftOutPimiIds) {
 
     /**
      * A loaded build that is an update installed in the pimis folder, beside an older trusted build
@@ -46,6 +47,14 @@ public record WorkspaceLoadResult(String workspaceId, String workspaceName, List
         refusedPimiIds = List.copyOf(refusedPimiIds);
         incompatiblePimis = List.copyOf(incompatiblePimis);
         installedUpdates = List.copyOf(installedUpdates);
+        leftOutPimiIds = leftOutPimiIds == null ? List.of() : List.copyOf(leftOutPimiIds);
+    }
+
+    /** A result that left no pimi out for the workspace limit. */
+    public WorkspaceLoadResult(String workspaceId, String workspaceName, List<PimiDescriptor> descriptors,
+                               List<String> refusedPimiIds, List<IncompatiblePimi> incompatiblePimis,
+                               List<InstalledUpdate> installedUpdates) {
+        this(workspaceId, workspaceName, descriptors, refusedPimiIds, incompatiblePimis, installedUpdates, List.of());
     }
 
     /** A result with no installed update to fall back from. */
