@@ -96,7 +96,7 @@ public class LiveModuleDirectory {
                 handler.hasConversationManager(), handler.hasMarkdownRenderer(),
                 handler.hasStructuredForm(), handler.getFormFields(), handler.autoSaveOnAppExit(),
                 handler.keepsConversationOnSave(), handler.onOpenCommand(),
-                handler.saveLabel(), handler.closeSkipsToNext(), handler.navLabel());
+                handler.saveLabel(), handler.closeSkipsToNext(), handler.navLabel(), handler.administration());
     }
 
     private ClientContextHandler adapt(ContextHandler handler, ModuleDescriptor descriptor) {
