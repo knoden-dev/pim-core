@@ -21,6 +21,9 @@ import java.util.List;
  * {@link com.knoden.pim.events.ContextHandler#closeSkipsToNext()} the same way: absent reads as
  * "SAVE" and false. {@code navLabel} is {@link com.knoden.pim.events.ContextHandler#navLabel()};
  * absent or blank reads as "", meaning the client derives the label from the module id.
+ * {@code administration} is {@link com.knoden.pim.events.ContextHandler#administration()}: a settings
+ * or administration page, which a client lists apart from the everyday apps (pimis); absent reads
+ * as false.
  */
 public record ModuleDescriptor(
         String moduleId,
@@ -35,7 +38,8 @@ public record ModuleDescriptor(
         String onOpenCommand,
         String saveLabel,
         Boolean closeSkipsToNext,
-        String navLabel) {
+        String navLabel,
+        Boolean administration) {
 
     /** Normalizes a null {@code onOpenCommand} (e.g. an older wire payload that predates the field)
      * to "" so callers can treat it as "no default view" without a null check, and a null
@@ -48,6 +52,20 @@ public record ModuleDescriptor(
         saveLabel = saveLabel == null || saveLabel.isBlank() ? "SAVE" : saveLabel;
         closeSkipsToNext = Boolean.TRUE.equals(closeSkipsToNext);
         navLabel = navLabel == null ? "" : navLabel.strip();
+        administration = Boolean.TRUE.equals(administration);
+    }
+
+    /** A descriptor of an everyday app (not {@code administration}): the shape before that field
+     * existed, kept so existing callers compile unchanged. */
+    public ModuleDescriptor(String moduleId, String panelTitle, List<MenuOption> options,
+                            boolean hasConversationManager, boolean hasMarkdownRenderer,
+                            boolean hasStructuredForm, List<FormField> formFields,
+                            boolean autoSaveOnAppExit, Boolean keepsConversationOnSave,
+                            String onOpenCommand, String saveLabel, Boolean closeSkipsToNext,
+                            String navLabel) {
+        this(moduleId, panelTitle, options, hasConversationManager, hasMarkdownRenderer,
+                hasStructuredForm, formFields, autoSaveOnAppExit, keepsConversationOnSave,
+                onOpenCommand, saveLabel, closeSkipsToNext, navLabel, false);
     }
 
     /** A descriptor without a nav label (the client derives it from the module id): the shape

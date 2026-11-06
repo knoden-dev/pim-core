@@ -62,6 +62,8 @@ class LiveModuleDirectoryTest {
 
         assertEquals(List.of("ai", "author", "notes", "accounts"),
                 modules.stream().map(ModuleDescriptor::moduleId).toList());
+        assertEquals(List.of(false, false, false, true),
+                modules.stream().map(ModuleDescriptor::administration).toList());
     }
 
     @Test

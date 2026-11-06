@@ -203,6 +203,21 @@ class AppWireCodecTest {
     }
 
     @Test
+    void carriesTheAdministrationFlagAndReadsItsAbsenceAsFalse() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        ModuleDescriptor descriptor = new ModuleDescriptor("models", "MODELS", List.of(), false, false, false,
+                List.of(), false, false, "", "SAVE", false, "Models", true);
+        String json = mapper.writeValueAsString(new ModuleDirectoryMessage.Response(UUID.randomUUID(), List.of(descriptor)));
+
+        ModuleDirectoryMessage.Response response = (ModuleDirectoryMessage.Response) mapper.readValue(json, EventMessage.class);
+        ModuleDirectoryMessage.Response older = (ModuleDirectoryMessage.Response) mapper.readValue(
+                json.replace(",\"administration\":true", ""), EventMessage.class);
+
+        assertTrue(response.modules().get(0).administration());
+        assertFalse(older.modules().get(0).administration());
+    }
+
+    @Test
     void roundTripsAnItemView() {
         JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
         AppUiMessage.ItemView view = new AppUiMessage.ItemView(UUID.randomUUID(), "<p>An article</p>");
