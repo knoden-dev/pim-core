@@ -133,13 +133,14 @@ public class AiConfiguration {
     @Primary
     @Bean
     public ChatModel remoteChatModel() {
-        return OpenAiChatModel.builder()
+        // Every request on the configured remote model: apps name local Ollama models (RemoteModelChatModel).
+        return new RemoteModelChatModel(OpenAiChatModel.builder()
                 .options(OpenAiChatOptions.builder()
                         .baseUrl(remoteBaseUrl)
                         .apiKey(remoteApiKey)
                         .model(remoteModel)
                         .build())
-                .build();
+                .build());
     }
 
     @Primary
