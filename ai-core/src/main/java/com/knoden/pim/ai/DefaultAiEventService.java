@@ -210,6 +210,11 @@ public class DefaultAiEventService extends BaseEventService {
         }
     }
 
+    /** The follow-up questions a reply has: a model may leave the list or an entry out (null). */
+    static List<String> present(List<String> followUps) {
+        return followUps == null ? List.of() : followUps.stream().filter(java.util.Objects::nonNull).toList();
+    }
+
     /**
      * Runs an app's skill (see {@link SkillMessage.Invoke}) and always answers with one
      * {@link SkillMessage.Reply}, even on failure, so the app waiting on it never times out.
@@ -224,7 +229,7 @@ public class DefaultAiEventService extends BaseEventService {
             ConversationResponse response = output.response();
             FormRequest form = AskForms.from(response.form());
             // Models repeat a form's questions as follow-ups; the form already asks them.
-            List<String> followUps = form == null ? List.copyOf(response.followUpQuestions()) : List.of();
+            List<String> followUps = form == null ? present(response.followUpQuestions()) : List.of();
             send(new SkillMessage.Reply(request.conversationId(), request.skill(), response.editedMarkdown(),
                     followUps, response.skillFinished(), output.json(), form));
         } catch (SkillOutputException e) {

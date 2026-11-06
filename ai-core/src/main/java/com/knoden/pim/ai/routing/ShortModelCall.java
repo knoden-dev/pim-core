@@ -33,6 +33,13 @@ final class ShortModelCall {
         if (defaults instanceof OllamaChatOptions ollama) {
             return ollama.mutate().disableThinking().temperature(0.0).numPredict(maxTokens).build();
         }
-        return defaults == null ? null : defaults.mutate().temperature(0.0).maxTokens(maxTokens).build();
+        // Elsewhere thinking can't be switched off, and a thinking model spends its reasoning from the
+        // same cap: at 120 tokens gemma4 returned no text at all (finish_reason "length", 2026-11-05),
+        // as reasoning models at cloud providers do. A model that doesn't think stops long before.
+        return defaults == null ? null
+                : defaults.mutate().temperature(0.0).maxTokens(Math.max(maxTokens, REMOTE_MIN_TOKENS)).build();
     }
+
+    /** The least a short call may use where thinking can't be turned off. */
+    static final int REMOTE_MIN_TOKENS = 1000;
 }
