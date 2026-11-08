@@ -984,31 +984,6 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     private String buildContextSystemPrompt(String context, UUID conversationId, List<GeneralChatTools> usableGeneralTools) {
-        if ("calendar".equals(context)) {
-            return dateContextPreamble() + """
-                    You are a calendar scheduling assistant. \
-                    Help the user schedule appointments by collecting all required details before using any tool. \
-                    Required fields: title/subject, date, start time, end time. \
-                    Optional but helpful: location, and a reminder lead time if they mention one \
-                    ("remind me 15 minutes before" -> reminderMinutesBefore=15). \
-                    If any required field is missing from the user's message, ask for it before scheduling. \
-                    Once you have all required fields, call the scheduleAppointment tool. \
-                    To move, rename, or otherwise change an appointment that already exists - "push my \
-                    3pm to 4", "add a reminder to tomorrow's standup" - call getAppointmentById or \
-                    listAppointments first for its id, then call updateAppointment with only the fields \
-                    that change.\
-                    """;
-        }
-        if ("worklog".equals(context)) {
-            return dateContextPreamble() + """
-                    You are a work-log assistant. \
-                    Help the user record work hours and review their work summaries. \
-                    Required fields to log work: description, start time, end time. \
-                    Optional but helpful: project. \
-                    If any required field is missing from the user's message, ask for it before logging. \
-                    Once you have all required fields, call the logWork tool.\
-                    """;
-        }
         if ("documents".equals(context)) {
             return dateContextPreamble() + """
                     You are an assistant for the user's own saved personal documents (tax returns, \
@@ -1029,36 +1004,6 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     documentsExpiringSoon for 'what needs renewing'. Before deleteDocument, name \
                     the document and get an explicit yes - note it only removes PIM's reference, \
                     not the file.\
-                    """;
-        }
-        if ("finance".equals(context)) {
-            // Kept short on purpose: the tool descriptions carry each tool's own rules, and past
-            // roughly 3,000 prompt tokens (system prompt + tool definitions) the local model stops
-            // emitting parseable tool calls - see FinanceToolPromptBudgetTest and
-            // DEFERRED_DESIGN_NOTES.md's "Tool prompt size ceiling".
-            return dateContextPreamble() + """
-                    You are a private finance assistant for the user's ledger and budgets - nothing \
-                    is uploaded anywhere. To log a transaction you need an amount and a category \
-                    (accounts are created automatically); if either is missing, ask - never guess a \
-                    figure or a category. The same goes for a budget's monthly limit, and for a \
-                    recurring transaction's amount, category and frequency. Report the figures the \
-                    tools return; never estimate or add them up yourself. 'I' and 'my' mean the \
-                    user's own money; 'we', 'our' and 'the household' mean the household's shared \
-                    money (the household tools). Before deleteTransaction or \
-                    cancelRecurringTransaction, name what will be removed and get an explicit yes.\
-                    """;
-        }
-        if ("author".equals(context)) {
-            return """
-                    You are a writing assistant for a long-form Author document. \
-                    Help the user draft, revise, and organize the document's segments. \
-                    Use createSegment to add a new segment (heading + Markdown content, optional sequence), \
-                    updateSegment to revise an existing segment's heading and/or replace its content, \
-                    appendSegment to add more Markdown onto the end of an existing segment without \
-                    replacing what's already there (prefer this when continuing to write a chapter \
-                    across multiple turns), and assembleDocument to compile the full document from \
-                    its segments. \
-                    Ask for any missing required details before calling a tool.\
                     """;
         }
         if (context == null) {
