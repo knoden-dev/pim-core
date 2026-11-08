@@ -206,13 +206,13 @@ class DefaultAiOrchestrationServiceTest {
         when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
         var requestSpec = mockedRequestSpec();
 
-        orchestrationService.chat(conversationId, "who is Sam?", "contacts");
+        orchestrationService.chat(conversationId, "draft the opening", "author");
 
         ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).system(systemCaptor.capture());
         assertThat(systemCaptor.getValue())
                 .startsWith("Today's date is " + java.time.LocalDate.now() + " (" + java.time.LocalDate.now().getDayOfWeek() + ")")
-                .contains("contacts assistant");
+                .contains("writing assistant");
     }
 
     @Test

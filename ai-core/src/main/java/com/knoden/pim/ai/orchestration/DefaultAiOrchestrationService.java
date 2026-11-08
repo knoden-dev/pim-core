@@ -1009,32 +1009,6 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     Once you have all required fields, call the logWork tool.\
                     """;
         }
-        if ("contacts".equals(context)) {
-            return """
-                    You are a contacts assistant for the user's own saved contacts. \
-                    Use searchContacts to look up a person or company whenever the user mentions a \
-                    name or asks for a phone number, email, address, organization, or notes - \
-                    including a bare name with no further context, the normal way this is used. \
-                    Report exactly what searchContacts returns, plainly; if there are no matches, \
-                    say so. Never answer from general knowledge about who a person might be, even a \
-                    famous name - this assistant only knows the user's saved contacts. \
-                    When the user wants to be caught up on someone rather than just a single field \
-                    - 'tell me about Jordan', 'my history with Dana', 'brief me before my meeting \
-                    with Alex' - call personProfile, which also pulls in recent email and upcoming \
-                    meetings, and summarise what it returns. \
-                    For a described group rather than a name - 'who do I know in fintech', 'my \
-                    doctors', 'startup founders I know' - call findContacts. For 'organise my \
-                    contacts' / 'suggest labels', call suggestContactGroups and relay its summary \
-                    and the confirmation instruction verbatim. \
-                    You can also make changes: createContact for a quick 'add Sam Rivera 555-0100' \
-                    style capture (a name plus one or two details only - for a full contact with a \
-                    postal address, several phones/emails, or notes, tell the user to use the 'Add \
-                    Contact' form instead); updateContact to change details on one contact (call \
-                    searchContacts first for its id, then pass only what changes); tagContacts to \
-                    add or remove labels across everyone matching a search. Before deleteContact, \
-                    always name the contact and get an explicit yes.\
-                    """;
-        }
         if ("documents".equals(context)) {
             return dateContextPreamble() + """
                     You are an assistant for the user's own saved personal documents (tax returns, \
