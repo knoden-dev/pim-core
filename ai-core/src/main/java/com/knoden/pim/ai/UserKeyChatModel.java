@@ -1,6 +1,7 @@
 package com.knoden.pim.ai;
 
 import com.knoden.pim.profile.ProfileContext;
+import com.openai.errors.OpenAIServiceException;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -57,20 +58,49 @@ public class UserKeyChatModel implements ChatModel {
     @Override
     public ChatResponse call(Prompt prompt) {
         Optional<String> key = signedInKey();
-        return key.isPresent() ? remote.call(withKey(prompt, key.get())) : local.call(prompt);
+        if (key.isEmpty()) {
+            return local.call(prompt);
+        }
+        try {
+            return remote.call(withKey(prompt, key.get()));
+        } catch (OpenAIServiceException e) {
+            throw explained(e);
+        }
     }
 
     /** Chooses here, on the calling thread: the stream itself runs where {@link ProfileContext} isn't set. */
     @Override
     public Flux<ChatResponse> stream(Prompt prompt) {
         Optional<String> key = signedInKey();
-        return key.isPresent() ? remote.stream(withKey(prompt, key.get())) : local.stream(prompt);
+        return key.isPresent()
+                ? remote.stream(withKey(prompt, key.get())).onErrorMap(UserKeyChatModel::explainedWherever)
+                : local.stream(prompt);
     }
 
     /** What this person's requests run on: callers shape their requests by it (ShortModelCall). */
     @Override
     public ChatOptions getOptions() {
         return signedInKey().isPresent() ? remote.getOptions() : local.getOptions();
+    }
+
+    /** A stream's failure can arrive wrapped, so a refusal is looked for all the way down. */
+    private static Throwable explainedWherever(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof OpenAIServiceException refusal) {
+                return explained(refusal);
+            }
+        }
+        return failure;
+    }
+
+    /** What a refusal means to the person whose key it was; any other failure stays as it is. */
+    private static RuntimeException explained(OpenAIServiceException refusal) {
+        return switch (refusal.statusCode()) {
+            case 401, 403 -> new UserAiServiceProblem("Your AI service refused your key. Check it on your AI Key page.", refusal);
+            case 402 -> new UserAiServiceProblem("Your AI service account needs credits or a subscription before it can answer.", refusal);
+            case 429 -> new UserAiServiceProblem("Your AI service is limiting your requests right now. Try again in a minute.", refusal);
+            default -> refusal;
+        };
     }
 
     private Optional<String> signedInKey() {

@@ -253,7 +253,17 @@ public class DefaultAiEventService extends BaseEventService {
      * types in the cause chain, never by message text, and nothing of the exception reaches the user.
      */
     private String replyFor(Throwable failure, String otherwise) {
-        return isUnreachable(failure) ? unreachableReply : otherwise;
+        return userServiceProblem(failure).orElse(isUnreachable(failure) ? unreachableReply : otherwise);
+    }
+
+    /** What to tell someone whose own AI service refused them: written for them, safe to show. */
+    static Optional<String> userServiceProblem(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof UserAiServiceProblem problem) {
+                return Optional.of(problem.getMessage());
+            }
+        }
+        return Optional.empty();
     }
 
     static boolean isUnreachable(Throwable failure) {

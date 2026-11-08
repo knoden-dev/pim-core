@@ -92,6 +92,7 @@ class UserKeyChatModelTest {
         }
     };
 
+    private volatile int refuseWith = 0;
     private HttpServer service;
     private ExecutorService serviceThreads;
     private UserKeyChatModel chat;
@@ -120,6 +121,14 @@ class UserKeyChatModelTest {
     private void answer(HttpExchange exchange) throws IOException {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         requests.add(new Request(exchange.getRequestHeaders().get("Authorization"), body));
+        if (refuseWith != 0) {
+            byte[] refusal = "{\"error\":{\"message\":\"the service's own words\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(refuseWith, refusal.length);
+            exchange.getResponseBody().write(refusal);
+            exchange.close();
+            return;
+        }
         boolean stream = body.contains("\"stream\":true");
         boolean toolsNotYetCalled = body.contains("\"tools\"") && !body.contains("\"tool\"");
         byte[] out = (stream ? STREAM : toolsNotYetCalled ? TOOL_CALL : ANSWER).getBytes(StandardCharsets.UTF_8);
@@ -243,6 +252,48 @@ class UserKeyChatModelTest {
         assertThatThrownBy(() -> ProfileContext.runAs("alice", () -> broken.call(new Prompt("hi"))))
                 .hasMessageContaining("key store unavailable");
         assertThat(localCalls).hasValue(0);
+    }
+
+    private String shownFor(int status, boolean streaming) {
+        refuseWith = status;
+        Throwable[] failure = new Throwable[1];
+        ProfileContext.runAs("alice", () -> {
+            try {
+                if (streaming) {
+                    chat.stream(new Prompt("hi", OllamaChatOptions.builder().build())).collectList().block();
+                } else {
+                    chat.call(new Prompt("hi", OllamaChatOptions.builder().build()));
+                }
+            } catch (RuntimeException e) {
+                failure[0] = e;
+            }
+        });
+        return DefaultAiEventService.userServiceProblem(failure[0]).orElse("nothing to show");
+    }
+
+    @Test
+    void aRefusedKey_tellsThePersonToCheckTheirKey() {
+        assertThat(shownFor(401, false)).contains("refused your key").doesNotContain("own words").doesNotContain("ALICE-KEY");
+    }
+
+    @Test
+    void anAccountWithoutCredit_saysSo() {
+        assertThat(shownFor(402, false)).contains("credits").doesNotContain("own words");
+    }
+
+    @Test
+    void beingRateLimited_saysSo() {
+        assertThat(shownFor(429, false)).contains("limiting");
+    }
+
+    @Test
+    void aRefusalDuringAStreamIsExplainedToo() {
+        assertThat(shownFor(402, true)).contains("credits");
+    }
+
+    @Test
+    void anOutageIsNotBlamedOnThePersonsKey() {
+        assertThat(shownFor(500, false)).isEqualTo("nothing to show");
     }
 
     @Test
