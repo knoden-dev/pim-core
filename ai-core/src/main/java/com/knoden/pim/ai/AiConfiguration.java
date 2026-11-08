@@ -10,6 +10,7 @@ import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.ai.ollama.api.OllamaEmbeddingOptions;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
@@ -86,6 +87,18 @@ public class AiConfiguration {
     @Value("${spring.ai.openai.chat.options.model:}")
     private String remoteModel;
 
+    // Each person's own key for a remote service (see UserKeyChatModel): off unless the operator
+    // turns it on and the edition provides UserAiKeys, and then local stays the default for
+    // anyone without a key.
+    @Value("${pim.ai.user-keys.enabled:false}")
+    private boolean userKeysEnabled;
+
+    @Value("${pim.ai.user-keys.base-url:}")
+    private String userKeysBaseUrl;
+
+    @Value("${pim.ai.user-keys.model:}")
+    private String userKeysModel;
+
     @Bean
     public OllamaApi ollamaApi() {
         ClientHttpRequestFactory requestFactory = ClientHttpRequestFactoryBuilder.detect()
@@ -114,12 +127,14 @@ public class AiConfiguration {
     @ConditionalOnProperty(name = "pim.ai.backend.type", havingValue = "HOSTED", matchIfMissing = true)
     @Primary
     @Bean
-    public ChatModel chatModel(OllamaApi ollamaApi, ChatModelChoice chatModelChoice) {
-        return new ChosenModelChatModel(OllamaChatModel.builder()
+    public ChatModel chatModel(OllamaApi ollamaApi, ChatModelChoice chatModelChoice, ObjectProvider<UserAiKeys> userAiKeys) {
+        ChatModel local = new ChosenModelChatModel(OllamaChatModel.builder()
                 .ollamaApi(ollamaApi)
                 .options(OllamaChatOptions.builder().model(model).numPredict(numPredict)
                         .temperature(temperature).numCtx(numCtx).build())
                 .build(), chatModelChoice);
+        // getObject: turned on with nowhere to keep keys is a refused start, not a silent "off".
+        return userKeysEnabled ? UserKeyChatModel.forService(local, userKeysBaseUrl, userKeysModel, userAiKeys.getObject()) : local;
     }
 
     /**
