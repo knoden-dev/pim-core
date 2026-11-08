@@ -201,18 +201,17 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
-    void testChat_appContextWithoutDateRules_stillOpensWithTodaysDate() {
+    void testChat_appContextWithoutItsOwnPrompt_stillOpensWithTodaysDate() {
         UUID conversationId = UUID.randomUUID();
         when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
         var requestSpec = mockedRequestSpec();
 
-        orchestrationService.chat(conversationId, "draft the opening", "author");
+        orchestrationService.chat(conversationId, "who is Sam?", "contacts");
 
         ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).system(systemCaptor.capture());
         assertThat(systemCaptor.getValue())
-                .startsWith("Today's date is " + java.time.LocalDate.now() + " (" + java.time.LocalDate.now().getDayOfWeek() + ")")
-                .contains("writing assistant");
+                .startsWith("Today's date is " + java.time.LocalDate.now() + " (" + java.time.LocalDate.now().getDayOfWeek() + ")");
     }
 
     @Test
