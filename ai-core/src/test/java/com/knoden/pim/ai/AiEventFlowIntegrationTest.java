@@ -109,6 +109,20 @@ class AiEventFlowIntegrationTest {
                 .doesNotContain("ollama");
     }
 
+    // Ollama running but without the model (setup skipped): say so, instead of a retry that can't help.
+    @Test
+    void submitWithTheModelMissingSaysSo() {
+        when(aiService.processQuery(conversationId, "hello", null))
+                .thenThrow(new IllegalStateException("404 - {\"error\":\"model 'gemma4:latest' not found\"}"));
+
+        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "hello"));
+
+        assertThat(capturedResponse().text())
+                .isEqualTo("The AI model isn't available yet, so I can't answer. "
+                        + "Please check that it has been downloaded, then try again.")
+                .doesNotContain("gemma4");
+    }
+
     // The model server down (Ollama not running): say so, instead of a retry that can't help.
     @Test
     void submitWithTheModelServerUnreachableSaysSo() {

@@ -25,6 +25,7 @@ import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * The only messaging gateway for the AI module: listens for AiMessage events, enforces the
@@ -48,11 +49,17 @@ public class DefaultAiEventService extends BaseEventService {
     private static final String DEFAULT_UNREACHABLE_REPLY =
             "I can't reach the AI engine right now, so I can't answer. Please check that it's running, then try again.";
 
+    /** Said when the model server answers but hasn't got the model; an edition can say how to get it. */
+    private static final String DEFAULT_MODEL_MISSING_REPLY =
+            "The AI model isn't available yet, so I can't answer. Please check that it has been downloaded, then try again.";
+    private static final Pattern MODEL_MISSING = Pattern.compile("\\bmodel\\b.{1,200}? not found", Pattern.CASE_INSENSITIVE);
+
     private final AiService aiService;
     private final ConversationSkillGate conversationSkillGate;
     private final AislSkillAdapter aislSkillAdapter;
     private final AppMemoryService appMemoryService;
     private final String unreachableReply;
+    private final String modelMissingReply;
 
     public DefaultAiEventService(ApplicationEventPublisher publisher,
                                  Environment env,
@@ -67,6 +74,9 @@ public class DefaultAiEventService extends BaseEventService {
         this.appMemoryService = appMemoryService;
         conversationSkillGate.configureDefaultPersona(env.getProperty("pim.ai.conversation.persona"));
         this.unreachableReply = unreachableReply(env);
+        String configuredMissing = env.getProperty("pim.ai.model-missing-reply");
+        this.modelMissingReply = configuredMissing == null || configuredMissing.isBlank()
+                ? DEFAULT_MODEL_MISSING_REPLY : configuredMissing;
     }
 
     @EventListener
@@ -249,11 +259,12 @@ public class DefaultAiEventService extends BaseEventService {
 
     /**
      * The unreachable reply when the failure is a connection to the model server that couldn't be
-     * made (refused, unknown host, no route), otherwise the given one. Judged by the exception
-     * types in the cause chain, never by message text, and nothing of the exception reaches the user.
+     * made (refused, unknown host, no route), the model-missing reply when the server hasn't got
+     * the model, otherwise the given one. Nothing of the exception reaches the user.
      */
     private String replyFor(Throwable failure, String otherwise) {
-        return userServiceProblem(failure).orElse(isUnreachable(failure) ? unreachableReply : otherwise);
+        return userServiceProblem(failure).orElse(isUnreachable(failure) ? unreachableReply
+                : isModelMissing(failure) ? modelMissingReply : otherwise);
     }
 
     /** What to tell someone whose own AI service refused them: written for them, safe to show. */
@@ -264,6 +275,16 @@ public class DefaultAiEventService extends BaseEventService {
             }
         }
         return Optional.empty();
+    }
+
+    /** By the words of Ollama's own answer ("model 'x' not found"): it reaches us with no type of its own. */
+    static boolean isModelMissing(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t.getMessage() != null && MODEL_MISSING.matcher(t.getMessage()).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean isUnreachable(Throwable failure) {
@@ -282,6 +303,8 @@ public class DefaultAiEventService extends BaseEventService {
     private static void logFailure(String what, Throwable failure) {
         if (isUnreachable(failure)) {
             log.warn("[Messenger] {}: the AI engine can't be reached", what);
+        } else if (isModelMissing(failure)) {
+            log.warn("[Messenger] {}: the AI engine hasn't got the model", what);
         } else {
             log.error("[Messenger] {}", what, failure);
         }
