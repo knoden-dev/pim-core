@@ -37,6 +37,23 @@ class PimiCatalogVerifierTest {
         assertThat(diary.coreMax()).isEmpty();
         assertThat(diary.keywords()).containsExactly("journal", "my day", "feelings");
         assertThat(verified.starters()).isEmpty();
+        assertThat(diary.importantSince()).isEmpty();
+        assertThat(diary.isImportantFor("0.1.0")).isFalse();
+    }
+
+    // Only an update crossing the version the publisher marked is told about; any other is just listed.
+    @Test
+    void anImportantUpdate_isImportantOnlyForThoseOnAnOlderVersionThanTheOneMarked() {
+        byte[] bytes = catalog(3, entry("diary", HASH).replace("version=1.0.0", "version=1.4.2"),
+                "pimi.diary.important-since=1.4.0", "pimi.diary.important-note=Entries can be locked");
+
+        PimiCatalog.Entry diary = new PimiCatalogVerifier(List.of(publisher.publicKey()))
+                .verify(bytes, publisher.sign(bytes)).pimi("diary").orElseThrow();
+
+        assertThat(diary.importantNote()).isEqualTo("Entries can be locked");
+        assertThat(diary.isImportantFor("1.3.9")).isTrue();
+        assertThat(diary.isImportantFor("1.4.0")).isFalse();
+        assertThat(diary.isImportantFor("1.4.1")).isFalse();
     }
 
     @Test
@@ -143,6 +160,8 @@ class PimiCatalogVerifierTest {
                 catalog(1, entry("diary", HASH).replace("version=1.0.0", "version=latest")),
                 catalog(1, entry("diary", HASH), "pimi.diary.core-min=0.51-rc1"),
                 catalog(1, entry("diary", HASH), "pimi.diary.core-max=soon"),
+                catalog(1, entry("diary", HASH), "pimi.diary.important-since=next"),
+                catalog(1, entry("diary", HASH), "pimi.diary.important-since=1.1.0"),
                 catalog(1, entry("diary", HASH), "workspace.home.pimis=diary"),
                 catalog(1, entry("diary", HASH), "workspace.home.name=Home"),
                 catalog(1, entry("diary", HASH), "workspace.home.name=Home", "workspace.home.pimis=diary, mail"),
