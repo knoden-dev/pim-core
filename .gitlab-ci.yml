@@ -4,6 +4,13 @@
 # government runner, replace these with the internal registry's copies (same digests) and set
 # PIM_MAVEN_MIRROR so no job reaches the public internet.
 
+# Pipelines run only for a release tag, or when started by hand (Run pipeline in GitLab): pushes to
+# main are cheap and frequent, pipelines are not. Before tagging, the scans and build run locally.
+workflow:
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
+
 stages:
   - verify
   - build
