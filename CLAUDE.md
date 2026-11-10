@@ -29,8 +29,9 @@
   never admit the `events.form` package in the kernel codec (`AppWireCodec` does that).
 - PIM, PimSupport and aisl-framework are never modified from here. Changes from PIM are ported
   deliberately and logged in `UPSTREAM.md`. The AISL framework comes from `aisl-core` releases.
-- Development is local: build, test, merge, push. Tag a release (`v<major>.<minor>.<patch>`; CI
-  publishes it) only when another repo or a person needs the change, and batch fixes into it.
+- Development is local: build, test, merge to main freely; push main only in batches. A pipeline
+  runs only for a release tag (`v<major>.<minor>.<patch>`; CI publishes it), and a release is only
+  for a major update, the kind users get an update notice for: batch everything else into it.
   Never republish a version. A breaking API change is a new minor version (0.x) or major version
   (1.x+); say so in the tag message.
 
