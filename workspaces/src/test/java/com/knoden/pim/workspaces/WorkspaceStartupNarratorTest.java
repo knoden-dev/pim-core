@@ -50,7 +50,7 @@ class WorkspaceStartupNarratorTest {
         narrator.onApplicationStarted();
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(publisher, times(2)).publishEvent(events.capture());
+        verify(publisher, times(1)).publishEvent(events.capture());
         ModuleColorMessage colorMessage = events.getAllValues().stream()
                 .filter(ModuleColorMessage.class::isInstance)
                 .map(ModuleColorMessage.class::cast)
@@ -65,7 +65,7 @@ class WorkspaceStartupNarratorTest {
         narrator.onApplicationStarted();
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(publisher, times(2)).publishEvent(events.capture());
+        verify(publisher, times(1)).publishEvent(events.capture());
         ModuleColorMessage colorMessage = events.getAllValues().stream()
                 .filter(ModuleColorMessage.class::isInstance)
                 .map(ModuleColorMessage.class::cast)
@@ -82,24 +82,23 @@ class WorkspaceStartupNarratorTest {
         narrator.onApplicationStarted();
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(publisher, times(3)).publishEvent(events.capture());
+        verify(publisher, times(2)).publishEvent(events.capture());
         assertThat(events.getAllValues()).filteredOn(UiMessage.Activity.class::isInstance)
                 .extracting(event -> ((UiMessage.Activity) event).text())
                 .contains("Your \"Home\" workspace lists more apps than the 7 a workspace holds, so rss, im didn't open."
                         + " Remove apps from the workspace to choose which 7 open.");
     }
 
+    // The navigation bar shows the loaded apps; a start with nothing wrong puts no words on screen.
     @Test
-    void onApplicationStarted_namesTheWorkspaceAsTheUserTypedIt() {
+    void onApplicationStarted_loadedPimis_areNotNarrated() {
         givenLoadResult(new WorkspaceLoadResult("just-my-diary", "Just my diary", List.of(descriptor("diary", "")), List.of()));
 
         narrator.onApplicationStarted();
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(publisher, times(2)).publishEvent(events.capture());
-        assertThat(events.getAllValues()).filteredOn(UiMessage.Activity.class::isInstance)
-                .extracting(event -> ((UiMessage.Activity) event).text())
-                .containsExactly("Loaded your diary app in your \"Just my diary\" workspace.");
+        verify(publisher, times(1)).publishEvent(events.capture());
+        assertThat(events.getAllValues()).noneMatch(UiMessage.Activity.class::isInstance);
     }
 
     @Test

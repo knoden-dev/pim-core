@@ -11,17 +11,15 @@ import org.springframework.stereotype.Component;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
- * Announces, once per startup, which pimis got loaded for the active workspace and which were
- * refused - reading back the {@link WorkspaceLoadResult} {@link WorkspaceClasspathEnvironmentPostProcessor}
+ * Announces, once per startup, which pimis of the active workspace were refused - reading back the {@link WorkspaceLoadResult} {@link WorkspaceClasspathEnvironmentPostProcessor}
  * stashed in the {@code Environment} before any context existed - and sends the loaded pimis'
  * declared colours to the UI. Listens for {@code ApplicationStartedEvent} rather than
  * {@code ApplicationReadyEvent}: the latter never fires in upstream PIM's Shell mode.
  * <p>
- * One narration line covers all loaded pimis (and one all refused ones) rather than one per pimi:
- * a startup batch gets a summary, not a stream. A pimi that doesn't run on this pim-core gets a line
+ * The pimis that did load aren't narrated: the navigation bar shows them. One line covers all
+ * refused pimis rather than one per pimi: a startup batch gets a summary, not a stream. A pimi that doesn't run on this pim-core gets a line
  * of its own, since each has its own reason. A workspace listing more pimis than it holds gets one
  * line naming the ones left out.
  */
@@ -40,11 +38,8 @@ public class WorkspaceStartupNarrator extends BaseEventService {
         }
 
         List<PimiDescriptor> descriptors = result.descriptors();
+        // The loaded apps aren't narrated: the navigation bar already shows them.
         if (!descriptors.isEmpty()) {
-            String names = descriptors.stream().map(PimiDescriptor::name).collect(Collectors.joining(", "));
-            narrate("pimi", descriptors.size() == 1
-                    ? "Loaded your " + names + " app in your \"" + result.workspaceName() + "\" workspace."
-                    : "Loaded " + descriptors.size() + " apps in your \"" + result.workspaceName() + "\" workspace: " + names + ".");
             send(new ModuleColorMessage(colorsByModuleId(descriptors)));
         }
 
