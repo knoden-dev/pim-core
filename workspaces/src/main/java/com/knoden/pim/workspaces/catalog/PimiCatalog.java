@@ -43,6 +43,8 @@ import java.util.regex.Pattern;
  * pimi.diary.publisher=Knoden
  * pimi.diary.licence=free
  * pimi.diary.keywords=journal, feelings, gratitude, my day
+ * pimi.diary.important-since=1.4.0
+ * pimi.diary.important-note=Entries can be locked with a passcode
  * workspace.household.name=Household
  * workspace.household.description=Money, dates and people at home
  * workspace.household.pimis=finance, calendar, contacts
@@ -54,7 +56,10 @@ import java.util.regex.Pattern;
  * signs, so an older signed catalog can't be replayed over a newer one ({@link PimiCatalogStore}).
  * {@code keywords} are the words people use for what the pimi is for ("money, spending, budget"),
  * comma-separated, which its description may not say; {@link PimiFinder} matches a need against
- * them. A {@code workspace.<id>} is a starter workspace: a named set of the catalog's pimis that a
+ * them. {@code important-since} marks the update worth telling people about: anyone on an older
+ * version than it is told when this build is offered; everyone else finds the update on the Apps
+ * page without being told. It is a version no newer than {@code version}; {@code important-note}
+ * says in one line what the update brings. A {@code workspace.<id>} is a starter workspace: a named set of the catalog's pimis that a
  * new person can begin with, every one of them offered in the same catalog. A starter listing more
  * pimis than a workspace holds ({@link WorkspaceManifest#MAX_PIMIS}) isn't offered: an older
  * catalog could have one, and refusing the whole signed catalog for it would cost every update.
@@ -72,14 +77,33 @@ public final class PimiCatalog {
      * One pimi the catalog offers. {@code sha256} is lower-case hex; optional fields are blank,
      * never null. {@code version} is comparable ({@link PimiVersions}); {@code coreMin} and
      * {@code coreMax} are blank or valid bounds, checked with {@link #runsOn}. {@code keywords} are
-     * lower-case, possibly empty.
+     * lower-case, possibly empty. {@code importantSince} is blank or a version no newer than
+     * {@code version}; see {@link #isImportantFor}.
      */
     public record Entry(String id, String name, String version, String sha256, String file, String type,
                         String subtype, String description, String coreMin, String coreMax, String publisher,
-                        String licence, List<String> keywords) {
+                        String licence, List<String> keywords, String importantSince, String importantNote) {
 
         public Entry {
             keywords = List.copyOf(keywords);
+            importantSince = importantSince == null ? "" : importantSince;
+            importantNote = importantNote == null ? "" : importantNote;
+        }
+
+        /** An entry with no important update marked: what catalogs before {@code important-since} held. */
+        public Entry(String id, String name, String version, String sha256, String file, String type,
+                     String subtype, String description, String coreMin, String coreMax, String publisher,
+                     String licence, List<String> keywords) {
+            this(id, name, version, sha256, file, type, subtype, description, coreMin, coreMax, publisher,
+                    licence, keywords, "", "");
+        }
+
+        /**
+         * True if updating from {@code installed} to this build crosses the version the publisher
+         * marked important: worth telling the person about, not only listing on the Apps page.
+         */
+        public boolean isImportantFor(String installed) {
+            return !importantSince.isEmpty() && PimiVersions.isNewer(importantSince, installed);
         }
 
         /** True if this build runs on {@code core}, a pim-core release (empty: a development build). */
@@ -221,6 +245,12 @@ public final class PimiCatalog {
         if (!PimiVersions.isVersion(version)) {
             throw new PimiCatalogException("The catalog's version for '" + id + "' isn't a version: " + version);
         }
+        String importantSince = optional(id, "important-since", properties);
+        if (!importantSince.isEmpty()
+                && (!PimiVersions.isVersion(importantSince) || PimiVersions.isNewer(importantSince, version))) {
+            throw new PimiCatalogException("The catalog's important-since for '" + id
+                    + "' isn't a version no newer than " + version + ": " + importantSince);
+        }
         for (String bound : new String[] {"core-min", "core-max"}) {
             if (!PimiVersions.isBound(optional(id, bound, properties))) {
                 throw new PimiCatalogException("The catalog's " + bound + " for '" + id + "' isn't a version bound");
@@ -238,7 +268,9 @@ public final class PimiCatalog {
                 optional(id, "core-max", properties),
                 optional(id, "publisher", properties),
                 optional(id, "licence", properties),
-                list(optional(id, "keywords", properties).toLowerCase(Locale.ROOT)));
+                list(optional(id, "keywords", properties).toLowerCase(Locale.ROOT)),
+                importantSince,
+                optional(id, "important-note", properties));
     }
 
     private static String required(String id, String field, Properties properties) {
