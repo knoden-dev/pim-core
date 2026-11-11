@@ -47,6 +47,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -333,6 +334,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // Wire only the tools that belong to the active context - not every domain's tools (see
         // toolCallbackProvidersByBeanName's own comment for the bug this fixes).
         boolean toolsWired = false;
+        OutsideToolUse outsideTools = new OutsideToolUse();
+        // Watched only when the lookups found nothing: then whether such a tool answered decides the offer below.
+        boolean unansweredSoFar = sourceCheck != null && !sourceCheck.answered();
+        Function<GeneralChatTools, ToolCallbackProvider> wired = tools -> unansweredSoFar && tools.reachesOutside()
+                ? outsideTools.watching(tools.provider()) : tools.provider();
         if (context != null) {
             List<ToolCallbackProvider> contextTools = new java.util.ArrayList<>();
             ToolCallbackProvider ownProvider = toolCallbackProvidersByBeanName.get(context + "ToolCallbackProvider");
@@ -343,7 +349,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             // a context's own tools too, not just when a context has no tools of its own.
             usableGeneralTools.stream()
                     .filter(GeneralChatTools::offeredInAppContexts)
-                    .map(GeneralChatTools::provider)
+                    .map(wired)
                     .forEach(contextTools::add);
             if (!contextTools.isEmpty()) {
                 requestSpec.tools((Object[]) contextTools.toArray(new ToolCallbackProvider[0]));
@@ -354,7 +360,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             // General "ai" tab: the edition's general tools, never the domain-mutating ones
             // reserved for their own app tab.
             requestSpec.tools((Object[]) usableGeneralTools.stream()
-                    .map(GeneralChatTools::provider)
+                    .map(wired)
                     .toArray(ToolCallbackProvider[]::new));
             log.debug("Wired {} general tool provider(s) for context-less chat", usableGeneralTools.size());
             toolsWired = true;
@@ -452,6 +458,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         }
         if (calculation != null && !calculation.givenIn(response)) {
             response = keptToTheCalculation(systemText.toString(), asked, calculation, conversationId);
+        }
+        if (unansweredSoFar && outsideTools.answered(response)) {
+            // The lookups found nothing, but a web search or MCP tool did: nothing to offer instead.
+            log.info("Conversation {}'s question was answered with a tool after the lookups found nothing", conversationId);
+            unanswered.remove(scoped(conversationId));
         }
         response = sources.appendTo(response, input);
         if (response.isBlank()) {
