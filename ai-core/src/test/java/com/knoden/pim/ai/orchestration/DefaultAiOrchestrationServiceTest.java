@@ -553,6 +553,54 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(orchestrationService.takeUnanswered(conversationId)).isEmpty();
     }
 
+    @Test
+    void testChat_whenTheSourcesDontAnswer_butAToolOfTheUsersDoes_nothingElseIsOffered() {
+        // Live: an MCP server's right answer sat under "PIM couldn't find this" (2026-11-11).
+        assertThat(unansweredAfter("The meeting room is B-204.")).isEmpty();
+    }
+
+    @Test
+    void testChat_whenATheUsersToolFindsNothingEither_theQuestionStaysUnanswered() {
+        assertThat(unansweredAfter("I couldn't find which meeting room it is.")).contains("which meeting room is free?");
+    }
+
+    /** What's left to offer after a world question the lookups miss, where the model calls an outside tool and replies {@code reply}. */
+    private java.util.Optional<String> unansweredAfter(String reply) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        org.springframework.ai.tool.ToolCallback tool = mock(org.springframework.ai.tool.ToolCallback.class);
+        when(tool.call(anyString(), any())).thenReturn("Room B-204");
+        when(tool.getToolDefinition()).thenReturn(org.springframework.ai.tool.definition.ToolDefinition.builder()
+                .name("free_rooms").description("Finds free meeting rooms").inputSchema("{}").build());
+        GeneralChatTools mcp = generalTools("", false);
+        when(mcp.provider().getToolCallbacks()).thenReturn(new org.springframework.ai.tool.ToolCallback[] {tool});
+        java.util.List<Object> wired = new java.util.ArrayList<>();
+        when(requestSpec.tools(any(Object[].class))).thenAnswer(invocation -> {
+            wired.addAll(java.util.Arrays.asList(invocation.getArguments()));
+            return requestSpec;
+        });
+        when(requestSpec.call().content()).thenAnswer(invocation -> {
+            for (Object provider : wired) {
+                for (var callback : ((ToolCallbackProvider) provider).getToolCallbacks()) {
+                    callback.call("{}", new org.springframework.ai.chat.model.ToolContext(Map.of()));
+                }
+            }
+            return reply;
+        });
+        orchestrationService.setGeneralChatTools(java.util.List.of(mcp));
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "meeting room", "free meeting room")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(new com.knoden.pim.ai.routing.SourcePassage(
+                "Wikipedia: Meeting", "A meeting is a gathering."))));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND));
+
+        orchestrationService.chat(conversationId, "which meeting room is free?", null);
+
+        verify(tool).call(anyString(), any());
+        return orchestrationService.takeUnanswered(conversationId);
+    }
+
     /** A web search standing in as a last resort, counting how often it was asked. */
     private static com.knoden.pim.ai.routing.WorldSource lastResort(java.util.concurrent.atomic.AtomicInteger asked,
                                                                    com.knoden.pim.ai.routing.SourcePassage found) {
