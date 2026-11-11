@@ -803,16 +803,21 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (memories.isEmpty()) {
             return question + "\n\n(Nothing the user saved in PIM matches this. If the question is about the user "
                     + "themselves - their life, what they did, their people, pets or plans - tell them you don't have "
-                    + "that saved, and don't guess. Otherwise answer from " + elsewhere + ".)";
+                    + "that saved, and don't guess; never say that none of their documents or notes say it, since "
+                    + "only the closest matches were searched. Otherwise answer from " + elsewhere + ".)";
         }
         String saved = memories.stream()
                 .map(memory -> citation(memory) == null ? memory.getText() : "[" + citation(memory) + "] " + memory.getText())
                 .collect(Collectors.joining("\n\n"));
-        return question + "\n\nEverything the user saved in PIM that may relate to this (some may not fit):\n"
+        return question + "\n\nWhat the user saved in PIM that comes closest to this (only the closest few of "
+                + "everything saved; some may not fit):\n"
                 + "---------------------\n" + saved + "\n---------------------\n"
                 + "If the question is about the user themselves - their life, what they did, their people, pets or "
                 + "plans - this is all you know about them: answer only from it, and for each part it doesn't answer "
-                + "say you don't have that saved; never fill a gap with a guess. If the question isn't about the user "
+                + "say you don't have that saved; never fill a gap with a guess. It is not a complete list: when the "
+                + "question asks which, how many, or whether any of their documents, notes or other saved things say "
+                + "something, give the ones above that do as examples found, and never say that none or no others do. "
+                + "If the question isn't about the user "
                 + "(how to do something, a fact about the world), answer it fully from " + elsewhere + " as usual.";
     }
 

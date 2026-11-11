@@ -258,6 +258,7 @@ class DefaultAiOrchestrationServiceTest {
 
         assertThat(prompt).startsWith("What is my dog called?\n\n(Nothing the user saved in PIM matches this.")
                 .contains("tell them you don't have that saved, and don't guess")
+                .contains("never say that none of their documents or notes say it")
                 .contains("Otherwise answer from your general knowledge.")
                 .doesNotContain("---");
     }
@@ -268,10 +269,11 @@ class DefaultAiOrchestrationServiceTest {
                 java.util.List.of(new org.springframework.ai.document.Document("My dog is a beagle named Biscuit."),
                         new org.springframework.ai.document.Document("Dentist on Thursday.")), true);
 
-        assertThat(prompt).startsWith("What is my dog called?\n\nEverything the user saved in PIM")
+        assertThat(prompt).startsWith("What is my dog called?\n\nWhat the user saved in PIM that comes closest to this")
                 .contains("---------------------\nMy dog is a beagle named Biscuit.\n\nDentist on Thursday.\n---------------------")
                 .contains("this is all you know about them")
                 .contains("never fill a gap with a guess")
+                .contains("never say that none or no others do")
                 .endsWith("answer it fully from your tools or your general knowledge as usual.");
     }
 
@@ -463,7 +465,7 @@ class DefaultAiOrchestrationServiceTest {
                 question + "\nNIST SP 800-53 AC-2 Account Management"));
         ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).user(user.capture());
-        assertThat(user.getValue()).contains("Everything the user saved in PIM that may relate to this")
+        assertThat(user.getValue()).contains("What the user saved in PIM that comes closest to this")
                 .contains("[policy, lines 1-50] There is no scheduled review of existing accounts.");
         assertThat(reply).contains("Sources:").contains("policy, lines 1-50");
     }
