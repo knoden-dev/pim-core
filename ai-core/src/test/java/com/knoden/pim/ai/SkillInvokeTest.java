@@ -152,6 +152,26 @@ class SkillInvokeTest {
         assertThat(reply().text()).isEqualTo("What made today feel so long?");
     }
 
+    @Test
+    void brokenJsonInACodeFence_isNotShown() {
+        // Live: qwen3:0.6b in Calendar, its envelope fenced and its form broken (2026-11-11).
+        String fenced = "```json\n{\n\"proposedAppointment\": null,\n\"form\": {\n\"title\": \"What do I have on Friday?\"";
+        when(adapter.invokeWithJson(any(), anyList(), anyMap()))
+                .thenThrow(new SkillOutputException("calendarSkill", fenced, new RuntimeException()));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "calendarSkill", history, Map.of()));
+
+        assertThat(reply().text()).startsWith("I had trouble putting that into a structured response").doesNotContain("{");
+    }
+
+    @Test
+    void jsonKeysWithoutBraces_areNotShownEither() {
+        assertThat(new SkillOutputException("calendarSkill", "Here you go:\n  \"proposedAppointment\": null", null)
+                .isDisplayableProse()).isFalse();
+        assertThat(new SkillOutputException("calendarSkill", "You have \"Lunch\": at noon, with Ana.", null)
+                .isDisplayableProse()).isTrue();
+    }
+
     // A failing skill still answers, so the app waiting on the reply doesn't sit out its timeout.
     @Test
     void failure_stillReplies() {
