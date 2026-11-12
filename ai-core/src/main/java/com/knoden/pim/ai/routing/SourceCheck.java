@@ -49,11 +49,24 @@ public record SourceCheck(String citation, String sentence, String answer) {
      * year ("Java 25") can't be judged and isn't outdated.
      */
     public boolean outdatedFor(String question, int thisYear) {
-        if (!answered() || question == null || !ASKS_THE_LATEST.matcher(question).find()
-                || YEAR.matcher(question).find()) {
+        if (!answered() || !asksTheLatest(question)) {
             return false;
         }
-        Matcher years = YEAR.matcher((citation == null ? "" : citation) + " " + sentence);
+        return namesOnlyOlderYears((citation == null ? "" : citation) + " " + sentence, thisYear);
+    }
+
+    /** Whether {@code question} asks for the latest or most recent of something, naming no year. */
+    public static boolean asksTheLatest(String question) {
+        return question != null && ASKS_THE_LATEST.matcher(question).find() && !YEAR.matcher(question).find();
+    }
+
+    /**
+     * Whether {@code text} names a year and every year it names is before last year: for a question
+     * asking the latest, a passage dated that way can't hold the answer (a web result announcing
+     * "the 2022 Nobel Prize in Literature" was taken as the latest winner, live 2026-11-12).
+     */
+    public static boolean namesOnlyOlderYears(String text, int thisYear) {
+        Matcher years = YEAR.matcher(text == null ? "" : text);
         int newest = 0;
         while (years.find()) {
             newest = Math.max(newest, Integer.parseInt(years.group()));

@@ -690,10 +690,76 @@ class DefaultAiOrchestrationServiceTest {
 
         assertThat(asked).hasValue(1);
         assertThat(checked).hasSize(2);
-        assertThat(checked.get(1)).containsExactly(web, old);
+        assertThat(checked.get(1)).containsExactly(web);
         ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).user(user.capture());
         assertThat(user.getValue()).contains("A. Writer");
+        assertThat(user.getValue().indexOf("A. Writer")).isLessThan(user.getValue().indexOf("Louise"));
+    }
+
+    @Test
+    void testChat_aQuestionForTheLatest_leavesOutWebResultsDatedOnlyByOlderYears() {
+        // Live, 2026-11-12: a web result announcing "the 2022 Nobel Prize in Literature" was taken
+        // as the latest winner.
+        var old = new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: 2020 Nobel Prize in Literature",
+                "The 2020 Nobel Prize in Literature was awarded to Louise Glück.");
+        var olderWeb = new com.knoden.pim.ai.routing.SourcePassage("Web: List of laureates",
+                "Announcing the 2022 Nobel Prize in Literature.");
+        var newsWeb = new com.knoden.pim.ai.routing.SourcePassage("Web: News",
+                "Poet A. Writer Is Awarded Nobel Prize in Literature. This year he prepared for 46 potential winners.");
+        var checked = new java.util.ArrayList<java.util.List<com.knoden.pim.ai.routing.SourcePassage>>();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        mockedRequestSpec();
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Nobel Prize in Literature", "Nobel Prize in Literature most recent winner")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(old), new com.knoden.pim.ai.routing.WorldSource() {
+            @Override
+            public java.util.List<com.knoden.pim.ai.routing.SourcePassage> lookUp(com.knoden.pim.ai.routing.SortedQuestion question) {
+                return java.util.List.of(olderWeb, newsWeb);
+            }
+
+            @Override
+            public boolean lastResort() {
+                return true;
+            }
+        }));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> {
+            checked.add(passages);
+            var first = passages.getFirst();
+            return java.util.Optional.of(new com.knoden.pim.ai.routing.SourceCheck(first.citation(), first.text()));
+        });
+
+        orchestrationService.chat(conversationId, "who won the most recent Nobel Prize in Literature?", null);
+
+        assertThat(checked).hasSize(2);
+        assertThat(checked.get(1)).containsExactly(newsWeb);
+    }
+
+    @Test
+    void testChat_aQuestionForTheLatest_whenTheLastResortDoesntAnswer_keepsTheOlderAnswer() {
+        var old = new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: 2020 Nobel Prize in Literature",
+                "The 2020 Nobel Prize in Literature was awarded to Louise Glück.");
+        var web = new com.knoden.pim.ai.routing.SourcePassage("Web: Nobel Prize", "The Nobel Center opens soon.");
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("Louise Glück won it in 2020.");
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Nobel Prize in Literature", "Nobel Prize in Literature most recent winner")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(old), lastResort(asked, web)));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(passages.contains(old)
+                ? new com.knoden.pim.ai.routing.SourceCheck(old.citation(), old.text())
+                : com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND));
+
+        String reply = orchestrationService.chat(conversationId, "who won the most recent Nobel Prize in Literature?", null);
+
+        assertThat(asked).hasValue(1);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("Louise Glück").doesNotContain("Nobel Center");
+        assertThat(reply).contains("Wikipedia: 2020 Nobel Prize in Literature");
     }
 
     @Test

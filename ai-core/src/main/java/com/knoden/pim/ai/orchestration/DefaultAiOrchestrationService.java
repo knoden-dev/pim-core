@@ -290,14 +290,24 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             }
         }
         // Asked for the latest of something and answered only by an older year (see
-        // SourceCheck#outdatedFor), the last resort too, its newer results checked first. Without
-        // one set up, or with nothing found, the older answer stands as before.
-        if (!lastResortAsked && sourceCheck != null && sourceCheck.outdatedFor(input, java.time.Year.now().getValue())) {
-            List<SourcePassage> lastResort = lookUp(sorted, true);
+        // SourceCheck#outdatedFor), the last resort is asked and checked on its own: checked beside
+        // the older passages, Wikipedia's "In 2024, the Nobel Prize in Literature was awarded to..."
+        // still won over a 2026 news result (live, 2026-11-12). Its passages go first. Without one
+        // set up, or when it doesn't answer, the older answer stands as before.
+        // Results dated only by older years are left out, and an answer that is itself outdated
+        // isn't taken: given the rest, the model picked a 2022 announcement (live, 2026-11-12).
+        int thisYear = java.time.Year.now().getValue();
+        if (!lastResortAsked && sourceCheck != null && sourceCheck.outdatedFor(input, thisYear)) {
+            List<SourcePassage> lastResort = lookUp(sorted, true).stream()
+                    .filter(passage -> !SourceCheck.namesOnlyOlderYears(passage.citation() + " " + passage.text(), thisYear))
+                    .toList();
             if (!lastResort.isEmpty()) {
-                log.info("The answer found names only older years for a question asking the latest; checking the last resort too");
-                worldPassages = Stream.concat(lastResort.stream(), worldPassages.stream()).toList();
-                sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
+                log.info("The answer found names only older years for a question asking the latest; checking the last resort on its own");
+                SourceCheck newer = answerFinder.find(input, sorted, lastResort).orElse(null);
+                if (newer != null && newer.answered() && !newer.outdatedFor(input, thisYear)) {
+                    worldPassages = Stream.concat(lastResort.stream(), worldPassages.stream()).toList();
+                    sourceCheck = newer;
+                }
             }
         }
         // A question kept inside PIM still gets the sources that never leave it, as reference text:
