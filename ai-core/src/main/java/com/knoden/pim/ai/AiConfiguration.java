@@ -147,15 +147,23 @@ public class AiConfiguration {
     @ConditionalOnProperty(name = "pim.ai.backend.type", havingValue = "REMOTE")
     @Primary
     @Bean
-    public ChatModel remoteChatModel() {
+    public ChatModel remoteChatModel(ObjectProvider<RemoteAiKey> remoteAiKey) {
         // Every request on the configured remote model: apps name local Ollama models (RemoteModelChatModel).
         return new RemoteModelChatModel(OpenAiChatModel.builder()
                 .options(OpenAiChatOptions.builder()
                         .baseUrl(remoteBaseUrl)
-                        .apiKey(remoteApiKey)
+                        .apiKey(remoteKey(remoteApiKey, remoteAiKey.getIfAvailable()))
                         .model(remoteModel)
                         .build())
                 .build());
+    }
+
+    /** The configured key when there is one, else the edition's saved one (see RemoteAiKey), else none. */
+    static String remoteKey(String configured, RemoteAiKey saved) {
+        if (configured != null && !configured.isBlank()) {
+            return configured;
+        }
+        return saved == null ? "" : saved.key().orElse("");
     }
 
     @Primary
