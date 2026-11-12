@@ -9,6 +9,22 @@ class SourceCheckTest {
     private static final SourceCheck NIXON = new SourceCheck("Wikipedia: Apollo 11",
             "They spoke with President Richard Nixon, who was in the White House.", "President Richard Nixon");
 
+    // Dry run, 2026-11-11: "most recent Nobel Literature" was answered from Wikipedia's 2024 article.
+    @Test
+    void anAnswerNamingOnlyOlderYears_isOutdated_forAQuestionAskingTheLatest() {
+        var nobel = new SourceCheck("Wikipedia: 2024 Nobel Prize in Literature",
+                "The 2024 Nobel Prize in Literature was awarded to Han Kang.", "Han Kang");
+        String latest = "who won the most recent Nobel Prize in Literature?";
+
+        assertThat(nobel.outdatedFor(latest, 2026)).isTrue();
+        assertThat(nobel.outdatedFor("who won the latest Nobel prize for literature", 2026)).isTrue();
+        assertThat(nobel.outdatedFor(latest, 2025)).isFalse(); // last year's is still recent
+        assertThat(nobel.outdatedFor("who won the 2024 Nobel Prize in Literature?", 2026)).isFalse();
+        assertThat(new SourceCheck("Wikipedia: Java (programming language)", "The latest version is Java 25.", "Java 25")
+                .outdatedFor("what is the latest version of Java?", 2026)).isFalse(); // no year to judge by
+        assertThat(SourceCheck.NOT_FOUND.outdatedFor(latest, 2026)).isFalse();
+    }
+
     @Test
     void aReplyContradictingTheSource_doesNotGiveIt() {
         // Live, 2026-10-29: the model's own memory over the sentence found.

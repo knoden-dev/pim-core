@@ -664,6 +664,60 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_aQuestionForTheLatest_answeredOnlyByAnOlderYear_asksTheLastResort_andChecksItFirst() {
+        // Dry run, 2026-11-11: "most recent Nobel Literature" took Wikipedia's 2024 article as the answer.
+        int lastYear = java.time.Year.now().getValue() - 1;
+        var old = new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: 2020 Nobel Prize in Literature",
+                "The 2020 Nobel Prize in Literature was awarded to Louise Glück.");
+        var web = new com.knoden.pim.ai.routing.SourcePassage("Web: Nobel Prize in Literature " + lastYear,
+                "The " + lastYear + " Nobel Prize in Literature was awarded to A. Writer.");
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        var checked = new java.util.ArrayList<java.util.List<com.knoden.pim.ai.routing.SourcePassage>>();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn("A. Writer won it.");
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Nobel Prize in Literature", "Nobel Prize in Literature most recent winner")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(old), lastResort(asked, web)));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> {
+            checked.add(passages);
+            var first = passages.getFirst();
+            return java.util.Optional.of(new com.knoden.pim.ai.routing.SourceCheck(first.citation(), first.text()));
+        });
+
+        orchestrationService.chat(conversationId, "who won the most recent Nobel Prize in Literature?", null);
+
+        assertThat(asked).hasValue(1);
+        assertThat(checked).hasSize(2);
+        assertThat(checked.get(1)).containsExactly(web, old);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("A. Writer");
+    }
+
+    @Test
+    void testChat_aQuestionForTheLatest_answeredByARecentYear_doesNotAskTheLastResort() {
+        int thisYear = java.time.Year.now().getValue();
+        var recent = new com.knoden.pim.ai.routing.SourcePassage("Wikipedia: " + thisYear + " Nobel Prize in Literature",
+                "The " + thisYear + " Nobel Prize in Literature was awarded to A. Writer.");
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        mockedRequestSpec();
+        orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Nobel Prize in Literature", "Nobel Prize in Literature most recent winner")));
+        orchestrationService.setWorldSources(java.util.List.of(lookup -> java.util.List.of(recent),
+                lastResort(asked, new com.knoden.pim.ai.routing.SourcePassage("Web: x", "x"))));
+        orchestrationService.setAnswerFinder((question, sorted, passages) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SourceCheck(recent.citation(), recent.text())));
+
+        orchestrationService.chat(conversationId, "who won the most recent Nobel Prize in Literature?", null);
+
+        assertThat(asked).hasValue(0);
+    }
+
+    @Test
     void testChat_whenTheSourcesAnswer_generalChatIsOfferedNoTools_andStillNamesTheSource() {
         // Live (PIM Assessor, 2026-10-31): with the documents search beside the passages, gemma4
         // answered SC-13 from them, then again under "Regarding what was looked up in your documents".

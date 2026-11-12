@@ -280,10 +280,23 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // The last-resort sources (a web search) only when the others found nothing that answers it,
         // and their passages checked like the rest: left to the model as a tool, it searched on 2 of 18
         // world questions, and not on the one the lookups had missed (2026-10-30).
+        boolean lastResortAsked = false;
         if (sourceCheck != null && !sourceCheck.answered()) {
+            lastResortAsked = true;
             List<SourcePassage> lastResort = lookUp(sorted, true);
             if (!lastResort.isEmpty()) {
                 worldPassages = Stream.concat(worldPassages.stream(), lastResort.stream()).toList();
+                sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
+            }
+        }
+        // Asked for the latest of something and answered only by an older year (see
+        // SourceCheck#outdatedFor), the last resort too, its newer results checked first. Without
+        // one set up, or with nothing found, the older answer stands as before.
+        if (!lastResortAsked && sourceCheck != null && sourceCheck.outdatedFor(input, java.time.Year.now().getValue())) {
+            List<SourcePassage> lastResort = lookUp(sorted, true);
+            if (!lastResort.isEmpty()) {
+                log.info("The answer found names only older years for a question asking the latest; checking the last resort too");
+                worldPassages = Stream.concat(lastResort.stream(), worldPassages.stream()).toList();
                 sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
             }
         }

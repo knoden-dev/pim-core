@@ -3,6 +3,8 @@ package com.knoden.pim.ai.routing;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Whether what was looked up answers the question: the sentence that does, copied from a passage,
@@ -29,6 +31,34 @@ public record SourceCheck(String citation, String sentence, String answer) {
 
     public boolean answered() {
         return sentence != null;
+    }
+
+    /** A question asking for the newest of something rather than one named by its year. */
+    private static final Pattern ASKS_THE_LATEST = Pattern.compile(
+            "\\b(latest|most recent|newest|current|currently|right now|nowadays|these days|this year)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern YEAR = Pattern.compile("\\b(1[5-9]|20)\\d{2}\\b");
+
+    /**
+     * Whether this answer is too old for {@code question}: it asks for the latest or most recent of
+     * something, names no year itself, and the answer and its source name only years before last
+     * year. A reference work's newest article can lag: "the most recent Nobel Prize in Literature"
+     * was answered from Wikipedia's 2024 article in November 2026 (dry run, 2026-11-11). Last year's
+     * counts as recent, since yearly events land at different times of year; an answer naming no
+     * year ("Java 25") can't be judged and isn't outdated.
+     */
+    public boolean outdatedFor(String question, int thisYear) {
+        if (!answered() || question == null || !ASKS_THE_LATEST.matcher(question).find()
+                || YEAR.matcher(question).find()) {
+            return false;
+        }
+        Matcher years = YEAR.matcher((citation == null ? "" : citation) + " " + sentence);
+        int newest = 0;
+        while (years.find()) {
+            newest = Math.max(newest, Integer.parseInt(years.group()));
+        }
+        return newest > 0 && newest < thisYear - 1;
     }
 
     /**
