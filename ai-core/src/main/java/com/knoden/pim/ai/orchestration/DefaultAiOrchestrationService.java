@@ -279,7 +279,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 .toList();
         boolean lookedUp = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
                 && !worldSources.isEmpty();
-        List<SourcePassage> worldPassages = lookedUp ? lookUp(sorted, false) : List.of();
+        // Whether a world source failed this turn (a lookup that couldn't be made, not one that found nothing).
+        java.util.concurrent.atomic.AtomicBoolean lookupFailed = new java.util.concurrent.atomic.AtomicBoolean();
+        List<SourcePassage> worldPassages = lookedUp ? lookUp(sorted, false, lookupFailed) : List.of();
         // Null when nothing was looked up, or the check couldn't be made.
         SourceCheck sourceCheck = lookedUp && answerFinder != null
                 ? answerFinder.find(input, sorted, worldPassages).orElse(null) : null;
@@ -289,7 +291,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         boolean lastResortAsked = false;
         if (sourceCheck != null && !sourceCheck.answered()) {
             lastResortAsked = true;
-            List<SourcePassage> lastResort = lookUp(sorted, true);
+            List<SourcePassage> lastResort = lookUp(sorted, true, lookupFailed);
             if (!lastResort.isEmpty()) {
                 worldPassages = Stream.concat(worldPassages.stream(), lastResort.stream()).toList();
                 sourceCheck = answerFinder.find(input, sorted, worldPassages).orElse(sourceCheck);
@@ -304,7 +306,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // isn't taken: given the rest, the model picked a 2022 announcement (live, 2026-11-12).
         int thisYear = java.time.Year.now().getValue();
         if (!lastResortAsked && sourceCheck != null && sourceCheck.outdatedFor(input, thisYear)) {
-            List<SourcePassage> lastResort = lookUp(sorted, true).stream()
+            List<SourcePassage> lastResort = lookUp(sorted, true, lookupFailed).stream()
                     .filter(passage -> !SourceCheck.namesOnlyOlderYears(passage.citation() + " " + passage.text(), thisYear))
                     .toList();
             if (!lastResort.isEmpty()) {
@@ -403,7 +405,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             worldPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
         }
         referencePassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
-        String asked = withCalculation(withReferencePassages(withWorldPassages(input, worldPassages, sourceCheck),
+        // Searched and nothing at all came back (none failed): the thing is little known, or doesn't exist.
+        boolean nothingAnywhere = lookedUp && worldPassages.isEmpty() && !lookupFailed.get();
+        String asked = withCalculation(withReferencePassages(withWorldPassages(input, worldPassages, sourceCheck, nothingAnywhere),
                 referencePassages, toolsWired), calculation);
         if (toolsWired) {
             requestSpec.toolContext(Map.of(
@@ -607,7 +611,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /** The passages for the question of every world source that is (or isn't) a last resort, in source order. */
-    private List<SourcePassage> lookUp(SortedQuestion question, boolean lastResort) {
+    private List<SourcePassage> lookUp(SortedQuestion question, boolean lastResort,
+                                       java.util.concurrent.atomic.AtomicBoolean failed) {
         List<SourcePassage> passages = new java.util.ArrayList<>();
         for (WorldSource source : worldSources) {
             if (source.lastResort() != lastResort) {
@@ -616,6 +621,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             try {
                 passages.addAll(source.lookUp(question));
             } catch (RuntimeException e) {
+                failed.set(true);
                 log.warn("A world source failed ({}); answering without it", e.getClass().getSimpleName());
             }
         }
@@ -682,6 +688,25 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * on the latest Java with the answer in its own search results.
      */
     static String withWorldPassages(String question, List<SourcePassage> passages, SourceCheck check) {
+        return withWorldPassages(question, passages, check, false);
+    }
+
+    /**
+     * {@code nothingAnywhere}: the sources were searched, none failed, and none had anything at all. A
+     * model's memory of what no source covers is mostly invented: asked when a made-up village's post
+     * office opened, gemma4 gave "1898" and a county, "based on my training data" (live, 2026-11-13).
+     * Then nothing specific from memory; when a source couldn't be reached, memory may still answer.
+     */
+    static String withWorldPassages(String question, List<SourcePassage> passages, SourceCheck check,
+                                    boolean nothingAnywhere) {
+        if (nothingAnywhere && (check == null || !check.answered())) {
+            return question + "\n\n(PIM looked this up just now and its sources have nothing at all about it: it is "
+                    + "little known, or may not exist. Say you couldn't find it. Don't give a date, figure, name or "
+                    + "place for it from your training data: what a model remembers about something no source "
+                    + "covers is usually made up. If the question is about something well known in general (how "
+                    + "something works, a famous person or place), you may answer that part, saying it is from your "
+                    + "training data and may be out of date.)";
+        }
         if (check != null && !check.answered()) {
             return question + "\n\n(PIM looked this up just now and found nothing that answers it. If your search "
                     + "tool finds the answer, give that. Otherwise begin your reply by saying you couldn't find it; "
