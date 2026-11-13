@@ -260,6 +260,7 @@ class DefaultAiOrchestrationServiceTest {
                 .contains("tell them you don't have that saved, and don't guess")
                 .contains("never say that none of their documents or notes say it")
                 .contains("Otherwise answer from your general knowledge.")
+                .doesNotContain("tool")
                 .doesNotContain("---");
     }
 
@@ -271,10 +272,30 @@ class DefaultAiOrchestrationServiceTest {
 
         assertThat(prompt).startsWith("What is my dog called?\n\nWhat the user saved in PIM that comes closest to this")
                 .contains("---------------------\nMy dog is a beagle named Biscuit.\n\nDentist on Thursday.\n---------------------")
-                .contains("this is all you know about them")
+                .contains("this and what your tools return are all you know about them")
+                .contains("call a tool of yours that could look it up, if one fits")
                 .contains("never fill a gap with a guess")
                 .contains("never say that none or no others do")
                 .endsWith("answer it fully from your tools or your general knowledge as usual.");
+    }
+
+    @Test
+    void withMemories_withoutTools_keepsToWhatWasSaved() {
+        String prompt = DefaultAiOrchestrationService.withMemories("What is my dog called?",
+                java.util.List.of(new org.springframework.ai.document.Document("My dog is a beagle named Biscuit.")), false);
+
+        assertThat(prompt).contains("this is all you know about them: answer only from it")
+                .doesNotContain("tool")
+                .endsWith("answer it fully from your general knowledge as usual.");
+    }
+
+    @Test
+    void withMemories_nothingSaved_withTools_triesAToolBeforeSayingItIsntSaved() {
+        String prompt = DefaultAiOrchestrationService.withMemories("When does my boat insurance renew?", java.util.List.of(), true);
+
+        assertThat(prompt).contains("first call a tool of yours that could look it up, if one fits; if none does or it "
+                        + "finds nothing, tell them you don't have that saved, and don't guess")
+                .contains("Otherwise answer from your tools or your general knowledge.");
     }
 
     @Test

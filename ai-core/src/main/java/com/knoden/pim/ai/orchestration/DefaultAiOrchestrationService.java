@@ -834,11 +834,17 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      */
     static String withMemories(String question, List<Document> memories, boolean toolsWired) {
         String elsewhere = toolsWired ? "your tools or your general knowledge" : "your general knowledge";
+        // With tools offered for a question about the user, they are ones that may look it up (the user's
+        // documents, an MCP server the user marked for such questions): "answer only from it" kept gemma4
+        // from calling a marked files server, "I don't have your boat insurance renewal date saved"
+        // with the policy one tool call away (live, 2026-11-13).
+        String firstTry = toolsWired ? "first call a tool of yours that could look it up, if one fits; if none "
+                + "does or it finds nothing, " : "";
         if (memories.isEmpty()) {
             return question + "\n\n(Nothing the user saved in PIM matches this. If the question is about the user "
-                    + "themselves - their life, what they did, their people, pets or plans - tell them you don't have "
-                    + "that saved, and don't guess; never say that none of their documents or notes say it, since "
-                    + "only the closest matches were searched. Otherwise answer from " + elsewhere + ".)";
+                    + "themselves - their life, what they did, their people, pets or plans - " + firstTry + "tell them "
+                    + "you don't have that saved, and don't guess; never say that none of their documents or notes say "
+                    + "it, since only the closest matches were searched. Otherwise answer from " + elsewhere + ".)";
         }
         String saved = memories.stream()
                 .map(memory -> citation(memory) == null ? memory.getText() : "[" + citation(memory) + "] " + memory.getText())
@@ -847,8 +853,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + "everything saved; some may not fit):\n"
                 + "---------------------\n" + saved + "\n---------------------\n"
                 + "If the question is about the user themselves - their life, what they did, their people, pets or "
-                + "plans - this is all you know about them: answer only from it, and for each part it doesn't answer "
-                + "say you don't have that saved; never fill a gap with a guess. It is not a complete list: when the "
+                + "plans - " + (toolsWired
+                        ? "this and what your tools return are all you know about them: answer only from those; for a "
+                        + "part this doesn't answer, call a tool of yours that could look it up, if one fits, and for "
+                        + "each part neither answers say you don't have that saved"
+                        : "this is all you know about them: answer only from it, and for each part it doesn't answer "
+                        + "say you don't have that saved")
+                + "; never fill a gap with a guess. It is not a complete list: when the "
                 + "question asks which, how many, or whether any of their documents, notes or other saved things say "
                 + "something, give the ones above that do as examples found, and never say that none or no others do. "
                 + "If the question isn't about the user "
