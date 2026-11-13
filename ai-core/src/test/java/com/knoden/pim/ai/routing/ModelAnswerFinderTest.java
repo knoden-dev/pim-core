@@ -65,6 +65,18 @@ class ModelAnswerFinderTest {
                 ModelAnswerFinder.asAsked(island, "Chincoteague")).answered()).isTrue();
     }
 
+    // Dry run, 2026-11-11: a question using a word twice failed the whole check, so the reply went out unchecked.
+    @Test
+    void aQuestionRepeatingAWord_isStillChecked() {
+        var telescope = new SortedQuestion(QuestionKind.WORLD, "James Webb Space Telescope",
+                "latest news about James Webb Space Telescope this month");
+        assertThat(ModelAnswerFinder.asAsked(telescope,
+                "What is the latest news about the James Webb Space Telescope this month?")).isSameAs(telescope);
+        var island = new SortedQuestion(QuestionKind.WORLD, "Chincoteague Island", null);
+        assertThat(ModelAnswerFinder.asAsked(island, "what is the population of the town of Chincoteague?")
+                .subject()).isEqualTo("Chincoteague");
+    }
+
     // Live, 2026-10-29: the sorter gave a description as the subject, and the list article's
     // sentence was thrown away for not holding it as a phrase.
     @Test
