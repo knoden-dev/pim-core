@@ -1004,6 +1004,41 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(lookedUp).isEmpty();
     }
 
+    // Live, 2026-11-13: for a made-up village's post office, gemma4 gave "1898" and a county "based on
+    // my training data". Searched and found nothing anywhere: nothing specific from memory.
+    @Test
+    void testChat_nothingFoundAnywhere_saysSo_andGivesNothingSpecificFromMemory() {
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD,
+                        "Xyzzyburg, Ohio post office", "Xyzzyburg, Ohio post office opened"),
+                "When did the Xyzzyburg, Ohio post office open?", lookup -> java.util.List.of());
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("its sources have nothing at all about it")
+                .contains("Don't give a date, figure, name or place for it from your training data");
+    }
+
+    @Test
+    void testChat_aSourceThatCouldntBeReached_leavesMemoryToAnswer() {
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Abraham Lincoln born"),
+                "When was Abraham Lincoln born?", lookup -> { throw new IllegalStateException("offline"); });
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).doesNotContain("nothing at all about it");
+    }
+
+    @Test
+    void withWorldPassages_nothingAnywhere_overridesThePlainNotFoundNote() {
+        String strict = DefaultAiOrchestrationService.withWorldPassages("Q?", java.util.List.of(),
+                com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND, true);
+        String plain = DefaultAiOrchestrationService.withWorldPassages("Q?", java.util.List.of(),
+                com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND, false);
+
+        assertThat(strict).contains("nothing at all about it").doesNotContain("If your search tool finds the answer");
+        assertThat(plain).contains("found nothing that answers it").doesNotContain("nothing at all about it");
+    }
+
     @Test
     void testChat_aFailingWorldSource_stillAnswers() {
         var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Lewes, Delaware founded"),
