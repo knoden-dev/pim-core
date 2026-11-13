@@ -73,6 +73,10 @@ public class ModelAnswerFinder implements AnswerFinder {
             return Optional.of(check);
         } catch (RuntimeException e) {
             log.warn("Finding the answer in the sources failed ({}); answering unchecked", e.getClass().getSimpleName());
+            // Where it failed, for whoever turns this class's logging up; the message may quote the
+            // passages or the question, so it stays out of the warning (a single IllegalArgumentException
+            // in the 1.0 dry run, 2026-11-11, could not be traced from the class name alone).
+            log.debug("Answer finder failure", e);
             return Optional.empty();
         }
     }
@@ -124,7 +128,9 @@ public class ModelAnswerFinder implements AnswerFinder {
         if (sorted.subject() == null) {
             return sorted;
         }
-        Set<String> written = Set.of(singular(normalized(question)).split(" "));
+        // A set the question's repeated words fit in: Set.of threw on the second "the" of "the
+        // latest news about the James Webb Space Telescope", and the reply went out unchecked (dry run, 2026-11-11).
+        Set<String> written = Arrays.stream(singular(normalized(question)).split(" ")).collect(Collectors.toSet());
         String kept = Arrays.stream(sorted.subject().split("\\s+"))
                 .filter(word -> {
                     String plain = normalized(word);
