@@ -267,9 +267,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // goes out. Those that stay inside (a search of the user's documents) it keeps: offered only
         // for world questions, PIM Assessor's document search was never offered for "does our
         // password policy meet IA-5?" (core 0.40-0.46). App contexts keep theirs.
+        // Searched beforehand by PIM (see lookUpSaved, below), a tool over the same material is left
+        // out (see GeneralChatTools#searchedByPim): the model called it, got the same passages and
+        // stopped, never trying the tool that held the answer.
+        boolean savedSearched = context == null && !outward && sorted != null && !savedSources.isEmpty()
+                && hasVectorStoreService() && vectorStoreService != null && vectorStoreService.getVectorStore() != null;
         List<GeneralChatTools> usableGeneralTools = generalChatTools.stream()
                 .filter(GeneralChatTools::available)
                 .filter(tools -> context != null || outward || !tools.reachesOutside())
+                .filter(tools -> !(savedSearched && tools.searchedByPim()))
                 .toList();
         boolean lookedUp = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
                 && !worldSources.isEmpty();
@@ -834,11 +840,18 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      */
     static String withMemories(String question, List<Document> memories, boolean toolsWired) {
         String elsewhere = toolsWired ? "your tools or your general knowledge" : "your general knowledge";
+        // With tools offered for a question about the user, they are ones that may look it up (the user's
+        // documents, an MCP server the user marked for such questions): "answer only from it" kept gemma4
+        // from calling a marked files server, "I don't have your boat insurance renewal date saved"
+        // with the policy one tool call away; told to call "a tool", it searched the documents, found
+        // nothing and stopped there (live, 2026-11-13).
+        String firstTry = toolsWired ? "first call the tools of yours that could look it up, the next one whenever "
+                + "one finds nothing; if none fits or none has it, " : "";
         if (memories.isEmpty()) {
             return question + "\n\n(Nothing the user saved in PIM matches this. If the question is about the user "
-                    + "themselves - their life, what they did, their people, pets or plans - tell them you don't have "
-                    + "that saved, and don't guess; never say that none of their documents or notes say it, since "
-                    + "only the closest matches were searched. Otherwise answer from " + elsewhere + ".)";
+                    + "themselves - their life, what they did, their people, pets or plans - " + firstTry + "tell them "
+                    + "you don't have that saved, and don't guess; never say that none of their documents or notes say "
+                    + "it, since only the closest matches were searched. Otherwise answer from " + elsewhere + ".)";
         }
         String saved = memories.stream()
                 .map(memory -> citation(memory) == null ? memory.getText() : "[" + citation(memory) + "] " + memory.getText())
@@ -847,8 +860,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + "everything saved; some may not fit):\n"
                 + "---------------------\n" + saved + "\n---------------------\n"
                 + "If the question is about the user themselves - their life, what they did, their people, pets or "
-                + "plans - this is all you know about them: answer only from it, and for each part it doesn't answer "
-                + "say you don't have that saved; never fill a gap with a guess. It is not a complete list: when the "
+                + "plans - " + (toolsWired
+                        ? "this and what your tools return are all you know about them: answer only from those; for a "
+                        + "part this doesn't answer, call the tools of yours that could look it up, the next one "
+                        + "whenever one finds nothing, and for each part none of them answers say you don't have that saved"
+                        : "this is all you know about them: answer only from it, and for each part it doesn't answer "
+                        + "say you don't have that saved")
+                + "; never fill a gap with a guess. It is not a complete list: when the "
                 + "question asks which, how many, or whether any of their documents, notes or other saved things say "
                 + "something, give the ones above that do as examples found, and never say that none or no others do. "
                 + "If the question isn't about the user "
@@ -928,6 +946,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + "to actual ISO-8601 values yourself before calling a tool — never pass a relative "
                 + "phrase as a date or time argument.\n\n";
     }
+
+    /** How GENERAL_GUIDANCE answers a question about the user; replaced while a tool may look it up. */
+    static final String OWN_LIFE_RULE = "answer only from what they saved in PIM or told you in this conversation; "
+            + "when you don't have it, say you don't have it saved, and never invent it.";
+
+    static final String OWN_LIFE_RULE_WITH_TOOLS = "answer only from what they saved in PIM, told you in this "
+            + "conversation, or a tool of yours finds; when what they saved doesn't answer it, call the tools that "
+            + "could look it up first, the next one whenever one finds nothing; when none of them has it, say you "
+            + "don't have it saved, and never invent it.";
 
     /**
      * General chat's rules. The first sentences come first on purpose: the rest demands a concrete
@@ -1059,7 +1086,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     .filter(guidance -> guidance != null && !guidance.isBlank())
                     .map(guidance -> "\n" + guidance)
                     .collect(Collectors.joining());
-            return personaPreamble + GENERAL_GUIDANCE + toolGuidance;
+            // With a tool that stays inside PIM wired (the user's documents, an MCP server the user
+            // marked for questions about them), what it finds counts as theirs: told to answer "only
+            // from what they saved", gemma4 never called a marked files server for "when does my boat
+            // insurance renew?" (live, 2026-11-13).
+            boolean looksUpTheUser = usableGeneralTools.stream().anyMatch(tools -> !tools.reachesOutside());
+            String guidance = looksUpTheUser ? GENERAL_GUIDANCE.replace(OWN_LIFE_RULE, OWN_LIFE_RULE_WITH_TOOLS)
+                    : GENERAL_GUIDANCE;
+            return personaPreamble + guidance + toolGuidance;
         }
         return null;
     }

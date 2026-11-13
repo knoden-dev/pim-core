@@ -260,6 +260,7 @@ class DefaultAiOrchestrationServiceTest {
                 .contains("tell them you don't have that saved, and don't guess")
                 .contains("never say that none of their documents or notes say it")
                 .contains("Otherwise answer from your general knowledge.")
+                .doesNotContain("tool")
                 .doesNotContain("---");
     }
 
@@ -271,10 +272,30 @@ class DefaultAiOrchestrationServiceTest {
 
         assertThat(prompt).startsWith("What is my dog called?\n\nWhat the user saved in PIM that comes closest to this")
                 .contains("---------------------\nMy dog is a beagle named Biscuit.\n\nDentist on Thursday.\n---------------------")
-                .contains("this is all you know about them")
+                .contains("this and what your tools return are all you know about them")
+                .contains("call the tools of yours that could look it up, the next one whenever one finds nothing")
                 .contains("never fill a gap with a guess")
                 .contains("never say that none or no others do")
                 .endsWith("answer it fully from your tools or your general knowledge as usual.");
+    }
+
+    @Test
+    void withMemories_withoutTools_keepsToWhatWasSaved() {
+        String prompt = DefaultAiOrchestrationService.withMemories("What is my dog called?",
+                java.util.List.of(new org.springframework.ai.document.Document("My dog is a beagle named Biscuit.")), false);
+
+        assertThat(prompt).contains("this is all you know about them: answer only from it")
+                .doesNotContain("tool")
+                .endsWith("answer it fully from your general knowledge as usual.");
+    }
+
+    @Test
+    void withMemories_nothingSaved_withTools_triesAToolBeforeSayingItIsntSaved() {
+        String prompt = DefaultAiOrchestrationService.withMemories("When does my boat insurance renew?", java.util.List.of(), true);
+
+        assertThat(prompt).contains("first call the tools of yours that could look it up, the next one whenever one "
+                        + "finds nothing; if none fits or none has it, tell them you don't have that saved, and don't guess")
+                .contains("Otherwise answer from your tools or your general knowledge.");
     }
 
     @Test
@@ -437,7 +458,21 @@ class DefaultAiOrchestrationServiceTest {
         verify(requestSpec).tools(documents.provider());
         ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).system(system.capture());
-        assertThat(system.getValue()).contains("Search the user's documents.");
+        assertThat(system.getValue()).contains("Search the user's documents.")
+                .contains(DefaultAiOrchestrationService.OWN_LIFE_RULE_WITH_TOOLS)
+                .doesNotContain(DefaultAiOrchestrationService.OWN_LIFE_RULE);
+    }
+
+    // Live, 2026-11-13: told to answer questions about the user "only from what they saved", gemma4
+    // never called an MCP files server marked for them; with only outside tools, nothing changes.
+    @Test
+    void testChat_withOnlyOutsideTools_keepsTheOwnLifeRuleAsItWas() {
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Tokyo"),
+                "how big is Tokyo?", lookup -> java.util.List.of());
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).contains(DefaultAiOrchestrationService.OWN_LIFE_RULE)
+                .doesNotContain("a tool of yours finds");
     }
 
     // Live, 2026-11-01: asked "is our account review process enough for AC-2?", gemma4 never called
@@ -468,6 +503,44 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(user.getValue()).contains("What the user saved in PIM that comes closest to this")
                 .contains("[policy, lines 1-50] There is no scheduled review of existing accounts.");
         assertThat(reply).contains("Sources:").contains("policy, lines 1-50");
+    }
+
+    // Live, 2026-11-13: offered the document search beside an MCP vault marked for personal
+    // questions, gemma4 searched the documents (passages it already had), then stopped: 0 of 8
+    // reached the vault, which held the answer.
+    @Test
+    void testChat_aQuestionAboutTheUser_leavesOutToolsPimSearchedBeforehand_keepsTheOthers() {
+        GeneralChatTools documents = searchedByPimTools();
+        GeneralChatTools vault = insidePimTools();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(documents, vault));
+        orchestrationService.setSavedSources(java.util.List.of(wordings -> java.util.List.of()));
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null)));
+
+        orchestrationService.chat(conversationId, "When does my boat insurance renew?", null);
+
+        verify(requestSpec).tools(vault.provider());
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).doesNotContain("Search the documents yourself.");
+    }
+
+    @Test
+    void testChat_withNoSavedSource_aToolPimWouldSearchIsStillOffered() {
+        GeneralChatTools documents = searchedByPimTools();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(documents));
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null)));
+
+        orchestrationService.chat(conversationId, "When does my lease end?", null);
+
+        verify(requestSpec).tools(documents.provider());
     }
 
     @Test
@@ -1049,6 +1122,8 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(DefaultAiOrchestrationService.GENERAL_GUIDANCE)
                 .startsWith("There are two kinds of question.")
                 .contains("never invent it")
+                // replaced word for word while a tool may look the user's things up
+                .contains(DefaultAiOrchestrationService.OWN_LIFE_RULE)
                 .contains("Every other question - places, history, science, numbers, how to do things - is about the world");
     }
 
@@ -1230,6 +1305,31 @@ class DefaultAiOrchestrationServiceTest {
             @Override
             public boolean offeredInAppContexts() {
                 return offeredInAppContexts;
+            }
+        };
+    }
+
+    private static GeneralChatTools searchedByPimTools() {
+        ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
+        return new GeneralChatTools() {
+            @Override
+            public ToolCallbackProvider provider() {
+                return provider;
+            }
+
+            @Override
+            public String guidance() {
+                return "Search the documents yourself.";
+            }
+
+            @Override
+            public boolean reachesOutside() {
+                return false;
+            }
+
+            @Override
+            public boolean searchedByPim() {
+                return true;
             }
         };
     }
