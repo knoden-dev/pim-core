@@ -273,7 +273,7 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(prompt).startsWith("What is my dog called?\n\nWhat the user saved in PIM that comes closest to this")
                 .contains("---------------------\nMy dog is a beagle named Biscuit.\n\nDentist on Thursday.\n---------------------")
                 .contains("this and what your tools return are all you know about them")
-                .contains("call a tool of yours that could look it up, if one fits")
+                .contains("call the tools of yours that could look it up, the next one whenever one finds nothing")
                 .contains("never fill a gap with a guess")
                 .contains("never say that none or no others do")
                 .endsWith("answer it fully from your tools or your general knowledge as usual.");
@@ -293,8 +293,8 @@ class DefaultAiOrchestrationServiceTest {
     void withMemories_nothingSaved_withTools_triesAToolBeforeSayingItIsntSaved() {
         String prompt = DefaultAiOrchestrationService.withMemories("When does my boat insurance renew?", java.util.List.of(), true);
 
-        assertThat(prompt).contains("first call a tool of yours that could look it up, if one fits; if none does or it "
-                        + "finds nothing, tell them you don't have that saved, and don't guess")
+        assertThat(prompt).contains("first call the tools of yours that could look it up, the next one whenever one "
+                        + "finds nothing; if none fits or none has it, tell them you don't have that saved, and don't guess")
                 .contains("Otherwise answer from your tools or your general knowledge.");
     }
 
@@ -458,7 +458,21 @@ class DefaultAiOrchestrationServiceTest {
         verify(requestSpec).tools(documents.provider());
         ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).system(system.capture());
-        assertThat(system.getValue()).contains("Search the user's documents.");
+        assertThat(system.getValue()).contains("Search the user's documents.")
+                .contains(DefaultAiOrchestrationService.OWN_LIFE_RULE_WITH_TOOLS)
+                .doesNotContain(DefaultAiOrchestrationService.OWN_LIFE_RULE);
+    }
+
+    // Live, 2026-11-13: told to answer questions about the user "only from what they saved", gemma4
+    // never called an MCP files server marked for them; with only outside tools, nothing changes.
+    @Test
+    void testChat_withOnlyOutsideTools_keepsTheOwnLifeRuleAsItWas() {
+        var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Tokyo"),
+                "how big is Tokyo?", lookup -> java.util.List.of());
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).contains(DefaultAiOrchestrationService.OWN_LIFE_RULE)
+                .doesNotContain("a tool of yours finds");
     }
 
     // Live, 2026-11-01: asked "is our account review process enough for AC-2?", gemma4 never called
@@ -1070,6 +1084,8 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(DefaultAiOrchestrationService.GENERAL_GUIDANCE)
                 .startsWith("There are two kinds of question.")
                 .contains("never invent it")
+                // replaced word for word while a tool may look the user's things up
+                .contains(DefaultAiOrchestrationService.OWN_LIFE_RULE)
                 .contains("Every other question - places, history, science, numbers, how to do things - is about the world");
     }
 
