@@ -43,6 +43,18 @@ public interface GeneralChatTools {
     }
 
     /**
+     * Whether PIM already searches what these tools reach itself, through a
+     * {@link com.knoden.pim.ai.routing.SavedSource} over the same material, for every question kept
+     * inside PIM. Such tools are left out of those turns, their passages being in the prompt already:
+     * offered the user's document search beside an MCP files server marked for questions about the
+     * user, gemma4 searched the documents, got those passages again and stopped, never reaching the
+     * server that held the answer (0 of 8, 2026-11-13). False by default.
+     */
+    default boolean searchedByPim() {
+        return false;
+    }
+
+    /**
      * Whether these tools can be used right now - their backend is running. Asked on every chat
      * turn, so cache anything slow. While false, neither the tools nor their guidance reach the
      * model: a tool it can't use made it tell the user the search had failed, every time.

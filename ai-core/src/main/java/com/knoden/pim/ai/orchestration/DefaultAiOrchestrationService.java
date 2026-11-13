@@ -267,9 +267,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // goes out. Those that stay inside (a search of the user's documents) it keeps: offered only
         // for world questions, PIM Assessor's document search was never offered for "does our
         // password policy meet IA-5?" (core 0.40-0.46). App contexts keep theirs.
+        // Searched beforehand by PIM (see lookUpSaved, below), a tool over the same material is left
+        // out (see GeneralChatTools#searchedByPim): the model called it, got the same passages and
+        // stopped, never trying the tool that held the answer.
+        boolean savedSearched = context == null && !outward && sorted != null && !savedSources.isEmpty()
+                && hasVectorStoreService() && vectorStoreService != null && vectorStoreService.getVectorStore() != null;
         List<GeneralChatTools> usableGeneralTools = generalChatTools.stream()
                 .filter(GeneralChatTools::available)
                 .filter(tools -> context != null || outward || !tools.reachesOutside())
+                .filter(tools -> !(savedSearched && tools.searchedByPim()))
                 .toList();
         boolean lookedUp = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
                 && !worldSources.isEmpty();

@@ -505,6 +505,44 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(reply).contains("Sources:").contains("policy, lines 1-50");
     }
 
+    // Live, 2026-11-13: offered the document search beside an MCP vault marked for personal
+    // questions, gemma4 searched the documents (passages it already had), then stopped: 0 of 8
+    // reached the vault, which held the answer.
+    @Test
+    void testChat_aQuestionAboutTheUser_leavesOutToolsPimSearchedBeforehand_keepsTheOthers() {
+        GeneralChatTools documents = searchedByPimTools();
+        GeneralChatTools vault = insidePimTools();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(documents, vault));
+        orchestrationService.setSavedSources(java.util.List.of(wordings -> java.util.List.of()));
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null)));
+
+        orchestrationService.chat(conversationId, "When does my boat insurance renew?", null);
+
+        verify(requestSpec).tools(vault.provider());
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).doesNotContain("Search the documents yourself.");
+    }
+
+    @Test
+    void testChat_withNoSavedSource_aToolPimWouldSearchIsStillOffered() {
+        GeneralChatTools documents = searchedByPimTools();
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setGeneralChatTools(java.util.List.of(documents));
+        orchestrationService.setQuestionSorter((q, previous) -> java.util.Optional.of(
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null)));
+
+        orchestrationService.chat(conversationId, "When does my lease end?", null);
+
+        verify(requestSpec).tools(documents.provider());
+    }
+
     @Test
     void testChat_aWorldQuestion_isNeverSearchedInTheSavedSources() {
         var asked = new java.util.concurrent.atomic.AtomicInteger();
@@ -1267,6 +1305,31 @@ class DefaultAiOrchestrationServiceTest {
             @Override
             public boolean offeredInAppContexts() {
                 return offeredInAppContexts;
+            }
+        };
+    }
+
+    private static GeneralChatTools searchedByPimTools() {
+        ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
+        return new GeneralChatTools() {
+            @Override
+            public ToolCallbackProvider provider() {
+                return provider;
+            }
+
+            @Override
+            public String guidance() {
+                return "Search the documents yourself.";
+            }
+
+            @Override
+            public boolean reachesOutside() {
+                return false;
+            }
+
+            @Override
+            public boolean searchedByPim() {
+                return true;
             }
         };
     }
