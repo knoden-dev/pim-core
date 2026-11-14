@@ -36,8 +36,8 @@ import java.util.function.Function;
 /**
  * Runs an agent through Spring AI's own tool loop: the chat client's {@link ToolCallingAdvisor},
  * with Spring's tool-call limit and PIM's {@link ApprovingToolCallingManager} around it. Each
- * stretch of a run works on its own virtual thread with the profile bound, so the agent's timeout
- * holds even when the model hangs.
+ * stretch of a run works on its own virtual thread, with the caller's profile binding, so the
+ * agent's timeout holds even when the model hangs.
  */
 @Service
 public class DefaultAgentRunner extends BaseAgentRunner {
@@ -94,12 +94,18 @@ public class DefaultAgentRunner extends BaseAgentRunner {
                              Set<ToolCall> approved, Set<ToolCall> declined, Duration tookBefore,
                              Function<ChatClient, ChatClient.ChatClientRequestSpec> request) {
         ChatClient chat = ChatClient.builder(chatModel).build();
+        // The run's thread gets exactly what the caller's had: a bound profile means a remote
+        // request (ProfileContext.isRemote()), so binding one for a desktop run would make its
+        // tools treat the user's own disk as a server's.
+        String bound = ProfileContext.get();
         FutureTask<ChatResponse> work = new FutureTask<>(() -> {
             AtomicReference<ChatResponse> response = new AtomicReference<>();
-            ProfileContext.runAs(profileId, () -> response.set(request.apply(chat)
+            Runnable call = () -> response.set(request.apply(chat)
                     .tools((Object[]) agent.toolCallbacks())
                     .advisors(ToolCallingAdvisor.builder().toolCallingManager(manager).build())
-                    .call().chatResponse()));
+                    .call().chatResponse());
+            if (bound != null) ProfileContext.runAs(bound, call);
+            else call.run();
             return response.get();
         });
         long started = System.nanoTime();
