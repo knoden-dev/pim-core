@@ -6,6 +6,7 @@ import com.knoden.pim.ai.agent.AgentRun.ToolStep;
 import com.knoden.pim.ai.tools.ToolPromptBudget;
 import com.knoden.pim.events.messages.AgentMessage;
 import com.knoden.pim.profile.CurrentProfile;
+import com.knoden.pim.profile.ProfileContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -183,6 +184,35 @@ class DefaultAgentRunnerTest {
         assertThatThrownBy(() -> runner.resume(paused, Approval.yes(), AgentListener.NONE))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(toolsRan).isEmpty();
+    }
+
+    @Test
+    void toolsSeeTheCallersProfileBindingAndNoneWhenItHadNone() {
+        List<String> seen = Collections.synchronizedList(new ArrayList<>());
+        ToolCallback probe = new ToolCallback() {
+            private final ToolDefinition definition = ToolDefinition.builder().name("probe").description("probe")
+                    .inputSchema("{\"type\":\"object\",\"properties\":{}}").build();
+
+            @Override
+            public ToolDefinition getToolDefinition() {
+                return definition;
+            }
+
+            @Override
+            public String call(String toolInput) {
+                seen.add(String.valueOf(ProfileContext.get()));
+                return "\"ok\"";
+            }
+        };
+        Agent probing = Agent.named("x.probe").instructions("Probe.")
+                .tools(ToolCallbackProvider.from(probe)).freeToUse("probe").build();
+
+        model.callsTools(call("p1", "probe", "{}")).answers("desktop");
+        runner.run(probing, "Go.", AgentListener.NONE);
+        model.callsTools(call("p2", "probe", "{}")).answers("remote");
+        ProfileContext.runAs("sam", () -> runner.run(probing, "Go.", AgentListener.NONE));
+
+        assertThat(seen).as("a desktop run must not look remote").containsExactly("null", "sam");
     }
 
     @Test
