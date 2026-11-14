@@ -1,5 +1,6 @@
 package com.knoden.pim.ai.agent;
 
+import com.knoden.pim.ai.agent.AgentRun.ToolStep;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.messages.Message;
@@ -26,8 +27,10 @@ import java.util.Set;
  * decision, none of that round runs and {@link ApprovalNeeded} carries the turn to the runner.
  * A declined call doesn't run either; the model is told so in its place.
  *
- * <p>Decisions match a call by its whole {@link ToolCall} (id, name and arguments), since local
- * models' tool calls don't always carry a usable id.
+ * <p>It sits inside Spring AI's own tool loop ({@code ToolCallingAdvisor}) and leaves running the
+ * tools, and counting them against the call limit, to Spring's manager it wraps. Decisions match a
+ * call by its whole {@link ToolCall} (id, name and arguments), since local models' tool calls
+ * don't always carry a usable id. One instance serves one stretch of one run.
  */
 final class ApprovingToolCallingManager implements ToolCallingManager {
 
@@ -37,17 +40,20 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
     private final Set<String> freeToUse;
     private final Set<ToolCall> approved;
     private final Set<ToolCall> declined;
+    private final AgentListener listener;
+    private final List<ToolStep> steps = new ArrayList<>();
 
     ApprovingToolCallingManager(ToolCallingManager delegate, Set<String> freeToUse) {
-        this(delegate, freeToUse, Set.of(), Set.of());
+        this(delegate, freeToUse, Set.of(), Set.of(), AgentListener.NONE);
     }
 
-    private ApprovingToolCallingManager(ToolCallingManager delegate, Set<String> freeToUse,
-                                        Set<ToolCall> approved, Set<ToolCall> declined) {
+    ApprovingToolCallingManager(ToolCallingManager delegate, Set<String> freeToUse,
+                                Set<ToolCall> approved, Set<ToolCall> declined, AgentListener listener) {
         this.delegate = delegate;
         this.freeToUse = Set.copyOf(freeToUse);
         this.approved = Set.copyOf(approved);
         this.declined = Set.copyOf(declined);
+        this.listener = listener;
     }
 
     /** The same manager, also knowing the user's answer on the calls a pause waited for. */
@@ -56,7 +62,12 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
         allApproved.addAll(approvedCalls);
         Set<ToolCall> allDeclined = new HashSet<>(declined);
         allDeclined.addAll(declinedCalls);
-        return new ApprovingToolCallingManager(delegate, freeToUse, allApproved, allDeclined);
+        return new ApprovingToolCallingManager(delegate, freeToUse, allApproved, allDeclined, listener);
+    }
+
+    /** The calls this manager handled, in order: those that ran and those declined. */
+    List<ToolStep> steps() {
+        return List.copyOf(steps);
     }
 
     @Override
@@ -80,6 +91,7 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
         List<ToolCall> runs = asked.getToolCalls().stream().filter(this::mayRun).toList();
         Map<ToolCall, ToolResponse> answered = new HashMap<>();
         if (!runs.isEmpty()) {
+            runs.forEach(call -> listener.toolRunning(call.name()));
             AssistantMessage onlyRuns = asked.mutate().toolCalls(runs).build();
             ToolExecutionResult ran = delegate.executeToolCalls(prompt,
                     ChatResponse.builder().generations(List.of(new Generation(onlyRuns))).build());
@@ -88,9 +100,12 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
             for (int i = 0; i < runs.size(); i++) answered.put(runs.get(i), responses.get(i));
         }
 
-        List<ToolResponse> inOrder = asked.getToolCalls().stream()
-                .map(call -> answered.getOrDefault(call, new ToolResponse(call.id(), call.name(), DECLINED)))
-                .toList();
+        List<ToolResponse> inOrder = new ArrayList<>();
+        for (ToolCall call : asked.getToolCalls()) {
+            ToolResponse response = answered.get(call);
+            steps.add(new ToolStep(call.name(), response != null));
+            inOrder.add(response != null ? response : new ToolResponse(call.id(), call.name(), DECLINED));
+        }
         List<Message> history = new ArrayList<>(prompt.getInstructions());
         history.add(asked);
         history.add(ToolResponseMessage.builder().responses(inOrder).build());
