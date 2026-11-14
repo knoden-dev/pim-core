@@ -24,6 +24,7 @@ class ClientRequestTest {
     void serverSideFactsAndInternalCommandsAreNot() {
         List<Class<?>> internal = List.of(
                 AiMessage.Summarize.class, AiMessage.ExtractResponse.class,
+                AgentMessage.RunFinished.class,
                 ClientSessionMessage.Started.class,
                 ProfileMessage.Suspended.class, ProfileMessage.Resumed.class,
                 StorageMessage.AiConversationSaveCommand.class,
