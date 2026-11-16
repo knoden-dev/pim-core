@@ -83,6 +83,9 @@ subprojects {
         listOf("implementation", "testImplementation").forEach { configuration ->
             configuration(platform("com.fasterxml.jackson:jackson-bom:2.21.7"))
             configuration(platform("tools.jackson:jackson-bom:3.1.7"))
+            // Netty above Spring Boot 4.1.1's 4.2.17, which has CVE-2026-89044 (fixed in 4.2.18).
+            // Drop this once Spring Boot's BOM carries a fixed Netty.
+            configuration(platform("io.netty:netty-bom:4.2.20.Final"))
         }
         "implementation"(bom)
         "annotationProcessor"(bom)
