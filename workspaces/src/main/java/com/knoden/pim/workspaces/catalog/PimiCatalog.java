@@ -6,6 +6,8 @@ import com.knoden.pim.workspaces.WorkspaceManifest;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -48,6 +50,9 @@ import java.util.regex.Pattern;
  * workspace.household.name=Household
  * workspace.household.description=Money, dates and people at home
  * workspace.household.pimis=finance, calendar, contacts
+ * edition.desktop.version=0.93.0
+ * edition.desktop.note=A security fix for the network library
+ * edition.desktop.download=https://gitlab.com/knoden/pim-desktop/-/releases/permalink/latest
  * </pre>
  * {@code name}, {@code version}, {@code sha256} and {@code file} are required for every pimi; the
  * rest may be absent (blank). {@code version} and the {@code core-min}/{@code core-max} pim-core
@@ -63,6 +68,10 @@ import java.util.regex.Pattern;
  * new person can begin with, every one of them offered in the same catalog. A starter listing more
  * pimis than a workspace holds ({@link WorkspaceManifest#MAX_PIMIS}) isn't offered: an older
  * catalog could have one, and refusing the whole signed catalog for it would cost every update.
+ * An {@code edition.<id>} is the newest release of a PIM edition ({@code desktop},
+ * {@code multiuser}), so an edition can tell its people a newer one is out ({@link Edition}):
+ * {@code version} is required, {@code note} says in one line what it brings, {@code download} is
+ * an {@code https} page to get it from.
  * Keys this version doesn't know are ignored, so later catalogs can add fields.
  */
 public final class PimiCatalog {
@@ -70,6 +79,7 @@ public final class PimiCatalog {
     static final String FORMAT = "1";
     private static final Pattern PIMI_KEY = Pattern.compile("^pimi\\.([^.]+)\\.([a-z0-9-]+)$");
     private static final Pattern STARTER_KEY = Pattern.compile("^workspace\\.([^.]+)\\.([a-z0-9-]+)$");
+    private static final Pattern EDITION_KEY = Pattern.compile("^edition\\.([^.]+)\\.([a-z0-9-]+)$");
     private static final Pattern VALID_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$");
     private static final Pattern SHA256_HEX = Pattern.compile("^[0-9a-fA-F]{64}$");
 
@@ -133,14 +143,29 @@ public final class PimiCatalog {
         }
     }
 
+    /**
+     * The newest release of a PIM edition. {@code note} is blank or one line; {@code download} is
+     * blank or an {@code https} URI.
+     */
+    public record Edition(String id, String version, String note, String download) {
+
+        /** True if this release is newer than {@code running}, the edition's own release version. */
+        public boolean isNewerThan(String running) {
+            return PimiVersions.isNewer(version, running);
+        }
+    }
+
     private final long sequence;
     private final Map<String, Entry> pimis;
     private final Map<String, Starter> starters;
+    private final Map<String, Edition> editions;
 
-    private PimiCatalog(long sequence, Map<String, Entry> pimis, Map<String, Starter> starters) {
+    private PimiCatalog(long sequence, Map<String, Entry> pimis, Map<String, Starter> starters,
+                        Map<String, Edition> editions) {
         this.sequence = sequence;
         this.pimis = Collections.unmodifiableMap(pimis);
         this.starters = Collections.unmodifiableMap(starters);
+        this.editions = Collections.unmodifiableMap(editions);
     }
 
     public long sequence() {
@@ -159,6 +184,11 @@ public final class PimiCatalog {
     /** The starter workspaces offered, by id, in id order; empty if the catalog offers none. */
     public Map<String, Starter> starters() {
         return starters;
+    }
+
+    /** The newest release of edition {@code id} the catalog names, if it names one. */
+    public Optional<Edition> edition(String id) {
+        return Optional.ofNullable(editions.get(id));
     }
 
     /**
@@ -181,14 +211,18 @@ public final class PimiCatalog {
 
         TreeSet<String> ids = new TreeSet<>();
         TreeSet<String> starterIds = new TreeSet<>();
+        TreeSet<String> editionIds = new TreeSet<>();
         for (String key : properties.stringPropertyNames()) {
             Matcher pimi = PIMI_KEY.matcher(key);
             Matcher starter = STARTER_KEY.matcher(key);
+            Matcher edition = EDITION_KEY.matcher(key);
             if (pimi.matches()) {
                 ids.add(pimi.group(1));
             } else if (starter.matches()) {
                 starterIds.add(starter.group(1));
-            } else if (key.startsWith("pimi.") || key.startsWith("workspace.")) {
+            } else if (edition.matches()) {
+                editionIds.add(edition.group(1));
+            } else if (key.startsWith("pimi.") || key.startsWith("workspace.") || key.startsWith("edition.")) {
                 throw new PimiCatalogException("The catalog has a malformed key: " + key);
             }
         }
@@ -203,7 +237,36 @@ public final class PimiCatalog {
                 starters.put(id, starter);
             }
         }
-        return new PimiCatalog(sequence, pimis, starters);
+        Map<String, Edition> editions = new LinkedHashMap<>();
+        for (String id : editionIds) {
+            editions.put(id, edition(id, properties));
+        }
+        return new PimiCatalog(sequence, pimis, starters, editions);
+    }
+
+    private static Edition edition(String id, Properties properties) {
+        if (!VALID_ID.matcher(id).matches()) {
+            throw new PimiCatalogException("The catalog names an invalid edition id: " + id);
+        }
+        String prefix = "edition." + id + ".";
+        String version = properties.getProperty(prefix + "version", "").strip();
+        if (!PimiVersions.isVersion(version) || version.contains("-")) {
+            throw new PimiCatalogException("The catalog's version for edition '" + id + "' isn't a release version: " + version);
+        }
+        String download = properties.getProperty(prefix + "download", "").strip();
+        if (!download.isEmpty() && !isHttps(download)) {
+            throw new PimiCatalogException("The catalog's download for edition '" + id + "' isn't an https address");
+        }
+        return new Edition(id, version, properties.getProperty(prefix + "note", "").strip(), download);
+    }
+
+    private static boolean isHttps(String address) {
+        try {
+            URI uri = new URI(address);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && !uri.getHost().isBlank();
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     private static Starter starter(String id, Properties properties, Map<String, Entry> pimis) {
