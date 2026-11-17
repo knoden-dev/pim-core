@@ -57,6 +57,25 @@ class PimiCatalogVerifierTest {
     }
 
     @Test
+    void anEditionsNewestRelease_isRead_andComparedWithTheOneRunning() {
+        byte[] bytes = catalog(5, entry("diary", HASH),
+                "edition.desktop.version=0.93.0", "edition.desktop.note=A security fix",
+                "edition.desktop.download=https://gitlab.com/knoden/pim-desktop/-/releases/permalink/latest",
+                "edition.desktop.later-field=ignored", "edition.multiuser.version=0.3.31");
+
+        PimiCatalog verified = new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
+
+        PimiCatalog.Edition desktop = verified.edition("desktop").orElseThrow();
+        assertThat(desktop.note()).isEqualTo("A security fix");
+        assertThat(desktop.download()).startsWith("https://gitlab.com/");
+        assertThat(desktop.isNewerThan("0.92.0")).isTrue();
+        assertThat(desktop.isNewerThan("0.93.0")).isFalse();
+        assertThat(desktop.isNewerThan("0.94.0")).isFalse();
+        assertThat(verified.edition("multiuser").orElseThrow().note()).isEmpty();
+        assertThat(verified.edition("gov")).isEmpty();
+    }
+
+    @Test
     void aStarterListingMoreThanAWorkspaceHolds_isNotOffered_theCatalogStillVerifies() {
         byte[] bytes = catalog(4, entry("a", HASH), entry("b", HASH), entry("c", HASH), entry("d", HASH),
                 entry("e", HASH), entry("f", HASH), entry("g", HASH), entry("h", HASH),
@@ -167,6 +186,14 @@ class PimiCatalogVerifierTest {
                 catalog(1, entry("diary", HASH), "workspace.home.name=Home", "workspace.home.pimis=diary, mail"),
                 catalog(1, entry("diary", HASH), "workspace.bad/id.name=Home", "workspace.bad/id.pimis=diary"),
                 catalog(1, entry("diary", HASH), "workspace.home=oops"),
+                catalog(1, entry("diary", HASH), "edition.desktop.note=no version"),
+                catalog(1, entry("diary", HASH), "edition.desktop.version=0.93.0-SNAPSHOT"),
+                catalog(1, entry("diary", HASH), "edition.desktop.version=0.93.0",
+                        "edition.desktop.download=http://example.com/pim.deb"),
+                catalog(1, entry("diary", HASH), "edition.desktop.version=0.93.0",
+                        "edition.desktop.download=javascript:alert(1)"),
+                catalog(1, entry("diary", HASH), "edition.bad/id.version=0.93.0"),
+                catalog(1, entry("diary", HASH), "edition.desktop=oops"),
                 ("catalog.format=2\ncatalog.sequence=1\n").getBytes(StandardCharsets.UTF_8),
                 new byte[]{'c', 'a', 't', (byte) 0xff});
 
