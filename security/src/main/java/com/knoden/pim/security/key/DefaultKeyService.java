@@ -62,6 +62,9 @@ public class DefaultKeyService implements KeyService {
      *                               Javadoc)
      * @throws IllegalArgumentException if required parameters are null or invalid
      */
+    // Marked: with changePassword's private constructor beside it, Spring can't otherwise tell
+    // which one to use and asked for a default one (PIM Desktop failed to start, 2026-11-18).
+    @org.springframework.beans.factory.annotation.Autowired
     public DefaultKeyService(
             @NonNull KeyStore keyStore,
             @NonNull CryptoService cryptoService,
