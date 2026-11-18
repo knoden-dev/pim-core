@@ -38,6 +38,18 @@ class NonSecureModeTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    /** No well-known fallback ("changeit" before): an unset password must stop the keystore opening. */
+    @Test
+    void getKeyStorePassword_noPasswordConfigured_throwsNamingTheSetting() {
+        for (String unset : new String[] {null, "", "  "}) {
+            NonSecureMode nonSecureMode = new NonSecureMode(unset);
+
+            assertThatThrownBy(() -> nonSecureMode.getKeyStorePassword(null, cryptoService))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("pim.security.keystore.password");
+        }
+    }
+
     @Test
     void logInitialization_nullLogger_throws() {
         NonSecureMode nonSecureMode = new NonSecureMode("configured-password");
