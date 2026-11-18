@@ -67,7 +67,7 @@ public class SecurityConfiguration {
             // directory tree under the process's working directory instead of ~/.pim/keystore.p12.
             @Value("${pim.security.keystore.path:file:${user.home}/.pim/keystore.p12}") Path keystoreFilePath,
             byte[] keyStorePasswordBytes,
-            // A password the file may still be on (PIM Desktop before 0.93: "changeit"): one that
+            // A password the file may still be on (PIM Desktop before 0.92.2: "changeit"): one that
             // opens it is replaced by keyStorePasswordBytes, secrets included, before it's loaded.
             @Value("${pim.security.keystore.previous-password:}") @Nullable String previousPassword,
             CryptoService cryptoService) {
