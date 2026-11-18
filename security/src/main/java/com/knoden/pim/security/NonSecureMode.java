@@ -14,6 +14,12 @@ import java.nio.charset.StandardCharsets;
  * Uses the configured keystore password directly without additional derivation.
  * This mode is appropriate for single-user environments where the keystore
  * provides basic encryption without requiring additional password management.
+ * <p>
+ * There is no built-in password: a well-known default (it was "changeit") protects nothing, so
+ * each edition must set {@code pim.security.keystore.password} (or {@code PIM_KEYSTORE_PASSWORD}),
+ * typically to a random one it makes at install time and keeps owner-only. Without one, opening the
+ * keystore fails with a message naming the setting; editions with the keystore off
+ * ({@code pim.security.keystore.enabled=false}) never ask for it.
  *
  * Thread-safety: This implementation is thread-safe as it maintains only
  * immutable state and uses thread-safe dependencies.
@@ -30,8 +36,8 @@ public class NonSecureMode implements SecurityMode {
      * @param keystorePassword the password from application configuration
      */
     public NonSecureMode(
-            @Value("${pim.security.keystore.password:${PIM_KEYSTORE_PASSWORD:changeit}}") String keystorePassword) {
-        this.keystorePassword = keystorePassword;
+            @Value("${pim.security.keystore.password:${PIM_KEYSTORE_PASSWORD:}}") @Nullable String keystorePassword) {
+        this.keystorePassword = keystorePassword == null ? "" : keystorePassword;
         log.debug("Initialized NonSecureMode with configured keystore password");
     }
 
@@ -44,6 +50,7 @@ public class NonSecureMode implements SecurityMode {
      * @param cryptoService not used in this mode but validated for consistency
      * @return the configured keystore password as UTF-8 bytes
      * @throws IllegalArgumentException if cryptoService is null
+     * @throws IllegalStateException if no keystore password is configured
      */
     @Override
     public byte[] getKeyStorePassword(@Nullable String masterPassword,
@@ -51,6 +58,10 @@ public class NonSecureMode implements SecurityMode {
         if (cryptoService == null) {
             log.error("CryptoService cannot be null");
             throw new IllegalArgumentException("CryptoService cannot be null");
+        }
+        if (keystorePassword.isBlank()) {
+            throw new IllegalStateException("No keystore password: set pim.security.keystore.password"
+                    + " (or PIM_KEYSTORE_PASSWORD), or pim.security.keystore.enabled=false");
         }
 
         log.debug("Using configured keystore password");

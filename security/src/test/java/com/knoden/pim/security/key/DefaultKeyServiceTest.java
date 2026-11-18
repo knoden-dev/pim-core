@@ -146,4 +146,61 @@ class DefaultKeyServiceTest {
 
         assertEquals("bot123:ABC", new DefaultKeyService(reloaded, reversing, mode, file, password).getSecret("im.token"));
     }
+
+    /** Encryption that only the same key undoes: the ciphertext carries the key it was made with. */
+    private static CryptoService keyBound() {
+        CryptoService crypto = mock(CryptoService.class);
+        when(crypto.generateSalt()).thenReturn("test-salt");
+        when(crypto.encryptText(anyString(), anyString())).thenAnswer(inv -> Base64.getEncoder()
+                .encodeToString((inv.getArgument(1) + "|" + inv.getArgument(0)).getBytes()));
+        when(crypto.decryptText(anyString(), anyString())).thenAnswer(inv -> {
+            String plain = new String(Base64.getDecoder().decode((String) inv.getArgument(0)));
+            String prefix = inv.getArgument(1) + "|";
+            if (!plain.startsWith(prefix)) {
+                throw new IllegalStateException("wrong key");
+            }
+            return plain.substring(prefix.length());
+        });
+        return crypto;
+    }
+
+    /** PIM Desktop's key stores were on "changeit": moving one to a new password must keep its
+     * secrets readable under the new one (they're encrypted with the store password as well). */
+    @Test
+    void changePassword_movesSecretsToTheNewPassword() throws Exception {
+        CryptoService crypto = keyBound();
+        SecurityMode mode = mock(SecurityMode.class);
+        Path file = tempDir.resolve("move.p12");
+        byte[] legacy = "changeit".getBytes();
+        byte[] next = "a-random-new-password".getBytes();
+        KeyStore first = KeyStore.getInstance("PKCS12");
+        first.load(null, null);
+        new DefaultKeyService(first, crypto, mode, file, legacy).storeSecret("ai.key", "sk-123");
+
+        assertTrue(DefaultKeyService.changePassword(file, legacy, next, crypto));
+
+        KeyStore reloaded = KeyStore.getInstance("PKCS12");
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(file)) {
+            reloaded.load(in, new String(next).toCharArray());
+        }
+        assertEquals("sk-123", new DefaultKeyService(reloaded, crypto, mode, file, next).getSecret("ai.key"));
+        assertFalse(java.nio.file.Files.exists(tempDir.resolve("move.p12.new")));
+        // And it no longer opens with the old one.
+        assertFalse(DefaultKeyService.changePassword(file, legacy, next, crypto));
+    }
+
+    @Test
+    void changePassword_wrongOrNoFile_changesNothing() throws Exception {
+        CryptoService crypto = keyBound();
+        Path file = tempDir.resolve("other.p12");
+        assertFalse(DefaultKeyService.changePassword(file, "a".getBytes(), "b".getBytes(), crypto));
+
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        store.load(null, null);
+        new DefaultKeyService(store, crypto, mock(SecurityMode.class), file, "own".getBytes()).storeSecret("k", "v");
+        byte[] before = java.nio.file.Files.readAllBytes(file);
+
+        assertFalse(DefaultKeyService.changePassword(file, "changeit".getBytes(), "b".getBytes(), crypto));
+        assertArrayEquals(before, java.nio.file.Files.readAllBytes(file));
+    }
 }
