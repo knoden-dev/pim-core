@@ -21,6 +21,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import java.time.Clock;
 import java.time.Duration;
 
 @Configuration
@@ -99,6 +100,22 @@ public class AiConfiguration {
     @Value("${pim.ai.user-keys.model:}")
     private String userKeysModel;
 
+    @Value("${pim.ai.limit.per-person-per-day:0}")
+    private int perPersonPerDay;
+
+    @Value("${pim.ai.limit.total-per-day:0}")
+    private int totalPerDay;
+
+    /** Today's AI requests against the edition's limits, or the configured ones (none by default). */
+    @Bean
+    public AiUsageCounter aiUsageCounter(ObjectProvider<AiUsageLimits> edition) {
+        AiUsageLimits limits = edition.getIfAvailable(() -> new AiUsageLimits() {
+            @Override public int perPersonPerDay() { return perPersonPerDay; }
+            @Override public int totalPerDay() { return totalPerDay; }
+        });
+        return new AiUsageCounter(limits, Clock.systemDefaultZone());
+    }
+
     @Bean
     public OllamaApi ollamaApi() {
         ClientHttpRequestFactory requestFactory = ClientHttpRequestFactoryBuilder.detect()
@@ -127,14 +144,16 @@ public class AiConfiguration {
     @ConditionalOnProperty(name = "pim.ai.backend.type", havingValue = "HOSTED", matchIfMissing = true)
     @Primary
     @Bean
-    public ChatModel chatModel(OllamaApi ollamaApi, ChatModelChoice chatModelChoice, ObjectProvider<UserAiKeys> userAiKeys) {
+    public ChatModel chatModel(OllamaApi ollamaApi, ChatModelChoice chatModelChoice, ObjectProvider<UserAiKeys> userAiKeys,
+                               AiUsageCounter usage) {
         ChatModel local = new ChosenModelChatModel(OllamaChatModel.builder()
                 .ollamaApi(ollamaApi)
                 .options(OllamaChatOptions.builder().model(model).numPredict(numPredict)
                         .temperature(temperature).numCtx(numCtx).build())
                 .build(), chatModelChoice);
         // getObject: turned on with nowhere to keep keys is a refused start, not a silent "off".
-        return userKeysEnabled ? UserKeyChatModel.forService(local, userKeysBaseUrl, userKeysModel, userAiKeys.getObject()) : local;
+        return new LimitedChatModel(userKeysEnabled
+                ? UserKeyChatModel.forService(local, userKeysBaseUrl, userKeysModel, userAiKeys.getObject()) : local, usage);
     }
 
     /**
@@ -147,15 +166,15 @@ public class AiConfiguration {
     @ConditionalOnProperty(name = "pim.ai.backend.type", havingValue = "REMOTE")
     @Primary
     @Bean
-    public ChatModel remoteChatModel(ObjectProvider<RemoteAiKey> remoteAiKey) {
+    public ChatModel remoteChatModel(ObjectProvider<RemoteAiKey> remoteAiKey, AiUsageCounter usage) {
         // Every request on the configured remote model: apps name local Ollama models (RemoteModelChatModel).
-        return new RemoteModelChatModel(OpenAiChatModel.builder()
+        return new LimitedChatModel(new RemoteModelChatModel(OpenAiChatModel.builder()
                 .options(OpenAiChatOptions.builder()
                         .baseUrl(remoteBaseUrl)
                         .apiKey(remoteKey(remoteApiKey, remoteAiKey.getIfAvailable()))
                         .model(remoteModel)
                         .build())
-                .build());
+                .build()), usage);
     }
 
     /** The configured key when there is one, else the edition's saved one (see RemoteAiKey), else none. */
