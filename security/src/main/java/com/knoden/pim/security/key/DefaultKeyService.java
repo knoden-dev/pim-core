@@ -40,6 +40,8 @@ import java.util.stream.Collectors;
 public class DefaultKeyService implements KeyService {
     private static final Logger log = LoggerFactory.getLogger(DefaultKeyService.class);
 
+    private static final String KEYSTORE_TYPE = "PKCS12";
+
     private final KeyStore keyStore;
     private final CryptoService cryptoService;
     private final byte[] keyStorePasswordBytes;
@@ -67,9 +69,17 @@ public class DefaultKeyService implements KeyService {
             @Value("${pim.security.keystore.path:file:${user.home}/.pim/keystore.p12}") @NonNull Path keystorePath,
             @NonNull byte[] keyStorePasswordBytes) {
 
+        this(keyStore, cryptoService, keystorePath, keyStorePasswordBytes);
+        if (securityMode == null) throw new IllegalArgumentException("SecurityMode cannot be null");
+
+        securityMode.logInitialization(log);
+        log.info("KeyService initialized with keystore: {}", keystorePath);
+    }
+
+    private DefaultKeyService(KeyStore keyStore, CryptoService cryptoService, Path keystorePath,
+                              byte[] keyStorePasswordBytes) {
         if (keyStore == null) throw new IllegalArgumentException("KeyStore cannot be null");
         if (cryptoService == null) throw new IllegalArgumentException("CryptoService cannot be null");
-        if (securityMode == null) throw new IllegalArgumentException("SecurityMode cannot be null");
         if (keystorePath == null) throw new IllegalArgumentException("KeystorePath cannot be null");
         if (keyStorePasswordBytes == null) throw new IllegalArgumentException("KeyStorePasswordBytes cannot be null");
 
@@ -77,9 +87,78 @@ public class DefaultKeyService implements KeyService {
         this.cryptoService = cryptoService;
         this.keyStorePasswordBytes = keyStorePasswordBytes;
         this.keystorePath = keystorePath;
+    }
 
-        securityMode.logInitialization(log);
-        log.info("KeyService initialized with keystore: {}", keystorePath);
+    /**
+     * Moves the key store file at {@code file} from password {@code from} to {@code to}. The
+     * secrets in it are re-encrypted too, since each is encrypted with a key made from the store's
+     * password as well as kept under it; other key entries and certificates are carried over. The
+     * new file is written beside the old one, owner only, and then moved over it, so a stop half
+     * way leaves the old file as it was.
+     *
+     * @return false, changing nothing, when {@code from} doesn't open the file (or there is none)
+     */
+    public static boolean changePassword(@NonNull Path file, byte @NonNull [] from, byte @NonNull [] to,
+                                         @NonNull CryptoService cryptoService) throws KeyStoreException {
+        char[] fromChars = new String(from, StandardCharsets.UTF_8).toCharArray();
+        char[] toChars = new String(to, StandardCharsets.UTF_8).toCharArray();
+        Path temporary = file.resolveSibling(file.getFileName() + ".new");
+        try {
+            if (!java.nio.file.Files.exists(file)) {
+                return false;
+            }
+            KeyStore old = KeyStore.getInstance(KEYSTORE_TYPE);
+            try (java.io.InputStream in = java.nio.file.Files.newInputStream(file)) {
+                old.load(in, fromChars);
+            } catch (java.io.IOException notThisPassword) {
+                return false;
+            }
+            DefaultKeyService reading = new DefaultKeyService(old, cryptoService, file, from);
+            KeyStore next = KeyStore.getInstance(KEYSTORE_TYPE);
+            next.load(null, toChars);
+            java.nio.file.Files.deleteIfExists(temporary);
+            java.nio.file.Files.createFile(temporary);
+            ownerOnly(temporary);
+            DefaultKeyService writing = new DefaultKeyService(next, cryptoService, temporary, to);
+            for (String alias : Collections.list(old.aliases())) {
+                if (old.isCertificateEntry(alias)) {
+                    next.setCertificateEntry(alias, old.getCertificate(alias));
+                    continue;
+                }
+                Key key = old.getKey(alias, fromChars);
+                if (key instanceof SecretData || reading.storedSecret(key.getEncoded()).isPresent()) {
+                    writing.storeSecret(alias, reading.getSecret(alias));
+                } else {
+                    next.setKeyEntry(alias, key, toChars, old.getCertificateChain(alias));
+                }
+            }
+            writing.persistKeyStore();
+            try {
+                java.nio.file.Files.move(temporary, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(temporary, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            log.info("Key store moved to its new password: {}", file);
+            return true;
+        } catch (java.io.IOException | java.security.GeneralSecurityException e) {
+            throw new KeyStoreException("Failed to change the key store's password", e);
+        } finally {
+            Arrays.fill(fromChars, '\0');
+            Arrays.fill(toChars, '\0');
+            try {
+                java.nio.file.Files.deleteIfExists(temporary);
+            } catch (java.io.IOException ignored) {
+                // Only a leftover beside the key store; the next change deletes it first.
+            }
+        }
+    }
+
+    private static void ownerOnly(Path file) throws java.io.IOException {
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            java.nio.file.Files.setPosixFilePermissions(file,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        }
     }
 
     @Override

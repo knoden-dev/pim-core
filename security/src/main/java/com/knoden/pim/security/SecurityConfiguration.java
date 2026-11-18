@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.security.KeyStore;
+import com.knoden.pim.security.key.DefaultKeyService;
 
 @Configuration
 public class SecurityConfiguration {
@@ -65,7 +66,11 @@ public class SecurityConfiguration {
             // as a literal relative path segment and silently created a "./file:/home/.../keystore.p12"
             // directory tree under the process's working directory instead of ~/.pim/keystore.p12.
             @Value("${pim.security.keystore.path:file:${user.home}/.pim/keystore.p12}") Path keystoreFilePath,
-            byte[] keyStorePasswordBytes) {
+            byte[] keyStorePasswordBytes,
+            // A password the file may still be on (PIM Desktop before 0.93: "changeit"): one that
+            // opens it is replaced by keyStorePasswordBytes, secrets included, before it's loaded.
+            @Value("${pim.security.keystore.previous-password:}") @Nullable String previousPassword,
+            CryptoService cryptoService) {
 
         if (keystoreFilePath == null) {
             throw new IllegalArgumentException("Keystore path must be specified");
@@ -84,12 +89,16 @@ public class SecurityConfiguration {
 
             if (Files.exists(keystoreFilePath)) {
                 log.debug("Loading existing keystore from: {}", keystoreFilePath);
-                try (FileInputStream fis = new FileInputStream(keystoreFilePath.toFile())) {
-                    keyStore.load(fis, password);
-                } catch (Exception e) {
-                    // Let's log the exact error
-                    log.error("Failed to load keystore: {}", e.getMessage());
-                    throw e;
+                try {
+                    load(keyStore, keystoreFilePath, password);
+                } catch (java.io.IOException wrongPassword) {
+                    if (previousPassword == null || previousPassword.isEmpty()
+                            || !DefaultKeyService.changePassword(keystoreFilePath,
+                                    previousPassword.getBytes(StandardCharsets.UTF_8), keyStorePasswordBytes, cryptoService)) {
+                        log.error("Failed to load keystore: {}", wrongPassword.getMessage());
+                        throw wrongPassword;
+                    }
+                    load(keyStore, keystoreFilePath, password);
                 }
             } else {
                 log.debug("Creating new keystore at: {}", keystoreFilePath);
@@ -106,6 +115,12 @@ public class SecurityConfiguration {
         } catch (Exception e) {
             log.error("Failed to setup keystore with error: {}", e.getMessage(), e);
             throw new IllegalStateException("Failed to setup keystore", e);
+        }
+    }
+
+    private static void load(KeyStore keyStore, Path file, char[] password) throws Exception {
+        try (FileInputStream fis = new FileInputStream(file.toFile())) {
+            keyStore.load(fis, password);
         }
     }
 

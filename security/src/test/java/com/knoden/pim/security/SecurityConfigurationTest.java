@@ -37,13 +37,13 @@ class SecurityConfigurationTest {
         String masterPassword = "correct-horse-battery-staple";
 
         KeyStore firstBoot = configuration.keyStore(keystorePath,
-                configuration.keyStorePasswordBytes(secureMode, cryptoService, masterPassword));
+                configuration.keyStorePasswordBytes(secureMode, cryptoService, masterPassword), null, cryptoService);
         assertThat(firstBoot).isNotNull();
 
         // Simulate a restart: a brand new keyStore() bean call, deriving the password from
         // scratch again, against the same file the first call already wrote to disk.
         KeyStore secondBoot = configuration.keyStore(keystorePath,
-                configuration.keyStorePasswordBytes(secureMode, cryptoService, masterPassword));
+                configuration.keyStorePasswordBytes(secureMode, cryptoService, masterPassword), null, cryptoService);
         assertThat(secondBoot).isNotNull();
         assertThat(secondBoot.getType()).isEqualTo("PKCS12");
     }
@@ -54,11 +54,11 @@ class SecurityConfigurationTest {
         SecurityMode secureMode = new SecureMode();
 
         configuration.keyStore(keystorePath,
-                configuration.keyStorePasswordBytes(secureMode, cryptoService, "correct-horse-battery-staple"));
+                configuration.keyStorePasswordBytes(secureMode, cryptoService, "correct-horse-battery-staple"), null, cryptoService);
 
         assertThatThrownBy(() ->
                 configuration.keyStore(keystorePath,
-                        configuration.keyStorePasswordBytes(secureMode, cryptoService, "a-different-password")))
+                        configuration.keyStorePasswordBytes(secureMode, cryptoService, "a-different-password"), null, cryptoService))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -68,12 +68,37 @@ class SecurityConfigurationTest {
         SecurityMode nonSecureMode = new NonSecureMode("configured-keystore-password");
 
         KeyStore firstBoot = configuration.keyStore(keystorePath,
-                configuration.keyStorePasswordBytes(nonSecureMode, cryptoService, null));
+                configuration.keyStorePasswordBytes(nonSecureMode, cryptoService, null), null, cryptoService);
         assertThat(firstBoot).isNotNull();
 
         KeyStore secondBoot = configuration.keyStore(keystorePath,
-                configuration.keyStorePasswordBytes(nonSecureMode, cryptoService, null));
+                configuration.keyStorePasswordBytes(nonSecureMode, cryptoService, null), null, cryptoService);
         assertThat(secondBoot).isNotNull();
+    }
+
+    /** A key store on the previous password opens under the new one, and only once on the old. */
+    @Test
+    void keyStore_onThePreviousPassword_movesToTheConfiguredOne() {
+        Path keystorePath = tempDir.resolve("legacy.p12");
+        configuration.keyStore(keystorePath,
+                configuration.keyStorePasswordBytes(new NonSecureMode("changeit"), cryptoService, null), null, cryptoService);
+        byte[] next = configuration.keyStorePasswordBytes(new NonSecureMode("new-random"), cryptoService, null);
+
+        assertThat(configuration.keyStore(keystorePath, next, "changeit", cryptoService)).isNotNull();
+        // Moved: the new password opens it with no previous one named.
+        assertThat(configuration.keyStore(keystorePath, next, null, cryptoService)).isNotNull();
+    }
+
+    @Test
+    void keyStore_neitherPassword_stillFails() {
+        Path keystorePath = tempDir.resolve("other.p12");
+        configuration.keyStore(keystorePath,
+                configuration.keyStorePasswordBytes(new NonSecureMode("its-own"), cryptoService, null), null, cryptoService);
+
+        assertThatThrownBy(() -> configuration.keyStore(keystorePath,
+                configuration.keyStorePasswordBytes(new NonSecureMode("new-random"), cryptoService, null),
+                "changeit", cryptoService))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
