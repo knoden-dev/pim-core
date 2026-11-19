@@ -203,4 +203,51 @@ class DefaultKeyServiceTest {
         assertFalse(DefaultKeyService.changePassword(file, "changeit".getBytes(), "b".getBytes(), crypto));
         assertArrayEquals(before, java.nio.file.Files.readAllBytes(file));
     }
+
+    /** Many writers at once, as IM's, Social's and an edition's vaults do: none loses another's
+     * entry, and the file on disk holds them all, owner-only, with no temp file left beside it. */
+    @Test
+    void concurrentWriters_neverLoseAnEntry_andTheFileIsReplacedWhole() throws Exception {
+        int threads = 12;
+        int each = 15;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<?>> done = new java.util.ArrayList<>();
+        for (int t = 0; t < threads; t++) {
+            int thread = t;
+            done.add(pool.submit(() -> {
+                start.await();
+                for (int i = 0; i < each; i++) {
+                    keyService.storeSecret("pim.test." + thread + "." + i, "value-" + thread + "-" + i);
+                    keyService.keyExists("pim.test." + thread + "." + i);
+                    if (i % 5 == 4) {
+                        keyService.deleteKey("pim.test." + thread + "." + (i - 1));
+                    }
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (java.util.concurrent.Future<?> future : done) {
+            future.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        pool.shutdown();
+
+        int expected = threads * (each - each / 5);
+        assertEquals(expected, keyService.listKeys().size());
+        Path file = tempDir.resolve("test-keystore.p12");
+        KeyStore reloaded = KeyStore.getInstance("PKCS12");
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(file)) {
+            reloaded.load(in, "test-keystore-password".toCharArray());
+        }
+        assertEquals(expected, java.util.Collections.list(reloaded.aliases()).size());
+        assertEquals("value-7-14", keyService.getSecret("pim.test.7.14"));
+        try (java.util.stream.Stream<Path> files = java.nio.file.Files.list(tempDir)) {
+            assertEquals(java.util.List.of(file), files.toList());
+        }
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(
+                    java.nio.file.Files.getPosixFilePermissions(file)));
+        }
+    }
 }

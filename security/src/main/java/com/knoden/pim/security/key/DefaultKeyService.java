@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.Key;
@@ -30,8 +29,11 @@ import java.util.stream.Collectors;
  * Default implementation of KeyService that supports both secure and non-secure modes.
  * Manages keys and secrets using a KeyStore with configurable security levels.
  *
- * Thread-safety: This implementation is thread-safe as it maintains no state
- * and uses thread-safe components.
+ * Thread-safety: the KeyStore it holds isn't safe to share, and every entry lives in one file, so
+ * each call that reads or changes the store holds this service's lock, and a save replaces the
+ * whole file at once (a new file beside it, owner-only, moved over it). Calls once weren't
+ * serialized: two writers at once (IM's and Social's vaults, Multiuser's AI keys) could lose one's
+ * entry or leave a half-written file, and each edition kept a lock of its own.
  */
 // Off when pim.security.keystore.enabled=false (the headless server): nothing there uses a key
 // store, so the server touches no key store file at all.
@@ -165,7 +167,7 @@ public class DefaultKeyService implements KeyService {
     }
 
     @Override
-    public void storeKey(String alias, Key key, char[] password) throws KeyStoreException {
+    public synchronized void storeKey(String alias, Key key, char[] password) throws KeyStoreException {
         validateAlias(alias);
         if (key == null) {
             throw new IllegalArgumentException("Key cannot be null");
@@ -186,7 +188,7 @@ public class DefaultKeyService implements KeyService {
     }
 
     @Override
-    public Key getKey(String alias, char[] password) throws KeyStoreException {
+    public synchronized Key getKey(String alias, char[] password) throws KeyStoreException {
         validateAlias(alias);
         validatePassword(password);
 
@@ -209,13 +211,13 @@ public class DefaultKeyService implements KeyService {
     }
 
     @Override
-    public Certificate getCertificate(String alias) throws KeyStoreException {
+    public synchronized Certificate getCertificate(String alias) throws KeyStoreException {
         validateAlias(alias);
         return keyStore.getCertificate(alias);
     }
 
     @Override
-    public void storeSecret(String key, String value) throws KeyStoreException {
+    public synchronized void storeSecret(String key, String value) throws KeyStoreException {
         validateAlias(key);
         if (value == null || value.isEmpty()) {
             throw new IllegalArgumentException("Secret value cannot be null or empty");
@@ -238,7 +240,7 @@ public class DefaultKeyService implements KeyService {
     }
 
     @Override
-    public String getSecret(String key) throws KeyStoreException {
+    public synchronized String getSecret(String key) throws KeyStoreException {
         validateAlias(key);
 
         try {
@@ -265,20 +267,20 @@ public class DefaultKeyService implements KeyService {
     }
 
     @Override
-    public Set<String> listKeys() throws KeyStoreException {
+    public synchronized Set<String> listKeys() throws KeyStoreException {
         return Collections.list(keyStore.aliases())
                 .stream()
                 .collect(Collectors.toUnmodifiableSet());
     }
 
     @Override
-    public boolean keyExists(String alias) throws KeyStoreException {
+    public synchronized boolean keyExists(String alias) throws KeyStoreException {
         validateAlias(alias);
         return keyStore.containsAlias(alias);
     }
 
     @Override
-    public void deleteKey(String alias) throws KeyStoreException {
+    public synchronized void deleteKey(String alias) throws KeyStoreException {
         validateAlias(alias);
         keyStore.deleteEntry(alias);
         persistKeyStore();
@@ -300,11 +302,34 @@ public class DefaultKeyService implements KeyService {
         }
     }
 
+    /** Writes the store to a new owner-only file beside the old one and moves it over it, so a crash
+     * mid-write leaves the old file whole. Called with the lock held. */
     private void persistKeyStore() throws KeyStoreException {
-        try (FileOutputStream fos = new FileOutputStream(keystorePath.toFile())) {
-            keyStore.store(fos, new String(keyStorePasswordBytes, StandardCharsets.UTF_8).toCharArray());
+        Path temp = null;
+        try {
+            Path folder = keystorePath.toAbsolutePath().getParent();
+            temp = java.nio.file.Files.createTempFile(folder, keystorePath.getFileName().toString(), ".tmp");
+            ownerOnly(temp);
+            try (java.io.OutputStream out = java.nio.file.Files.newOutputStream(temp)) {
+                keyStore.store(out, new String(keyStorePasswordBytes, StandardCharsets.UTF_8).toCharArray());
+            }
+            try {
+                java.nio.file.Files.move(temp, keystorePath, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(temp, keystorePath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            temp = null;
         } catch (Exception e) {
             throw new KeyStoreException("Failed to persist keystore", e);
+        } finally {
+            if (temp != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(temp);
+                } catch (java.io.IOException ignored) {
+                    // Only a leftover temp file; the store itself is unchanged.
+                }
+            }
         }
     }
 
