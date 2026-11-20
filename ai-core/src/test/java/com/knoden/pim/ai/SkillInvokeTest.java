@@ -3,6 +3,7 @@ package com.knoden.pim.ai;
 import com.knoden.pim.ai.skill.AislSkillAdapter;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.skill.SkillOutputException;
+import com.knoden.pim.ai.vector.SavedMemoryRecall;
 import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.pim.events.data.ConversationTurn;
 import com.knoden.pim.events.data.FormRequest;
@@ -38,6 +39,7 @@ class SkillInvokeTest {
     @Mock private ConversationSkillGate gate;
     @Mock private AislSkillAdapter adapter;
     @Mock private com.knoden.pim.ai.vector.AppMemoryService appMemoryService;
+    @Mock private SavedMemoryRecall savedMemoryRecall;
 
     private DefaultAiEventService service;
     private final UUID conversationId = UUID.randomUUID();
@@ -46,7 +48,7 @@ class SkillInvokeTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultAiEventService(publisher, new MockEnvironment(), aiService, gate, adapter, appMemoryService);
+        service = new DefaultAiEventService(publisher, new MockEnvironment(), aiService, gate, adapter, appMemoryService, savedMemoryRecall);
     }
 
     private SkillMessage.Reply reply() {
@@ -71,6 +73,41 @@ class SkillInvokeTest {
         assertThat(reply.text()).isEqualTo("A long day, in shadows.");
         assertThat(reply.followUpQuestions()).containsExactly("What made it long?");
         assertThat(reply.finished()).isFalse();
+    }
+
+    // How an app's skill knows who "my dentist" is: what the user saved, closest to their last line.
+    @Test
+    void aSkillThatDeclaresSaved_getsTheClosestSavedMemories_forTheLastUserLine() {
+        List<ConversationTurn> turns = List.of(new ConversationTurn(ConversationTurn.Role.SYSTEM, "Today is Friday."),
+                new ConversationTurn(ConversationTurn.Role.USER, "first line"),
+                new ConversationTurn(ConversationTurn.Role.AI, "ok"),
+                new ConversationTurn(ConversationTurn.Role.USER, "book my dentist for Friday"));
+        when(adapter.declaresParam("calendarSkill", SavedMemoryRecall.SKILL_PARAM)).thenReturn(true);
+        when(savedMemoryRecall.closestTo("book my dentist for Friday")).thenReturn("- Contact: Dr. Okafor (dentist)");
+        when(adapter.invokeWithJson(eq("calendarSkill"), eq(turns),
+                eq(Map.of("x", "1", SavedMemoryRecall.SKILL_PARAM, "- Contact: Dr. Okafor (dentist)"))))
+                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("Booked.", List.of(), true, null), "{}"));
+
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "calendarSkill", turns, Map.of("x", "1")));
+
+        assertThat(reply().text()).isEqualTo("Booked.");
+    }
+
+    @Test
+    void nothingSavedMatches_orTheSearchFails_orTheAppGaveItsOwn_theParamsGoAsTheyWere() {
+        when(adapter.declaresParam("calendarSkill", SavedMemoryRecall.SKILL_PARAM)).thenReturn(true);
+        when(adapter.invokeWithJson(eq("calendarSkill"), anyList(), anyMap()))
+                .thenReturn(new AislSkillAdapter.SkillOutput(new ConversationResponse("ok", List.of(), true, null), "{}"));
+
+        when(savedMemoryRecall.closestTo(any())).thenReturn("");
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "calendarSkill", history, Map.of()));
+        org.mockito.Mockito.doThrow(new IllegalStateException("embedding model down")).when(savedMemoryRecall).closestTo(any());
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "calendarSkill", history, Map.of()));
+        service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "calendarSkill", history,
+                Map.of(SavedMemoryRecall.SKILL_PARAM, "the app's own")));
+
+        verify(adapter, org.mockito.Mockito.times(2)).invokeWithJson("calendarSkill", history, Map.of());
+        verify(adapter).invokeWithJson("calendarSkill", history, Map.of(SavedMemoryRecall.SKILL_PARAM, "the app's own"));
     }
 
     @Test

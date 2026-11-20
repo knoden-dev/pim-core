@@ -54,6 +54,9 @@ class AiEventFlowIntegrationTest {
     @Mock
     private com.knoden.pim.ai.vector.AppMemoryService appMemoryService;
 
+    @Mock
+    private com.knoden.pim.ai.vector.SavedMemoryRecall savedMemoryRecall;
+
     private ConversationSkillGate conversationSkillGate;
     private DefaultAiEventService aiEventService;
     private final UUID conversationId = UUID.randomUUID();
@@ -65,7 +68,7 @@ class AiEventFlowIntegrationTest {
         lenient().when(environment.getProperty(anyString())).thenReturn(null);
 
         conversationSkillGate = new ConversationSkillGate(() -> "alice");
-        aiEventService = new DefaultAiEventService(eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService);
+        aiEventService = new DefaultAiEventService(eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
     }
 
     @Test
@@ -177,10 +180,28 @@ class AiEventFlowIntegrationTest {
     }
 
     @Test
+    void aCatchUpCheck_isAnsweredOnlyWhenClaimed_andTheRecordsArriveInOrder() {
+        when(appMemoryService.claimCatchUp("notes", 1)).thenReturn(true, false);
+        aiEventService.onCatchUpCheck(new com.knoden.pim.events.messages.MemoryMessage.CatchUpCheck("notes", 1));
+        aiEventService.onCatchUpCheck(new com.knoden.pim.events.messages.MemoryMessage.CatchUpCheck("notes", 1));
+
+        verify(eventPublisher, org.mockito.Mockito.times(1))
+                .publishEvent(new com.knoden.pim.events.messages.MemoryMessage.CatchUpWanted("notes", 1));
+
+        aiEventService.onCatchUp(new com.knoden.pim.events.messages.MemoryMessage.CatchUp("notes", 1, java.util.List.of(
+                new com.knoden.pim.events.messages.MemoryMessage.Record("b", "Second."),
+                new com.knoden.pim.events.messages.MemoryMessage.Record("a", "First."))));
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<java.util.Map<String, String>> records = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        verify(appMemoryService).catchUp(org.mockito.ArgumentMatchers.eq("notes"), org.mockito.ArgumentMatchers.eq(1), records.capture());
+        assertThat(records.getValue().keySet()).containsExactly("b", "a");
+    }
+
+    @Test
     void anEditionCanNameItsOwnEngineInTheUnreachableReply() {
         when(environment.getProperty("pim.ai.unreachable-reply")).thenReturn("Start Ollama, then try again.");
         DefaultAiEventService service = new DefaultAiEventService(
-                eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService);
+                eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
         when(aiService.processQuery(conversationId, "hello", null))
                 .thenThrow(new IllegalStateException(new UnknownHostException("ollama")));
 
@@ -213,7 +234,7 @@ class AiEventFlowIntegrationTest {
     void configuredDefaultPersonaAppliesWhenNoCommandIssued() {
         when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
         ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
-        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService);
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
         when(aiService.processQuery(conversationId, "Hello", null)).thenReturn("Let's dig into that...");
 
         service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "Hello"));
@@ -225,7 +246,7 @@ class AiEventFlowIntegrationTest {
     void personaCommandOverridesConfiguredDefault() {
         when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
         ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
-        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService);
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
 
         service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona a historian"));
 

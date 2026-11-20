@@ -421,7 +421,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // withMemories). Always in general chat, the conversation the user saves memories from,
         // whether or not tools are wired: skipping it whenever a search tool was attached meant
         // nothing saved was ever recalled there (verified live). Skipped in an app context that
-        // has tools of its own: memory wording competes with that app's tool-use instructions.
+        // has tools of its own: memory wording competes with that app's tool-use instructions (an
+        // app's own skills get what the user saved instead; see SavedMemoryRecall).
         // Nor for a question that was looked up: it isn't about the user (see goesOutside), and the
         // memory note's "otherwise answer from your general knowledge", after the sources, invited
         // the model to answer from memory.
@@ -433,7 +434,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         } else if (memoryStore != null) {
             List<String> wordings = recallQueries(input, previousQuestion(history),
                     referencePassages.stream().map(SourcePassage::citation).toList());
-            List<Document> memories = citable(recallMemories(memoryStore, wordings));
+            List<Document> memories = citable(recallMemories(memoryStore, wordings, CHAT_RECALL_LIMIT));
             // The edition's searches of the user's saved material too, for a question kept inside PIM.
             if (context == null && !outward && sorted != null) {
                 memories = withSaved(memories, lookUpSaved(wordings));
@@ -740,6 +741,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + answering;
     }
 
+    /** How many saved memories general chat is offered at most. */
+    static final int CHAT_RECALL_LIMIT = 4;
+
     /**
      * How close a saved memory must be to the question to be offered as context. Measured with
      * nomic-embed-text against a saved plain-text transcript ("Remember that my favorite color is
@@ -766,20 +770,23 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /** The acting profile's memories closest to any of {@code queries} (see #recallQueries; at most
-     * four, above the threshold): with the previous question because a follow-up names nothing by
+     * {@code limit}, above the threshold): with the previous question because a follow-up names nothing by
      * itself ("what breed is he?" after "what is my dog's name?" scored below the threshold against
      * the saved note about the dog, live 2026-10-27), and the pair alone would dilute a question that
      * changes the subject. The store is shared by every profile, so the profile filter is applied
      * here explicitly; see MemoryDocument.FIELD_USER_ID. */
-    private List<Document> recallMemories(VectorStore store, List<String> queries) {
+    private List<Document> recallMemories(VectorStore store, List<String> queries, int limit) {
         Map<String, Document> found = new java.util.LinkedHashMap<>();
+        FilterExpressionBuilder filter = new FilterExpressionBuilder();
         for (String query : queries) {
             SearchRequest search = SearchRequest.builder()
                     .query(query)
                     .similarityThreshold(MEMORY_SIMILARITY_THRESHOLD)
-                    .topK(4)
-                    .filterExpression(new FilterExpressionBuilder()
-                            .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                    .topK(limit)
+                    // A catch-up's marker is bookkeeping, never something the user saved.
+                    .filterExpression(filter.and(
+                            filter.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId()),
+                            filter.ne(MemoryDocument.FIELD_TYPE, MemoryDocument.MemoryType.MEMORY_MARKER.name()))
                             .build())
                     .build();
             List<Document> matches = store.similaritySearch(search);
@@ -787,7 +794,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 matches.forEach(match -> found.putIfAbsent(match.getId(), match));
             }
         }
-        return found.values().stream().limit(4).toList();
+        return found.values().stream().limit(limit).toList();
     }
 
     /** The user's last question in this conversation, or null when this is its first. */

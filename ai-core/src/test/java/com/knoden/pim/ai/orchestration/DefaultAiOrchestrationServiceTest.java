@@ -8,6 +8,7 @@ import com.knoden.pim.ai.tools.GeneralChatTools;
 import com.knoden.pim.ai.tools.ReplySources;
 import com.knoden.pim.ai.vector.VectorStoreService;
 import com.knoden.pim.profile.CurrentProfile;
+import com.knoden.pim.ai.vector.MemoryDocument;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -379,6 +380,18 @@ class DefaultAiOrchestrationServiceTest {
 
         verify(vectorStoreService.getVectorStore(), org.mockito.Mockito.times(1))
                 .similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class));
+    }
+
+    @Test
+    void testChat_recall_isTheProfilesOwn_andLeavesCatchUpMarkersOut() {
+        generalChatRequest(generalTools("", false), "What is my favorite color?", null);
+
+        ArgumentCaptor<org.springframework.ai.vectorstore.SearchRequest> search =
+                ArgumentCaptor.forClass(org.springframework.ai.vectorstore.SearchRequest.class);
+        verify(vectorStoreService.getVectorStore()).similaritySearch(search.capture());
+        assertThat(search.getValue().getTopK()).isEqualTo(DefaultAiOrchestrationService.CHAT_RECALL_LIMIT);
+        assertThat(search.getValue().getFilterExpression().toString())
+                .contains(MemoryDocument.FIELD_USER_ID).contains(MemoryDocument.MemoryType.MEMORY_MARKER.name());
     }
 
     private ChatClient.ChatClientRequestSpec routedGeneralChat(com.knoden.pim.ai.routing.SortedQuestion sorted, String input,
