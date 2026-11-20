@@ -8,8 +8,8 @@ import com.knoden.pim.ai.tools.GeneralChatTools;
 import com.knoden.pim.ai.tools.ReplySources;
 import com.knoden.pim.ai.vector.VectorStoreService;
 import com.knoden.pim.profile.CurrentProfile;
-import org.junit.jupiter.api.BeforeEach;
 import com.knoden.pim.ai.vector.MemoryDocument;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -380,6 +380,18 @@ class DefaultAiOrchestrationServiceTest {
 
         verify(vectorStoreService.getVectorStore(), org.mockito.Mockito.times(1))
                 .similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class));
+    }
+
+    @Test
+    void testChat_recall_isTheProfilesOwn_andLeavesCatchUpMarkersOut() {
+        generalChatRequest(generalTools("", false), "What is my favorite color?", null);
+
+        ArgumentCaptor<org.springframework.ai.vectorstore.SearchRequest> search =
+                ArgumentCaptor.forClass(org.springframework.ai.vectorstore.SearchRequest.class);
+        verify(vectorStoreService.getVectorStore()).similaritySearch(search.capture());
+        assertThat(search.getValue().getTopK()).isEqualTo(DefaultAiOrchestrationService.CHAT_RECALL_LIMIT);
+        assertThat(search.getValue().getFilterExpression().toString())
+                .contains(MemoryDocument.FIELD_USER_ID).contains(MemoryDocument.MemoryType.MEMORY_MARKER.name());
     }
 
     private ChatClient.ChatClientRequestSpec routedGeneralChat(com.knoden.pim.ai.routing.SortedQuestion sorted, String input,
@@ -1190,47 +1202,7 @@ class DefaultAiOrchestrationServiceTest {
         ArgumentCaptor<Object[]> toolsCaptor = ArgumentCaptor.forClass(Object[].class);
         verify(requestSpec).tools(toolsCaptor.capture());
         assertThat(toolsCaptor.getValue()).containsExactly(calendarTools, search.provider());
-        verify(requestSpec).user("book a meeting tomorrow"); // nothing saved matches: the question goes alone
-    }
-
-    @Test
-    void testChat_appContextWithItsOwnTools_getsTheClosestFewSavedMemoriesAsBackground() {
-        // What the user saved anywhere in PIM is how the assistant knows them, in an app too.
-        UUID conversationId = UUID.randomUUID();
-        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
-        var requestSpec = mockedRequestSpec();
-        orchestrationService.setToolCallbackProvidersByBeanName(Map.of("calendarToolCallbackProvider", mock(ToolCallbackProvider.class)));
-        var dentist = new org.springframework.ai.document.Document("rec-1", "Dr. Okafor is my dentist, on Elm Street.", Map.of());
-        var store = vectorStoreService.getVectorStore();
-        when(store.similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class))).thenReturn(java.util.List.of(dentist));
-
-        orchestrationService.chat(conversationId, "book my dentist for Friday", "calendar");
-
-        ArgumentCaptor<org.springframework.ai.vectorstore.SearchRequest> search =
-                ArgumentCaptor.forClass(org.springframework.ai.vectorstore.SearchRequest.class);
-        verify(store).similaritySearch(search.capture());
-        assertThat(search.getValue().getTopK()).isEqualTo(DefaultAiOrchestrationService.APP_RECALL_LIMIT);
-        assertThat(search.getValue().getFilterExpression().toString())
-                .contains(MemoryDocument.FIELD_USER_ID).contains("MEMORY_MARKER");
-        verify(requestSpec).user(DefaultAiOrchestrationService.withAppMemories("book my dentist for Friday", java.util.List.of(dentist)));
-    }
-
-    @Test
-    void withAppMemories_nothingSaved_leavesTheQuestionAlone_andLongMemoriesAreCut() {
-        assertThat(DefaultAiOrchestrationService.withAppMemories("add milk", java.util.List.of())).isEqualTo("add milk");
-
-        String longText = "x".repeat(DefaultAiOrchestrationService.APP_RECALL_MEMORY_CHARS * 3);
-        var memories = java.util.List.of(
-                new org.springframework.ai.document.Document("a", longText, Map.of()),
-                new org.springframework.ai.document.Document("b", "Lease rent is due on the 1st.",
-                        Map.of(MemoryDocument.FIELD_CITATION, "Lease, page 4")));
-        String prompt = DefaultAiOrchestrationService.withAppMemories("add milk", memories);
-
-        assertThat(prompt).startsWith("add milk\n\n(Background:")
-                .contains("still use your tools for this app's own data")
-                .contains("- [Lease, page 4] Lease rent is due on the 1st.")
-                .doesNotContain(longText);
-        assertThat(prompt.length() - "add milk".length()).isLessThanOrEqualTo(DefaultAiOrchestrationService.APP_RECALL_RESERVED_CHARS);
+        verify(requestSpec).user("book a meeting tomorrow"); // no memory in an app context with tools of its own
     }
 
     @Test

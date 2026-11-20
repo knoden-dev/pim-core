@@ -230,6 +230,17 @@ public class AislSkillAdapter {
         return closed.toString();
     }
 
+    /** Whether {@code skill}'s action declares the param {@code name} (false for an unknown skill). */
+    public boolean declaresParam(String skill, String name) {
+        try {
+            return Arrays.stream(resolveActionMethod(resolveBean(skill), skill).getParameters())
+                    .map(parameter -> parameter.getAnnotation(AislParam.class))
+                    .anyMatch(param -> param != null && name.equals(param.value()));
+        } catch (IllegalStateException e) {
+            return false;
+        }
+    }
+
     private Object resolveBean(String skill) {
         try {
             return context.getBean(skill);

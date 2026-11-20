@@ -5,10 +5,12 @@ import com.knoden.pim.ai.skill.AskForms;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.skill.SkillOutputException;
 import com.knoden.pim.ai.vector.AppMemoryService;
+import com.knoden.pim.ai.vector.SavedMemoryRecall;
 import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.pim.events.data.FormRequest;
 import com.knoden.pim.events.BaseEventService;
 import com.knoden.pim.events.messages.AiMessage;
+import com.knoden.pim.events.data.ConversationTurn;
 import com.knoden.pim.events.messages.MemoryMessage;
 import com.knoden.pim.events.messages.SkillMessage;
 import com.knoden.pim.events.messages.StorageMessage;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Service;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +62,7 @@ public class DefaultAiEventService extends BaseEventService {
     private final ConversationSkillGate conversationSkillGate;
     private final AislSkillAdapter aislSkillAdapter;
     private final AppMemoryService appMemoryService;
+    private final SavedMemoryRecall savedMemoryRecall;
     private final String unreachableReply;
     private final String modelMissingReply;
 
@@ -67,12 +71,14 @@ public class DefaultAiEventService extends BaseEventService {
                                  AiService aiService,
                                  ConversationSkillGate conversationSkillGate,
                                  AislSkillAdapter aislSkillAdapter,
-                                 AppMemoryService appMemoryService) {
+                                 AppMemoryService appMemoryService,
+                                 SavedMemoryRecall savedMemoryRecall) {
         super(publisher, env);
         this.aiService = aiService;
         this.conversationSkillGate = conversationSkillGate;
         this.aislSkillAdapter = aislSkillAdapter;
         this.appMemoryService = appMemoryService;
+        this.savedMemoryRecall = savedMemoryRecall;
         conversationSkillGate.configureDefaultPersona(env.getProperty("pim.ai.conversation.persona"));
         this.unreachableReply = unreachableReply(env);
         String configuredMissing = env.getProperty("pim.ai.model-missing-reply");
@@ -262,7 +268,7 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onSkillInvoke(SkillMessage.Invoke request) {
         if (!isActive()) return;
-        Map<String, String> params = request.params() == null ? Map.of() : request.params();
+        Map<String, String> params = withSaved(request);
         try {
             AislSkillAdapter.SkillOutput output = aislSkillAdapter.invokeWithJson(request.skill(), request.conversationHistory(), params);
             ConversationResponse response = output.response();
@@ -284,6 +290,45 @@ public class DefaultAiEventService extends BaseEventService {
             send(new SkillMessage.Reply(request.conversationId(), request.skill(),
                     replyFor(e, "I encountered an error processing that. Could you please try again?"), List.of(), false));
         }
+    }
+
+    /**
+     * The request's params, plus, for a skill that declares {@link SavedMemoryRecall#SKILL_PARAM}
+     * and wasn't given it, what the user saved in PIM that comes closest to their last line: how an
+     * app's skill knows who "my dentist" or "Ana" is. Left to the skill's own default when nothing
+     * matches or the search fails (the model server down, say), so the skill still runs.
+     */
+    private Map<String, String> withSaved(SkillMessage.Invoke request) {
+        Map<String, String> params = request.params() == null ? Map.of() : request.params();
+        if (params.containsKey(SavedMemoryRecall.SKILL_PARAM)
+                || !aislSkillAdapter.declaresParam(request.skill(), SavedMemoryRecall.SKILL_PARAM)) {
+            return params;
+        }
+        String lastLine = lastUserLine(request.conversationHistory());
+        try {
+            String saved = savedMemoryRecall.closestTo(lastLine);
+            if (saved.isBlank()) {
+                return params;
+            }
+            Map<String, String> withSaved = new HashMap<>(params);
+            withSaved.put(SavedMemoryRecall.SKILL_PARAM, saved);
+            return withSaved;
+        } catch (RuntimeException e) {
+            log.warn("[Messenger] Skill '{}' runs without saved memories ({})", request.skill(), e.getClass().getSimpleName());
+            return params;
+        }
+    }
+
+    private static String lastUserLine(List<ConversationTurn> history) {
+        if (history == null) {
+            return null;
+        }
+        for (int i = history.size() - 1; i >= 0; i--) {
+            if (history.get(i).role() == ConversationTurn.Role.USER) {
+                return history.get(i).content();
+            }
+        }
+        return null;
     }
 
     /**
