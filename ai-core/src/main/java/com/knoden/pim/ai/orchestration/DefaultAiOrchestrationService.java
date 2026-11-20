@@ -420,20 +420,33 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // plain "nothing saved matches" note instead of an empty context block (see
         // withMemories). Always in general chat, the conversation the user saves memories from,
         // whether or not tools are wired: skipping it whenever a search tool was attached meant
-        // nothing saved was ever recalled there (verified live). Skipped in an app context that
-        // has tools of its own: memory wording competes with that app's tool-use instructions.
-        // Nor for a question that was looked up: it isn't about the user (see goesOutside), and the
+        // nothing saved was ever recalled there (verified live). An app context that has tools of
+        // its own gets a shorter note instead (see withAppMemories): general chat's wording competes
+        // with that app's tool-use instructions. Neither for a question that was looked up: it isn't about the user (see goesOutside), and the
         // memory note's "otherwise answer from your general knowledge", after the sources, invited
         // the model to answer from memory.
         boolean useMemory = (context == null || !toolsWired) && !lookedUp;
         VectorStore memoryStore = hasVectorStoreService() && vectorStoreService != null ? vectorStoreService.getVectorStore() : null;
-        if (!useMemory) {
-            log.debug("Long-term memory not consulted in context '{}' (the app's own tools, or a lookup, answer there)", context);
+        if (!useMemory && !lookedUp && memoryStore != null) {
+            // An app with tools of its own still gets a few of the closest things the user saved,
+            // anywhere in PIM, in a short note that never competes with its tools (see
+            // withAppMemories), within what the tool prompt budget kept free for it.
+            List<Document> memories = citable(recallMemories(memoryStore, List.of(input), APP_RECALL_LIMIT));
+            log.info("{} saved memories match conversation {}'s question in context '{}'", memories.size(), conversationId, context);
+            memories.forEach(memory -> {
+                String citation = citation(memory);
+                if (citation != null) {
+                    sources.add(citation, memory.getText());
+                }
+            });
+            requestSpec.user(withAppMemories(asked, memories));
+        } else if (!useMemory) {
+            log.debug("Long-term memory not consulted in context '{}' (a lookup answers there)", context);
             requestSpec.user(asked);
         } else if (memoryStore != null) {
             List<String> wordings = recallQueries(input, previousQuestion(history),
                     referencePassages.stream().map(SourcePassage::citation).toList());
-            List<Document> memories = citable(recallMemories(memoryStore, wordings));
+            List<Document> memories = citable(recallMemories(memoryStore, wordings, CHAT_RECALL_LIMIT));
             // The edition's searches of the user's saved material too, for a question kept inside PIM.
             if (context == null && !outward && sorted != null) {
                 memories = withSaved(memories, lookUpSaved(wordings));
@@ -740,6 +753,47 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + answering;
     }
 
+    /** How many saved memories general chat is offered at most. */
+    static final int CHAT_RECALL_LIMIT = 4;
+
+    /** How many saved memories an app context with tools of its own is offered at most. */
+    static final int APP_RECALL_LIMIT = 2;
+
+    /** How much of one saved memory an app context is offered; the rest is left out. */
+    static final int APP_RECALL_MEMORY_CHARS = 400;
+
+    /**
+     * What the tool prompt budget keeps free in an app context for {@link #withAppMemories}: the
+     * memories at their longest and the note around them.
+     */
+    static final int APP_RECALL_RESERVED_CHARS = APP_RECALL_LIMIT * (APP_RECALL_MEMORY_CHARS + 20) + 300;
+
+    /**
+     * The question with the few things the user saved that come closest to it, for an app context
+     * with tools of its own: offered as background only, so the app's own data still comes from its
+     * tools, and with nothing at all when nothing matches (general chat's "nothing saved matches"
+     * note would tell the model to stop there, where an app's tools may still have it). Each memory is
+     * cut to {@value #APP_RECALL_MEMORY_CHARS} characters, so the note stays within
+     * {@link #APP_RECALL_RESERVED_CHARS}.
+     */
+    static String withAppMemories(String question, List<Document> memories) {
+        if (memories.isEmpty()) {
+            return question;
+        }
+        String saved = memories.stream()
+                .map(memory -> {
+                    String text = memory.getText().strip();
+                    if (text.length() > APP_RECALL_MEMORY_CHARS) {
+                        text = text.substring(0, APP_RECALL_MEMORY_CHARS).strip() + "...";
+                    }
+                    return "- " + (citation(memory) == null ? text : "[" + citation(memory) + "] " + text);
+                })
+                .collect(Collectors.joining("\n"));
+        return question + "\n\n(Background: what the user saved elsewhere in PIM that comes closest to this; "
+                + "it may not fit. Use it only where it helps, and still use your tools for this app's own data.)\n"
+                + saved;
+    }
+
     /**
      * How close a saved memory must be to the question to be offered as context. Measured with
      * nomic-embed-text against a saved plain-text transcript ("Remember that my favorite color is
@@ -766,20 +820,23 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /** The acting profile's memories closest to any of {@code queries} (see #recallQueries; at most
-     * four, above the threshold): with the previous question because a follow-up names nothing by
+     * {@code limit}, above the threshold): with the previous question because a follow-up names nothing by
      * itself ("what breed is he?" after "what is my dog's name?" scored below the threshold against
      * the saved note about the dog, live 2026-10-27), and the pair alone would dilute a question that
      * changes the subject. The store is shared by every profile, so the profile filter is applied
      * here explicitly; see MemoryDocument.FIELD_USER_ID. */
-    private List<Document> recallMemories(VectorStore store, List<String> queries) {
+    private List<Document> recallMemories(VectorStore store, List<String> queries, int limit) {
         Map<String, Document> found = new java.util.LinkedHashMap<>();
+        FilterExpressionBuilder filter = new FilterExpressionBuilder();
         for (String query : queries) {
             SearchRequest search = SearchRequest.builder()
                     .query(query)
                     .similarityThreshold(MEMORY_SIMILARITY_THRESHOLD)
-                    .topK(4)
-                    .filterExpression(new FilterExpressionBuilder()
-                            .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                    .topK(limit)
+                    // A catch-up's marker is bookkeeping, never something the user saved.
+                    .filterExpression(filter.and(
+                            filter.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId()),
+                            filter.ne(MemoryDocument.FIELD_TYPE, MemoryDocument.MemoryType.MEMORY_MARKER.name()))
                             .build())
                     .build();
             List<Document> matches = store.similaritySearch(search);
@@ -787,7 +844,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 matches.forEach(match -> found.putIfAbsent(match.getId(), match));
             }
         }
-        return found.values().stream().limit(4).toList();
+        return found.values().stream().limit(limit).toList();
     }
 
     /** The user's last question in this conversation, or null when this is its first. */
@@ -1062,7 +1119,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     + "budget of {}: local models may answer empty there. Shorten its tool descriptions.",
                     context, required, toolPromptBudget.maxChars());
         }
-        List<GeneralChatTools> kept = toolPromptBudget.fit(required, candidates, tools ->
+        // An app context keeps room for the saved memories it is offered (see withAppMemories).
+        int reserved = context == null ? 0 : APP_RECALL_RESERVED_CHARS;
+        List<GeneralChatTools> kept = toolPromptBudget.fit(required + reserved, candidates, tools ->
                 ToolPromptBudget.definitionChars(tools.provider())
                         + (context == null && tools.guidance() != null ? tools.guidance().length() + 1 : 0));
         if (kept.size() < candidates.size()) {

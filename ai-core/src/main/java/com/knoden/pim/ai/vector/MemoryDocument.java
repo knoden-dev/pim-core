@@ -83,7 +83,10 @@ public final class MemoryDocument {
         QUICK_NOTE,
         /** One record an app asked the assistant to remember (MemoryMessage.Remember), e.g. a
          * Diary entry; its app is the document's source. */
-        APP_RECORD
+        APP_RECORD,
+        /** Bookkeeping, never recalled: marks that a profile's memory has had an app's records caught
+         * up (MemoryMessage.CatchUp; see BaseAppMemoryService). */
+        MEMORY_MARKER
     }
 
     // ── Fields ─────────────────────────────────────────────────────────────────

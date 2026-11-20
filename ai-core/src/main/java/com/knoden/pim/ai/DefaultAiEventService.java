@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -192,6 +193,34 @@ public class DefaultAiEventService extends BaseEventService {
         } catch (Exception e) {
             log.error("[Messenger] Couldn't forget {} {} record(s) ({})",
                     message.keys().size(), message.source(), e.getClass().getSimpleName());
+        }
+    }
+
+    /** An app the person just opened asks whether their memory has its records yet (see
+     * {@link MemoryMessage}); answered only when it hasn't, so the app sends them once. */
+    @EventListener
+    public void onCatchUpCheck(MemoryMessage.CatchUpCheck check) {
+        if (!isActive()) return;
+        try {
+            if (appMemoryService.claimCatchUp(check.source(), check.version())) {
+                send(new MemoryMessage.CatchUpWanted(check.source(), check.version()));
+            }
+        } catch (Exception e) {
+            log.warn("[Messenger] Couldn't check the {} records in memory ({})", check.source(), e.getClass().getSimpleName());
+        }
+    }
+
+    /** Every record an app has for the person, remembered once; silent, like {@link #onRemember}. */
+    @EventListener
+    public void onCatchUp(MemoryMessage.CatchUp catchUp) {
+        if (!isActive()) return;
+        Map<String, String> records = new LinkedHashMap<>();
+        catchUp.records().forEach(record -> records.put(record.key(), record.text()));
+        try {
+            appMemoryService.catchUp(catchUp.source(), catchUp.version(), records);
+        } catch (Exception e) {
+            // Left unmarked: the next time the person opens the app, it is asked again.
+            log.warn("[Messenger] Couldn't catch up the {} records in memory ({})", catchUp.source(), e.getClass().getSimpleName());
         }
     }
 

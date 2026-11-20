@@ -4,12 +4,25 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -19,16 +32,23 @@ class AppMemoryServiceTest {
     private final AtomicReference<String> profile = new AtomicReference<>("alice");
     private final VectorStoreService store = mock(VectorStoreService.class);
 
+    private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-20T12:00:00Z"));
+
     private AppMemoryService service(VectorStoreService available) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         if (available != null) {
             beans.addBean("vectorStoreService", available);
         }
+        Clock clock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now.get(); }
+        };
         return new DefaultAppMemoryService(beans.getBeanProvider(VectorStoreService.class), () -> {
             String id = profile.get();
             if (id == null) throw new IllegalStateException("no profile");
             return id;
-        });
+        }, clock);
     }
 
     @Test
@@ -73,5 +93,71 @@ class AppMemoryServiceTest {
 
         service(store).remember("diary", "entry-1", " ");
         verifyNoInteractions(store);
+    }
+
+    @Test
+    void catchUp_isClaimedOnce_storesEveryRecordUnderItsRememberId_thenMarksItDone() {
+        AppMemoryService memory = service(store);
+        when(store.searchByTypeAndMetadata(eq(MemoryDocument.MemoryType.MEMORY_MARKER), anyString(), anyString(),
+                anyString(), anyInt())).thenReturn(List.of());
+
+        assertThat(memory.claimCatchUp("notes", 1)).isTrue();
+        assertThat(memory.claimCatchUp("notes", 1)).as("already under way").isFalse();
+        assertThat(memory.claimCatchUp("notes", 2)).as("another version is another catch-up").isTrue();
+
+        Map<String, String> records = new LinkedHashMap<>();
+        for (int i = 0; i < BaseAppMemoryService.CATCH_UP_BATCH + 3; i++) {
+            records.put("n" + i, "Note " + i);
+        }
+        records.put("blank", " ");
+        memory.catchUp("notes", 1, records);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MemoryDocument>> batches = ArgumentCaptor.forClass(List.class);
+        verify(store, times(2)).storeAll(batches.capture());
+        assertThat(batches.getAllValues().getFirst()).hasSize(BaseAppMemoryService.CATCH_UP_BATCH);
+        assertThat(batches.getAllValues().getLast()).hasSize(3);
+        ArgumentCaptor<MemoryDocument> marker = ArgumentCaptor.forClass(MemoryDocument.class);
+        verify(store).store(marker.capture());
+        assertThat(marker.getValue().getType()).isEqualTo(MemoryDocument.MemoryType.MEMORY_MARKER);
+        assertThat(marker.getValue().getExtraMetadata()).containsEntry(BaseAppMemoryService.FIELD_CAUGHT_UP, "notes@1");
+
+        // The same record remembered later replaces the caught-up one.
+        memory.remember("notes", "n0", "Note 0, edited");
+        ArgumentCaptor<MemoryDocument> remembered = ArgumentCaptor.forClass(MemoryDocument.class);
+        verify(store, times(2)).store(remembered.capture());
+        assertThat(remembered.getAllValues().getLast().getId()).isEqualTo(batches.getAllValues().getFirst().getFirst().getId());
+
+        // Done: the claim is released, and the marker found answers the next check.
+        when(store.searchByTypeAndMetadata(eq(MemoryDocument.MemoryType.MEMORY_MARKER), eq(BaseAppMemoryService.FIELD_CAUGHT_UP),
+                eq("notes@1"), anyString(), anyInt())).thenReturn(List.of(marker.getValue()));
+        assertThat(memory.claimCatchUp("notes", 1)).isFalse();
+    }
+
+    @Test
+    void aClaimNeverAnswered_goesStale_andAFailedCatchUpLeavesNoMarker() {
+        AppMemoryService memory = service(store);
+        when(store.searchByTypeAndMetadata(any(), anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of());
+
+        assertThat(memory.claimCatchUp("diary", 1)).isTrue();
+        now.set(now.get().plus(BaseAppMemoryService.CLAIM_TIMEOUT).plus(Duration.ofSeconds(1)));
+        assertThat(memory.claimCatchUp("diary", 1)).as("the app never sent its records").isTrue();
+
+        doThrow(new IllegalStateException("embedding down")).when(store).storeAll(any());
+        assertThatThrownBy(() -> memory.catchUp("diary", 1, Map.of("e1", "Entry."))).isInstanceOf(IllegalStateException.class);
+        verify(store, never()).store(any());
+        assertThat(memory.claimCatchUp("diary", 1)).as("asked again next time").isTrue();
+    }
+
+    // No shared buckets: a claim and a marker are the acting profile's own.
+    @Test
+    void catchUpClaims_arePerProfile_andNothingIsClaimedWithoutAStore() {
+        AppMemoryService memory = service(store);
+        when(store.searchByTypeAndMetadata(any(), anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of());
+        assertThat(memory.claimCatchUp("task", 1)).isTrue();
+        profile.set("bob");
+        assertThat(memory.claimCatchUp("task", 1)).isTrue();
+
+        assertThat(service(null).claimCatchUp("task", 1)).isFalse();
     }
 }
