@@ -16,7 +16,8 @@ dependencies {
     implementation("jakarta.validation:jakarta.validation-api")
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
-    // PostgreSQL is the only production database. H2 is test-only and never ships.
+    // storage-core ships only the PostgreSQL driver; H2 here is for tests. A single-user edition
+    // brings its own embedded H2 (pim-desktop's desktop-storage), without the H2 console.
     runtimeOnly("org.postgresql:postgresql")
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
