@@ -7,6 +7,7 @@ import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -197,7 +198,11 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     public void storeConversation(UUID conversationId, String conversationText) {
         log.info("Storing conversation {} in vector store", conversationId);
         
+        // One document per (profile, conversation): saving again replaces it, like an app record
+        // (AppMemoryService), instead of adding a second transcript that recall returns beside it.
+        String name = "conversation\u0000" + currentProfile.profileId() + "\u0000" + conversationId;
         MemoryDocument memoryDoc = MemoryDocument.builder()
+                .id(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString())
                 .text(conversationText)
                 .conversationId(conversationId)
                 .type(MemoryDocument.MemoryType.CONVERSATION_SUMMARY)

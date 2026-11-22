@@ -75,12 +75,16 @@ public class DefaultStorageEventService extends BaseEventService {
         );
         String markdown = markdownGenerator.generateMarkdown(command.messagesJson(), metadata);
 
-        ConversationRecord record = ConversationRecord.builder()
-                .conversationId(command.conversationId())
-                .messages(command.messagesJson())
-                .journalMarkdown(markdown)
-                .context(command.context())
-                .build();
+        // Saving the same conversation again replaces its stored copy: the transcript already holds
+        // every earlier turn, so a second row would only repeat the first.
+        ConversationRecord record = conversationRepository
+                .findFirstByConversationIdAndContextOrderByCreatedAtAsc(command.conversationId(), command.context())
+                .orElseGet(() -> ConversationRecord.builder()
+                        .conversationId(command.conversationId())
+                        .context(command.context())
+                        .build());
+        record.setMessages(command.messagesJson());
+        record.setJournalMarkdown(markdown);
 
         ConversationRecord stored = conversationRepository.save(record);
         saveObservers.orderedStream().forEach(observer -> observer.saved(stored.getId(), command.conversationId(), command.context()));

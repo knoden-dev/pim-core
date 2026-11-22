@@ -1205,6 +1205,22 @@ class DefaultAiOrchestrationServiceTest {
         verify(requestSpec).user("book a meeting tomorrow"); // no memory in an app context with tools of its own
     }
 
+    // The context is the client's: naming a general tool's provider bean ("mcp" for
+    // mcpToolCallbackProvider) must not offer it as an app's tools, outside general chat's rules.
+    @Test
+    void testChat_aContextNamingAGeneralToolsProvider_isOfferedNoneOfItsTools() {
+        GeneralChatTools mcp = generalTools("", false);
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setToolCallbackProvidersByBeanName(Map.of("mcpToolCallbackProvider", mcp.provider()));
+        orchestrationService.setGeneralChatTools(java.util.List.of(mcp));
+
+        orchestrationService.chat(conversationId, "list my files", "mcp");
+
+        verify(requestSpec, never()).tools(any(Object[].class));
+    }
+
     @Test
     void testChat_appContextWhoseToolRecordsSources_appendsThemToTheReply() {
         // A local model given passages labeled [title, page] often drops the labels; the reply

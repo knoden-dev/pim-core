@@ -158,7 +158,8 @@ public interface VectorStoreService {
 
     /**
      * Store a complete conversation in the vector store.
-     * This is used when persisting entire conversation sessions for later retrieval.
+     * This is used when persisting entire conversation sessions for later retrieval. One document
+     * per profile and conversation: storing the same conversation again replaces it.
      *
      * @param conversationId the unique identifier for the conversation
      * @param conversationText the complete conversation text to store
