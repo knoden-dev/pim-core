@@ -31,7 +31,6 @@ public abstract class BaseCredentialService implements CredentialService {
     protected final CredentialRepository credentialRepository;
 
     protected static final int MAX_FAILED_ATTEMPTS = 5;
-    protected static final int PASSWORD_EXPIRATION_DAYS = 90;
     protected static final int LOCKOUT_DURATION_MINUTES = 30;
 
     @Getter(AccessLevel.NONE)
@@ -129,7 +128,9 @@ public abstract class BaseCredentialService implements CredentialService {
         log.debug("Verifying credentials for username: {}", username);
 
         // Every refusal costs one real password check, so the response time doesn't tell an
-        // unknown name, a locked account or an expired password apart from a wrong password.
+        // unknown name or a locked account apart from a wrong password. Passwords don't expire:
+        // NIST SP 800-63B says verifiers SHALL NOT require periodic changes (an expired one also
+        // answered only "wrong password", so every account would have stopped signing in at 90 days).
         try {
             Optional<CredentialEventData> found = credentialRepository.findByUsernameIgnoreCase(username)
                     .map(BaseCredentialService::toDomain);
@@ -143,11 +144,6 @@ public abstract class BaseCredentialService implements CredentialService {
 
             if (isAccountLocked(credential)) {
                 log.warn("Account locked: {}", username);
-                return false;
-            }
-
-            if (isPasswordExpired(credential)) {
-                log.warn("Password expired for: {}", username);
                 return false;
             }
 
@@ -212,12 +208,6 @@ public abstract class BaseCredentialService implements CredentialService {
                 LocalDateTime.now().isBefore(
                         credential.getLastFailedAttempt().plusMinutes(LOCKOUT_DURATION_MINUTES)
                 );
-    }
-
-    protected boolean isPasswordExpired(CredentialEventData credential) {
-        return credential.getLastPasswordChange()
-                .plusDays(PASSWORD_EXPIRATION_DAYS)
-                .isBefore(LocalDateTime.now());
     }
 
     protected abstract String generateEncodedPassword(String rawPassword);

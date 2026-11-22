@@ -85,9 +85,16 @@ public interface CryptoService {
      * Encrypts text using AES-256 in GCM mode with a random 12-byte IV/nonce.
      * The IV is prepended to the ciphertext (which includes the GCM authentication tag) and the
      * result is Base64 encoded.
+     * <p>
+     * <b>The key must already be a strong key.</b> The AES key is a single SHA-256 of {@code key}'s
+     * text, with no stretching, so a human-chosen passphrase here falls to a fast offline guess.
+     * Pass a random key, or a passphrase run through {@link #deriveKeyFromPassphrase} first (as
+     * every caller does: Diary's lock, the key store's secrets from its random password). Changing
+     * the derivation would make everything already encrypted unreadable.
      *
      * @param plainText The text to encrypt
-     * @param key The Base64 encoded encryption key (minimum 32 bytes after decoding)
+     * @param key A strong key as text, at least 44 characters (e.g. Base64 of 32 random bytes, or
+     *            {@link #deriveKeyFromPassphrase}'s result) - never a passphrase as typed
      * @return Base64 encoded string containing IV + ciphertext+tag
      * @throws IllegalArgumentException if plainText or key is null, empty, or invalid
      * @throws IllegalStateException if encryption fails

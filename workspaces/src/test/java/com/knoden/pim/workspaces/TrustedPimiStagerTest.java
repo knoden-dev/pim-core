@@ -55,6 +55,22 @@ class TrustedPimiStagerTest {
         assertThat(stager.stage("notes", tampered)).isEmpty();
     }
 
+    // A refused copy goes at once: a long-running server kept one per refusal until it exited.
+    @Test
+    void aRefusedCopy_isDeletedRightAway() throws IOException {
+        Path trusted = PimiTestPackages.write(tempDir.resolve("a"), "notes");
+        Path tampered = PimiTestPackages.write(tempDir.resolve("b"), "notes");
+        Files.write(tampered, new byte[] {1}, java.nio.file.StandardOpenOption.APPEND);
+        TrustedPimiStager stager = new TrustedPimiStager(Map.of("notes", PimiTestPackages.sha256Hex(trusted)));
+        Path stagingDir = stager.stage("notes", trusted).orElseThrow().getParent().getParent();
+
+        assertThat(stager.stage("notes", tampered)).isEmpty();
+
+        try (var left = Files.list(stagingDir)) {
+            assertThat(left.map(path -> path.getFileName().toString())).containsExactly("1");
+        }
+    }
+
     // A checksum is bound to its id: one trusted pimi can't be installed under another's name.
     @Test
     void checksumOfAnotherPimi_isRefused() throws IOException {

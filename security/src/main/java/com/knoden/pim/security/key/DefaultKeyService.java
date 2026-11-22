@@ -370,40 +370,28 @@ public class DefaultKeyService implements KeyService {
 
         SecretData(String value, String salt, byte[] password) {
             this.salt = salt;
-            // Create a properly sized key using both password and salt
+            String encrypted = cryptoService.encryptText(value, keyMaterial(password, salt));
+            this.encryptedData = Base64.getDecoder().decode(encrypted);
+        }
+
+        /**
+         * The key text for {@code encryptText}/{@code decryptText}: the key store password and the
+         * salt, at least 44 characters. A String, as those methods take, so it can't be wiped after
+         * use (an earlier {@code Arrays.fill(keyMaterial.toCharArray(), ...)} cleared only a copy);
+         * the password it comes from stays in memory for the service's life anyway.
+         */
+        private static String keyMaterial(byte[] password, String salt) {
             String keyMaterial = Base64.getEncoder().encodeToString(password)
                     + Base64.getEncoder().encodeToString(salt.getBytes(StandardCharsets.UTF_8));
-
-            // Ensure minimum length
             while (keyMaterial.length() < 44) {
                 keyMaterial += keyMaterial;
             }
-
-            try {
-                String encrypted = cryptoService.encryptText(value, keyMaterial);
-                this.encryptedData = Base64.getDecoder().decode(encrypted);
-            } finally {
-                Arrays.fill(keyMaterial.toCharArray(), '\0');
-            }
+            return keyMaterial;
         }
 
         String decryptValue(byte[] password) {
-            // Use same key derivation as above
-            String keyMaterial = Base64.getEncoder().encodeToString(password)
-                    + Base64.getEncoder().encodeToString(salt.getBytes(StandardCharsets.UTF_8));
-
-            while (keyMaterial.length() < 44) {
-                keyMaterial += keyMaterial;
-            }
-
-            try {
-                return cryptoService.decryptText(
-                        Base64.getEncoder().encodeToString(encryptedData),
-                        keyMaterial
-                );
-            } finally {
-                Arrays.fill(keyMaterial.toCharArray(), '\0');
-            }
+            return cryptoService.decryptText(Base64.getEncoder().encodeToString(encryptedData),
+                    keyMaterial(password, salt));
         }
 
         @Override
