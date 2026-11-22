@@ -38,15 +38,26 @@ own registry, and everything else only from Maven Central:
 
 ```kotlin
 // settings.gradle.kts
-exclusiveContent {
-    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/<pim-core id>/packages/maven") } }
-    filter { includeGroup("com.knoden.pim.core") }
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/86961681/packages/maven") } }
+            filter { includeGroup("com.knoden.pim.core") }
+        }
+        exclusiveContent {
+            forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/86960067/packages/maven") } }
+            filter { includeGroup("com.knoden.aisl") }
+        }
+        mavenCentral()
+    }
 }
-exclusiveContent {
-    forRepository { maven { url = uri("https://gitlab.com/api/v4/projects/86960067/packages/maven") } }
-    filter { includeGroup("com.knoden.aisl") }
+```
+
+```kotlin
+// build.gradle.kts: take only the modules you need, all at the same version
+dependencies {
+    implementation("com.knoden.pim.core:pim-ai-core:0.63.0")
 }
-mavenCentral()
 ```
 
 Both registries are public, so no token is needed (pim-desktop's `settings.gradle.kts` has the full
@@ -60,7 +71,7 @@ Requires JDK 25 installed locally.
 ./gradlew build cyclonedxBom
 ```
 
-A release is a tag: push `v0.1.0` and CI builds, runs every gate, then publishes version `0.1.0`
+A release is a tag: push a tag such as `v0.64.0` and CI builds, runs every gate, then publishes version `0.64.0`
 of every module. A `SNAPSHOT` build refuses to publish; jars are reproducible.
 
 Supply-chain controls as in PIM Gov: dependency locking, SHA-256 verification of every artifact,
