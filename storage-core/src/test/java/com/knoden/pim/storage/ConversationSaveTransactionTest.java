@@ -61,6 +61,22 @@ class ConversationSaveTransactionTest {
         });
     }
 
+    // The transcript holds every earlier turn: a second row would repeat the first.
+    @Test
+    void savingTheSameConversationAgainReplacesItsStoredCopy() {
+        UUID conversationId = UUID.randomUUID();
+
+        storage.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat",
+                "[{\"role\":\"USER\",\"content\":\"first\"}]"));
+        storage.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(conversationId, "ai_chat",
+                "[{\"role\":\"USER\",\"content\":\"first\"},{\"role\":\"USER\",\"content\":\"second\"}]"));
+
+        assertThat(conversations.findAll()).singleElement().satisfies(record -> {
+            assertThat(record.getMessages()).contains("second");
+            assertThat(observer.seen).containsExactly(record.getId(), record.getId());
+        });
+    }
+
     @Test
     void anObserverThatFailsLeavesNoConversationBehind() {
         observer.failing = true;

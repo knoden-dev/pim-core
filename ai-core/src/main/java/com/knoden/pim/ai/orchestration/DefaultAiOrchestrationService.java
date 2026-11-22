@@ -27,6 +27,7 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.document.Document;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -122,6 +123,21 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Autowired(required = false)
     public void setToolCallbackProvidersByBeanName(Map<String, ToolCallbackProvider> toolCallbackProvidersByBeanName) {
         this.toolCallbackProvidersByBeanName = toolCallbackProvidersByBeanName;
+    }
+
+    /**
+     * The tools of the app whose context this is, or null. The context comes from the client, so
+     * a provider that is also some {@link GeneralChatTools}' own is never one: offered as an app's,
+     * it would skip general chat's rules (personal questions, outside sources) and the tool budget.
+     */
+    @Nullable
+    private ToolCallbackProvider appTools(String context) {
+        ToolCallbackProvider provider = toolCallbackProvidersByBeanName.get(context + "ToolCallbackProvider");
+        if (provider != null && generalChatTools.stream().anyMatch(tools -> tools.provider() == provider)) {
+            log.warn("Context '{}' named a general chat tool's provider; not offered as an app's tools", context);
+            return null;
+        }
+        return provider;
     }
 
     // Context-less (general "ai" tab) chat gets the edition's general tools (web search, the
@@ -372,7 +388,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 ? outsideTools.watching(tools.provider()) : tools.provider();
         if (context != null) {
             List<ToolCallbackProvider> contextTools = new java.util.ArrayList<>();
-            ToolCallbackProvider ownProvider = toolCallbackProvidersByBeanName.get(context + "ToolCallbackProvider");
+            ToolCallbackProvider ownProvider = appTools(context);
             if (ownProvider != null) {
                 contextTools.add(ownProvider);
             }
