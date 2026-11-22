@@ -15,7 +15,6 @@ import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -103,11 +102,8 @@ public class SecurityConfiguration {
             } else {
                 log.debug("Creating new keystore at: {}", keystoreFilePath);
                 keyStore.load(null, password);
-                try (FileOutputStream fos = new FileOutputStream(keystoreFilePath.toFile())) {
-                    keyStore.store(fos, password);
-                    log.debug("Successfully stored new keystore");
-                }
-                ownerOnly(keystoreFilePath, "rw-------");
+                storeNew(keyStore, keystoreFilePath, password);
+                log.debug("Successfully stored new keystore");
             }
 
             return keyStore;
@@ -115,6 +111,29 @@ public class SecurityConfiguration {
         } catch (Exception e) {
             log.error("Failed to setup keystore with error: {}", e.getMessage(), e);
             throw new IllegalStateException("Failed to setup keystore", e);
+        }
+    }
+
+    /**
+     * Writes a new key store owner-only from the start: to a temporary file beside it, made
+     * owner-only before anything is written, then moved into place (as DefaultKeyService's
+     * persistKeyStore does). Writing the file first and restricting it after left it readable by
+     * others, under the usual umask, while it was written.
+     */
+    static void storeNew(KeyStore keyStore, Path file, char[] password) throws Exception {
+        Path temp = Files.createTempFile(file.toAbsolutePath().getParent(), file.getFileName().toString(), ".tmp");
+        try {
+            ownerOnly(temp, "rw-------");
+            try (java.io.OutputStream out = Files.newOutputStream(temp)) {
+                keyStore.store(out, password);
+            }
+            try {
+                Files.move(temp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temp, file);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 

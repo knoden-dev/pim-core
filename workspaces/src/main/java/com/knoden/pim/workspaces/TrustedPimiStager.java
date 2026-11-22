@@ -79,10 +79,11 @@ class TrustedPimiStager {
                     + "(pim.workspaces.trusted.{}).", pimiId, source, pimiId);
             return Optional.empty();
         }
+        Path folder;
         Path copy;
         try {
             // A folder per copy: several builds of one pimi (one per pimi folder) may be staged.
-            Path folder = Files.createDirectory(stagingDir().resolve(Integer.toString(++staged)));
+            folder = Files.createDirectory(stagingDir().resolve(Integer.toString(++staged)));
             folder.toFile().deleteOnExit();
             copy = folder.resolve(pimiId + ".pimi");
             Files.copy(source, copy);
@@ -96,14 +97,27 @@ class TrustedPimiStager {
             actual = sha256(copy);
         } catch (IOException e) {
             log.warn("[pimi] Refused '{}': couldn't read {}.", pimiId, copy, e);
+            discard(folder, copy);
             return Optional.empty();
         }
         if (expected.stream().noneMatch(digest -> MessageDigest.isEqual(digest, actual))) {
             log.warn("[pimi] Refused '{}': {} has SHA-256 {}, which isn't the trusted checksum.",
                     pimiId, source, HexFormat.of().formatHex(actual));
+            discard(folder, copy);
             return Optional.empty();
         }
         return Optional.of(copy);
+    }
+
+    /** A refused copy goes at once, not at exit: it's code nobody vouched for, and a long-running
+     * server would otherwise collect one per refused attempt in its temp folder. */
+    private void discard(Path folder, Path copy) {
+        try {
+            Files.deleteIfExists(copy);
+            Files.deleteIfExists(folder);
+        } catch (IOException e) {
+            log.warn("[pimi] Couldn't delete the refused copy {}; it goes when PIM exits.", copy, e);
+        }
     }
 
     private Path stagingDir() throws IOException {

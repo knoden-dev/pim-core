@@ -35,7 +35,8 @@ import java.util.Map;
  * Each control carries {@code class="pf-in"} and {@code data-k="<fieldKey>"} - the client's SUBMIT
  * handler reads every {@code .pf-in} value keyed by its {@code data-k} straight out of the DOM
  * (via {@code WebEngine#executeScript}) into the {@code Map<String,String>} that
- * {@code buildFormSaveMessage} consumes. Keys are this renderer's own literals, never user text.
+ * {@code buildFormSaveMessage} consumes. Keys are escaped too: most are an app's own literals, but
+ * an ad hoc form's come from the AI (apps-runtime's AdHocForms cleans them, and this doesn't rely on it).
  */
 public final class FormViewRenderer {
 
@@ -137,7 +138,7 @@ public final class FormViewRenderer {
          * the secret back into the page. */
         @Override
         public String visitPassword(PasswordFormField field) {
-            return "<input class=\"pf-in\" type=\"password\" autocomplete=\"off\" data-k=\"" + field.key() + "\" value=\"\">";
+            return "<input class=\"pf-in\" type=\"password\" autocomplete=\"off\" data-k=\"" + OutputAreaHtml.escape(field.key()) + "\" value=\"\">";
         }
 
         /**
@@ -167,13 +168,13 @@ public final class FormViewRenderer {
 
         @Override
         public String visitMultilineText(MultilineTextFormField field) {
-            return "<textarea class=\"pf-in\" rows=\"3\" data-k=\"" + field.key() + "\">"
+            return "<textarea class=\"pf-in\" rows=\"3\" data-k=\"" + OutputAreaHtml.escape(field.key()) + "\">"
                     + OutputAreaHtml.escape(value) + "</textarea>";
         }
 
         @Override
         public String visitSelect(SelectFormField field) {
-            StringBuilder sb = new StringBuilder("<select class=\"pf-in\" data-k=\"").append(field.key()).append("\">");
+            StringBuilder sb = new StringBuilder("<select class=\"pf-in\" data-k=\"").append(OutputAreaHtml.escape(field.key())).append("\">");
             sb.append("<option value=\"\"></option>");
             for (String option : field.options()) {
                 sb.append("<option value=\"").append(OutputAreaHtml.escape(option)).append("\"")
@@ -187,7 +188,7 @@ public final class FormViewRenderer {
             String ph = placeholder == null ? "" : " placeholder=\"" + placeholder + "\"";
             String auto = (placeholder != null || !suggestions.isEmpty()) ? " autocomplete=\"off\"" : "";
             String inputTag = "<input class=\"pf-in\" type=\"" + type + "\"" + ph + auto
-                    + " data-k=\"" + field.key() + "\" value=\"" + OutputAreaHtml.escape(value) + "\">";
+                    + " data-k=\"" + OutputAreaHtml.escape(field.key()) + "\" value=\"" + OutputAreaHtml.escape(value) + "\">";
             if (suggestions.isEmpty()) {
                 return inputTag;
             }

@@ -35,6 +35,22 @@ class OwnerOnlyTest {
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-------");
     }
 
+    // Written first and restricted after, a new keystore was readable by others while it was written.
+    @Test
+    void aNewKeystore_isOwnerOnlyFromTheStart_andLeavesNoTemporaryFile() throws Exception {
+        assumeThat(tempDir.getFileSystem().supportedFileAttributeViews()).contains("posix");
+        java.security.KeyStore keyStore = java.security.KeyStore.getInstance("PKCS12");
+        keyStore.load(null, "a-test-only-password".toCharArray());
+        Path file = tempDir.resolve("keystore.p12");
+
+        SecurityConfiguration.storeNew(keyStore, file, "a-test-only-password".toCharArray());
+
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-------");
+        try (var left = Files.list(tempDir)) {
+            assertThat(left).containsExactly(file);
+        }
+    }
+
     @Test
     void ownerOnly_fileSystemWithoutPosix_doesNothing() throws IOException {
         // A zip file system has no POSIX permissions, as NTFS hasn't.

@@ -42,6 +42,15 @@ class FormViewRendererTest {
     }
 
     // A re-shown form (after a validation error) must not put a passcode back into the page.
+    // An ad hoc form's keys come from the AI: one can't close the attribute and add markup.
+    @Test
+    void render_EscapesTheFieldKey() {
+        String html = FormViewRenderer.render("Ad hoc",
+                List.of(new TextFormField("x\" onfocus=\"alert(1)", "Name", true, false)), Map.of(), null);
+
+        assertThat(html).contains("data-k=\"x&quot; onfocus=&quot;alert(1)\"").doesNotContain("onfocus=\"");
+    }
+
     @Test
     void render_PasswordIsMaskedAndNeverPrefilled() {
         String html = FormViewRenderer.render("Diary",

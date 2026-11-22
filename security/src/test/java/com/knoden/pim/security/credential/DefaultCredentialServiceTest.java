@@ -179,17 +179,14 @@ class DefaultCredentialServiceTest {
         verify(credentialRepository, never()).recordFailedAttempt(any(), any());
     }
 
+    // NIST SP 800-63B: no forced periodic change. Expiry also answered only "wrong password".
     @Test
-    void verifyCredential_passwordExpired_returnsFalse() {
-        CredentialRecord expired = record(1L, "alice", "encoded-hash", 0, null,
-                LocalDateTime.now().minusDays(BaseCredentialService.PASSWORD_EXPIRATION_DAYS + 1));
-        when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(expired));
+    void verifyCredential_aPasswordSetLongAgo_stillSignsIn() {
+        CredentialRecord old = record(1L, "alice", "encoded-hash", 0, null, LocalDateTime.now().minusDays(400));
+        when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(old));
         when(passwordService.verifyPassword("s3cret!!!", "encoded-hash")).thenReturn(true);
 
-        boolean verified = service.verifyCredential("alice", "s3cret!!!");
-
-        assertThat(verified).isFalse();
-        verify(passwordService).verifyPassword("s3cret!!!", "encoded-hash");
+        assertThat(service.verifyCredential("alice", "s3cret!!!")).isTrue();
     }
 
     @Test
