@@ -9,8 +9,11 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Pure infrastructure service - no event bus dependency (see this module's own history: an
@@ -29,6 +32,8 @@ public abstract class BaseCredentialService implements CredentialService {
     protected static final int MAX_FAILED_ATTEMPTS = 5;
     protected static final int PASSWORD_EXPIRATION_DAYS = 90;
     protected static final int LOCKOUT_DURATION_MINUTES = 30;
+
+    private volatile String dummyHash;
 
     protected BaseCredentialService(@NonNull PasswordService passwordService,
                                     @NonNull CredentialRepository credentialRepository) {
@@ -121,8 +126,18 @@ public abstract class BaseCredentialService implements CredentialService {
 
         log.debug("Verifying credentials for username: {}", username);
 
+        // Every refusal costs one real password check, so the response time doesn't tell an
+        // unknown name, a locked account or an expired password apart from a wrong password.
         try {
-            CredentialEventData credential = getCredentialByUsername(username);
+            Optional<CredentialEventData> found = credentialRepository.findByUsernameIgnoreCase(username)
+                    .map(BaseCredentialService::toDomain);
+            if (found.isEmpty()) {
+                passwordService.verifyPassword(password, dummyHash());
+                log.debug("No credential for: {}", username);
+                return false;
+            }
+            CredentialEventData credential = found.get();
+            boolean matches = passwordService.verifyPassword(password, credential.getPasswordHash());
 
             if (isAccountLocked(credential)) {
                 log.warn("Account locked: {}", username);
@@ -136,7 +151,7 @@ public abstract class BaseCredentialService implements CredentialService {
 
             // Only what changes is written, each in one atomic statement (see CredentialRepository):
             // saving the whole record made two sign-ins at the same moment conflict.
-            if (passwordService.verifyPassword(password, credential.getPasswordHash())) {
+            if (matches) {
                 if (credential.getFailedAttempts() != 0 || credential.getLastFailedAttempt() != null) {
                     credentialRepository.clearFailedAttempts(credential.getId());
                 }
@@ -151,12 +166,32 @@ public abstract class BaseCredentialService implements CredentialService {
                 credentialRepository.recordFailedAttempt(credential.getId(), LocalDateTime.now());
                 return false;
             }
-        } catch (Exception e) {
-            // Fake password check for timing protection
-            passwordService.verifyPassword(password, password);
-            log.warn("Credential not found: {}", username);
+        } catch (RuntimeException e) {
+            // Fail closed, but say what happened: a database fault is not a wrong password.
+            log.error("Credential check failed for {}: {}", username, e.getClass().getSimpleName());
             return false;
         }
+    }
+
+    /**
+     * A hash of a random secret in the configured algorithm, made once, so checking a password
+     * against it costs what checking a real one does. (Checking a password against itself, as
+     * before, returned at once: the string is not a hash.)
+     */
+    protected String dummyHash() {
+        String hash = dummyHash;
+        if (hash == null) {
+            synchronized (this) {
+                hash = dummyHash;
+                if (hash == null) {
+                    byte[] secret = new byte[32];
+                    new SecureRandom().nextBytes(secret);
+                    hash = generateEncodedPassword(HexFormat.of().formatHex(secret));
+                    dummyHash = hash;
+                }
+            }
+        }
+        return hash;
     }
 
     @Override

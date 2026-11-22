@@ -15,7 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * entities live in, either auto-provisioned on startup or provisioned by a DBA and only validated -
  * see {@link #initializeSchema}. An edition with another backend sets the property to its own name
  * and declares {@code VectorStore} beans named {@code pimVectorStore} and
- * {@code pimConversationMemoryStore} (see {@link VectorStoreConfig}).
+ * {@code pimConversationMemoryStore}.
  */
 @Configuration
 @ConditionalOnProperty(name = "pim.ai.vector.store", havingValue = "pgvector", matchIfMissing = true)

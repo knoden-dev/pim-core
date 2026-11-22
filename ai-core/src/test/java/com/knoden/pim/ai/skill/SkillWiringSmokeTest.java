@@ -35,7 +35,7 @@ import static org.mockito.Mockito.mock;
  * AiConfiguration, where ChatModel is hand-built rather than autoconfigured by the Ollama
  * starter). Scoped narrowly to this concern — explicitly excludes DataSourceAutoConfiguration and
  * PgVectorStoreAutoConfiguration: pulling in spring-ai-starter-vector-store-pgvector (for the real
- * pimVectorStore/pimConversationMemoryStore beans in VectorStoreConfig, outside this test's
+ * pimVectorStore/pimConversationMemoryStore beans in PgVectorStoreConfig, outside this test's
  * component-scan root) put spring-boot-starter-jdbc on the ai module's classpath, so any
  * @SpringBootApplication context here — even this narrow one, with no spring.datasource.* set —
  * would otherwise eagerly try to build a real HikariDataSource and fail.

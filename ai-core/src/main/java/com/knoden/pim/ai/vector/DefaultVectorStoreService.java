@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * The single {@link VectorStoreService} implementation. Wraps the {@code pimVectorStore} bean
- * {@link VectorStoreConfig} declares ({@link PgVectorStore}), which persists on every write, so
+ * the configured backend declares (by default {@link PgVectorStore}), which persists on every write, so
  * {@link #save()} and {@link #load()} are no-ops here, per the contract {@link VectorStoreService}
  * documents for externally-backed stores.
  */

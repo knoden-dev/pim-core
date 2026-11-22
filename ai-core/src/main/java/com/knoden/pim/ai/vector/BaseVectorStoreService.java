@@ -21,7 +21,7 @@ import java.util.UUID;
  * <ul>
  *   <li>Full implementations of {@link #store}, {@link #storeAll},
  *       {@link #search}, {@link #searchByConversation}, {@link #searchByType},
- *       {@link #searchByUser}, {@link #delete}, {@link #deleteByConversation},
+ *       {@link #delete}, {@link #deleteByConversation},
  *       {@link #hasMemory}, and {@link #size}</li>
  *   <li>Protected {@link #doSearch} helper for building {@link SearchRequest}s
  *       with optional metadata filters</li>
@@ -89,7 +89,8 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     public void deleteByConversation(UUID conversationId) {
         log.debug("Deleting all memories for conversation: {}", conversationId);
         // Retrieve the IDs, then delete them — VectorStore does not yet support
-        // filter-based bulk delete in all implementations.
+        // filter-based bulk delete in all implementations. The search is the current profile's,
+        // so a reused conversation id never deletes someone else's memories.
         List<String> ids = searchByConversation(conversationId, "*", Integer.MAX_VALUE)
                 .stream()
                 .map(MemoryDocument::getId)
@@ -104,16 +105,22 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
 
     @Override
     public List<MemoryDocument> search(String query, int topK, double similarityThreshold) {
-        return doSearch(query, topK, similarityThreshold, null);
+        var filter = new FilterExpressionBuilder()
+                .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                .build();
+        return doSearch(query, topK, similarityThreshold, filter);
     }
 
     @Override
     public List<MemoryDocument> searchByConversation(UUID conversationId,
                                                      String query,
                                                      int topK) {
-        var filter = new FilterExpressionBuilder()
-                .eq(MemoryDocument.FIELD_CONVERSATION_ID, conversationId.toString())
-                .build();
+        // The conversation id is the client's: alone it would reach anyone's conversation.
+        var b = new FilterExpressionBuilder();
+        var filter = b.and(
+                b.eq(MemoryDocument.FIELD_CONVERSATION_ID, conversationId.toString()),
+                b.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+        ).build();
         return doSearch(query, topK, DEFAULT_SIMILARITY_THRESHOLD, filter);
     }
 
@@ -126,14 +133,6 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
                 b.eq(MemoryDocument.FIELD_TYPE, type.name()),
                 b.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
         ).build();
-        return doSearch(query, topK, DEFAULT_SIMILARITY_THRESHOLD, filter);
-    }
-
-    @Override
-    public List<MemoryDocument> searchByUser(String userId, String query, int topK) {
-        var filter = new FilterExpressionBuilder()
-                .eq(MemoryDocument.FIELD_USER_ID, userId)
-                .build();
         return doSearch(query, topK, DEFAULT_SIMILARITY_THRESHOLD, filter);
     }
 
@@ -169,7 +168,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
      * @param query               natural-language query
      * @param topK                max results
      * @param similarityThreshold minimum score
-     * @param filterExpression    optional metadata filter; may be {@code null}
+     * @param filterExpression    metadata filter; it must include the current profile
      */
     protected List<MemoryDocument> doSearch(
             String query,

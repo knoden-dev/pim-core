@@ -4,6 +4,7 @@ import com.knoden.pim.events.data.FormRequest;
 import com.knoden.pim.events.messages.ActionRelayMessage;
 import com.knoden.pim.events.messages.AppUiMessage;
 import com.knoden.pim.events.messages.EventMessage;
+import com.knoden.pim.events.messages.RequestRefused;
 import com.knoden.pim.events.messages.SkillMessage;
 import com.knoden.pim.profile.CurrentProfile;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,11 +92,22 @@ class AdHocFormHandlerTest {
     }
 
     @Test
+    void answersNamingAPageThisProfileIsntShown_areRefused() {
+        AppUiMessage.AdHocForm form = shown();
+        when(liveModuleDirectory.findShown("accounts")).thenReturn(Optional.empty());
+
+        handler.onSubmit(new ActionRelayMessage.AdHocFormSubmit("accounts", conversationId, form.formId(),
+                Map.of("title", "Dentist", "start", "2026-10-27 14:30")));
+
+        verify(publisher).publishEvent(new RequestRefused("apps", "an action for a page this profile isn't shown"));
+    }
+
+    @Test
     void theAnswersBecomeTheUsersNextTurn_once() {
         AppUiMessage.AdHocForm form = shown();
         ClientContextHandler calendar = mock(ClientContextHandler.class);
         EventMessage turn = mock(EventMessage.class);
-        when(liveModuleDirectory.get("calendar")).thenReturn(calendar);
+        when(liveModuleDirectory.findShown("calendar")).thenReturn(Optional.of(calendar));
         when(calendar.buildSubmitMessage(conversationId, "What is it?: Dentist\nWhen?: 2026-10-27 14:30")).thenReturn(turn);
         Map<String, String> values = Map.of("title", "Dentist", "start", "2026-10-27 14:30");
 

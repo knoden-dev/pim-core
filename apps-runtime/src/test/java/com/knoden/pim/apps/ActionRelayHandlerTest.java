@@ -5,6 +5,7 @@ import com.knoden.pim.events.messages.ActionRelayMessage;
 import com.knoden.pim.events.messages.AppUiMessage;
 import com.knoden.pim.events.messages.AiMessage;
 import com.knoden.pim.events.messages.EventMessage;
+import com.knoden.pim.events.messages.RequestRefused;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,7 @@ import org.springframework.core.env.Environment;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -46,7 +48,7 @@ class ActionRelayHandlerTest {
         Map<String, String> fieldValues = Map.of("name", "Jane Relay");
         // Any message the handler builds; upstream used the Contacts app's own, which isn't here.
         EventMessage built = new AiMessage.Save(UUID.randomUUID());
-        when(liveModuleDirectory.get("contacts")).thenReturn(realHandler);
+        when(liveModuleDirectory.findShown("contacts")).thenReturn(Optional.of(realHandler));
         when(realHandler.buildFormSaveMessage(fieldValues)).thenReturn(built);
 
         handler.onFormSave(new ActionRelayMessage.FormSave("contacts", fieldValues));
@@ -60,7 +62,7 @@ class ActionRelayHandlerTest {
         ClientContextHandler realHandler = mock(ClientContextHandler.class);
         UUID conversationId = UUID.randomUUID();
         EventMessage built = mock(EventMessage.class);
-        when(liveModuleDirectory.get("task")).thenReturn(realHandler);
+        when(liveModuleDirectory.findShown("task")).thenReturn(Optional.of(realHandler));
         when(realHandler.buildSubmitMessage(conversationId, "buy milk")).thenReturn(built);
 
         handler.onSubmit(new ActionRelayMessage.Submit("task", conversationId, "buy milk"));
@@ -76,7 +78,7 @@ class ActionRelayHandlerTest {
         ClientContextHandler realHandler = mock(ClientContextHandler.class);
         UUID conversationId = UUID.randomUUID();
         EventMessage built = mock(EventMessage.class);
-        when(liveModuleDirectory.get("compliance")).thenReturn(realHandler);
+        when(liveModuleDirectory.findShown("compliance")).thenReturn(Optional.of(realHandler));
         when(realHandler.buildSaveMessage(conversationId, "AC-7")).thenReturn(built);
 
         handler.onSaveInConversation(new ActionRelayMessage.SaveInConversation("compliance", conversationId, "AC-7"));
@@ -94,7 +96,7 @@ class ActionRelayHandlerTest {
         UUID conversationId = UUID.randomUUID();
         Map<String, String> fieldValues = Map.of("title", "Lease");
         EventMessage built = mock(EventMessage.class);
-        when(liveModuleDirectory.get("documents")).thenReturn(realHandler);
+        when(liveModuleDirectory.findShown("documents")).thenReturn(Optional.of(realHandler));
         when(realHandler.buildFormSubmitMessage(conversationId, fieldValues)).thenReturn(built);
 
         handler.onFormSubmit(new ActionRelayMessage.FormSubmit("documents", conversationId, fieldValues));
@@ -110,7 +112,7 @@ class ActionRelayHandlerTest {
         ClientContextHandler realHandler = mock(ClientContextHandler.class);
         UUID conversationId = UUID.randomUUID();
         Map<String, String> fieldValues = Map.of("text", "Their was a dog.");
-        when(liveModuleDirectory.get("author")).thenReturn(realHandler);
+        when(liveModuleDirectory.findShown("author")).thenReturn(Optional.of(realHandler));
         when(realHandler.getFormFields()).thenReturn(List.of(new TextFormField("heading", "Chapter title", true, false)));
 
         handler.onFormSubmit(new ActionRelayMessage.FormSubmit("author", conversationId, fieldValues));
@@ -127,5 +129,18 @@ class ActionRelayHandlerTest {
 
         verify(liveModuleDirectory, never()).get(anyString());
         verify(publisher, never()).publishEvent(org.mockito.ArgumentMatchers.any());
+    }
+
+    // A client can name any module id: one it was never shown (an administration page) gets
+    // nothing relayed, and the refusal is broadcast for the server to audit.
+    @Test
+    void aModuleNotShownToTheProfile_getsNothingAndTheRefusalIsBroadcast() {
+        when(environment.getProperty(anyString(), eq(Boolean.class), anyBoolean())).thenReturn(true);
+        when(liveModuleDirectory.findShown("accounts")).thenReturn(Optional.empty());
+
+        handler.onSubmit(new ActionRelayMessage.Submit("accounts", UUID.randomUUID(), "make me admin"));
+
+        verify(publisher).publishEvent(new RequestRefused("apps", "an action for a page this profile isn't shown"));
+        verify(liveModuleDirectory, never()).get(anyString());
     }
 }

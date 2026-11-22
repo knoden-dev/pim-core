@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -72,6 +73,19 @@ public class LiveModuleDirectory {
                 .toList();
     }
 
+    /** The module's handler if it is shown to the profile bound to this thread, the same rule as
+     * {@link #all()}. Use this for anything a client asked for: a client can name any module id,
+     * including one it was never shown (an administration page). */
+    public Optional<ClientContextHandler> findShown(String moduleId) {
+        PimModule module = modulesById.get(moduleId);
+        if (module == null || !module.getContextHandler().shownToCurrentProfile()) {
+            return Optional.empty();
+        }
+        return Optional.of(adapt(module.getContextHandler(), describe(module)));
+    }
+
+    /** The module's handler whoever is asking: only for the local window, never for a client's
+     * request (see {@link #findShown}). */
     public ClientContextHandler get(String moduleId) {
         PimModule module = modulesById.get(moduleId);
         if (module == null) {

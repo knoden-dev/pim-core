@@ -51,6 +51,19 @@ class LiveModuleDirectoryTest {
     }
 
     @Test
+    void findsOnlyAModuleShownToTheProfileAsking() {
+        ContextHandler adminsOnly = new MinimalHandler() {
+            @Override public boolean shownToCurrentProfile() { return false; }
+        };
+        LiveModuleDirectory directory = new LiveModuleDirectory(
+                List.of(module("notes", new MinimalHandler()), module("accounts", adminsOnly)));
+
+        assertTrue(directory.findShown("notes").isPresent());
+        assertTrue(directory.findShown("accounts").isEmpty());
+        assertTrue(directory.findShown("no-such-module").isEmpty());
+    }
+
+    @Test
     void listsAiFirstAndAdministrationAppsLast() {
         ContextHandler administration = new MinimalHandler() {
             @Override public boolean administration() { return true; }
