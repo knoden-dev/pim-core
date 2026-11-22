@@ -25,6 +25,12 @@ import java.util.UUID;
  * can retrieve the most relevant prior exchanges — not just the most recent N
  * messages — before each model call.
  *
+ * <h2>Profile scope</h2>
+ * All profiles share one store. Every write is stamped with the current profile
+ * ({@link MemoryDocument#FIELD_USER_ID}) and every search, delete and count here is limited to
+ * it, so no method can reach another person's memories. {@link #getVectorStore()} is the one
+ * unscoped way in: a caller of it must add the profile filter itself.
+ *
  * <h2>Module boundary</h2>
  * This interface lives in the {@code ai} module. All cross-module reads and
  * writes must go through Spring events. Direct calls are only valid within
@@ -53,7 +59,7 @@ public interface VectorStoreService {
     // ── Read ───────────────────────────────────────────────────────────────────
 
     /**
-     * Retrieve the {@code topK} documents most semantically similar to {@code query}.
+     * Retrieve the current profile's {@code topK} documents most semantically similar to {@code query}.
      *
      * @param query             natural-language query string
      * @param topK              maximum number of results to return
@@ -63,7 +69,7 @@ public interface VectorStoreService {
     List<MemoryDocument> search(String query, int topK, double similarityThreshold);
 
     /**
-     * Retrieve memories scoped to a specific conversation.
+     * Retrieve the current profile's memories from a specific conversation.
      * Uses metadata filtering on {@link MemoryDocument#FIELD_CONVERSATION_ID}.
      *
      * @param conversationId the conversation to scope results to
@@ -95,27 +101,19 @@ public interface VectorStoreService {
     List<MemoryDocument> searchByTypeAndMetadata(MemoryDocument.MemoryType type, String metadataKey,
                                                  String metadataValue, String query, int topK);
 
-    /**
-     * Retrieve all memories associated with a user, filtered by metadata.
-     * Useful for building a full memory summary or export.
-     *
-     * @param userId the user whose memories to retrieve
-     * @param query  natural-language query for relevance ranking
-     * @param topK   maximum number of results
-     */
-    List<MemoryDocument> searchByUser(String userId, String query, int topK);
-
     // ── Delete ─────────────────────────────────────────────────────────────────
 
     /**
-     * Delete a specific document by its ID.
+     * Delete a specific document by its ID. Takes only an id that is the current profile's:
+     * one from a search here, or one built from the profile (as {@link AppMemoryService} does),
+     * never an id a client sent.
      *
      * @param documentId the ID assigned when the document was stored
      */
     void delete(String documentId);
 
     /**
-     * Delete all memories belonging to a specific conversation.
+     * Delete the current profile's memories belonging to a specific conversation.
      */
     void deleteByConversation(UUID conversationId);
 
@@ -136,12 +134,12 @@ public interface VectorStoreService {
     // ── Introspection ──────────────────────────────────────────────────────────
 
     /**
-     * Returns {@code true} if the store contains at least one document.
+     * Returns {@code true} if the current profile has at least one document in the store.
      */
     boolean hasMemory();
 
     /**
-     * Returns the total number of documents currently in the store.
+     * Returns the number of the current profile's documents in the store.
      */
     int size();
 
@@ -150,6 +148,11 @@ public interface VectorStoreService {
      * for direct use with advisors such as
      * {@link org.springframework.ai.chat.client.advisor.vectorstore.VectorStoreChatMemoryAdvisor}
      * and {@link org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor}.
+     *
+     * <p><b>Unscoped:</b> this store holds every profile's documents. Any search on it must filter
+     * by {@link MemoryDocument#FIELD_USER_ID} = the current profile, and any delete must only use
+     * ids from such a search (see {@code BaseSavedMemoryRecall}). Don't hand it to Spring AI's
+     * advisors: they search without that filter.
      */
     org.springframework.ai.vectorstore.VectorStore getVectorStore();
 

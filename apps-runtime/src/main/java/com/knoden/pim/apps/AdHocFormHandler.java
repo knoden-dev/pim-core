@@ -85,9 +85,15 @@ public class AdHocFormHandler extends BaseEventService {
                     FormViewRenderer.render(form.get().title(), fields, submit.fieldValues(), error), SUBMIT_LABEL));
             return;
         }
+        Optional<ClientContextHandler> module = liveModuleDirectory.findShown(submit.moduleId());
+        if (module.isEmpty()) {
+            log.warn("Refused an ad hoc form's answers for a page this profile isn't shown");
+            send(ActionRelayHandler.hiddenPageRefusal());
+            return;
+        }
         store.remove(profileId.get(), submit.conversationId(), submit.formId());
         log.info("Relaying an ad hoc form's answers to moduleId={} in its conversation", submit.moduleId());
-        send(liveModuleDirectory.get(submit.moduleId()).buildSubmitMessage(submit.conversationId(),
+        send(module.get().buildSubmitMessage(submit.conversationId(),
                 AdHocForms.answers(fields, submit.fieldValues())));
     }
 }

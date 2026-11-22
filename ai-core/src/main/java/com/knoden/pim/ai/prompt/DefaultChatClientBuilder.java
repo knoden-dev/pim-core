@@ -18,7 +18,7 @@ import java.util.List;
  * Default implementation of {@link ChatClientBuilder}.
  *
  * <p>Provides a fluent API for building {@link ChatClient} instances pre-configured
- * with domain-specific system prompts, advisor chains (RAG, memory, validation),
+ * with domain-specific system prompts, advisor chains,
  * and model options (temperature, model ID).
  *
  * <p><b>Lifecycle:</b> This builder is stateful and not thread-safe. Each call to
@@ -31,8 +31,6 @@ import java.util.List;
  *
  * ChatClient client = clientBuilder
  *         .forDomain("product-enrichment")
- *         .withRag()
- *         .withMemory()
  *         .withTemperature(0.7)
  *         .build();
  * }</pre>
@@ -52,8 +50,6 @@ public class DefaultChatClientBuilder implements ChatClientBuilder {
     private final List<String> advisorBeanNames = new ArrayList<>();
     @Nullable private Double temperature;
     @Nullable private String modelId;
-    private boolean includeMemory = false;
-    private boolean includeRag = false;
 
     @Autowired
     public DefaultChatClientBuilder(ChatModel chatModel,
@@ -85,20 +81,6 @@ public class DefaultChatClientBuilder implements ChatClientBuilder {
         builder.advisorChainFactory = this.advisorChainFactory;
         log.debug("Created ChatClientBuilder for domain: {}", domain);
         return builder;
-    }
-
-    @Override
-    public ChatClientBuilder withMemory() {
-        this.includeMemory = true;
-        log.debug("[{}] Memory enabled", domain);
-        return this;
-    }
-
-    @Override
-    public ChatClientBuilder withRag() {
-        this.includeRag = true;
-        log.debug("[{}] RAG enabled", domain);
-        return this;
     }
 
     @Override
@@ -146,8 +128,6 @@ public class DefaultChatClientBuilder implements ChatClientBuilder {
             AdvisorChainFactory.AdvisorChainConfig config =
                     new AdvisorChainFactory.AdvisorChainConfig(
                             true,           // includeSystemPrompt
-                            includeRag,
-                            includeMemory,
                             false,          // includeOutputValidation
                             advisorBeanNames
                     );

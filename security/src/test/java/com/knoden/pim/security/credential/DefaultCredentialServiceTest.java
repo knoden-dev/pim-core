@@ -164,15 +164,19 @@ class DefaultCredentialServiceTest {
     }
 
     @Test
-    void verifyCredential_accountLocked_returnsFalseWithoutCheckingPassword() {
+    void verifyCredential_accountLocked_refusesEvenTheRightPasswordAfterTheSameWork() {
         CredentialRecord locked = record(1L, "alice", "encoded-hash", 5,
                 LocalDateTime.now().minusMinutes(1), LocalDateTime.now().minusDays(1));
         when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(locked));
+        when(passwordService.verifyPassword("s3cret!!!", "encoded-hash")).thenReturn(true);
 
         boolean verified = service.verifyCredential("alice", "s3cret!!!");
 
         assertThat(verified).isFalse();
-        verify(passwordService, never()).verifyPassword(anyString(), anyString());
+        // The check still runs, so a locked account answers as slowly as any other.
+        verify(passwordService).verifyPassword("s3cret!!!", "encoded-hash");
+        verify(credentialRepository, never()).clearFailedAttempts(any());
+        verify(credentialRepository, never()).recordFailedAttempt(any(), any());
     }
 
     @Test
@@ -180,22 +184,35 @@ class DefaultCredentialServiceTest {
         CredentialRecord expired = record(1L, "alice", "encoded-hash", 0, null,
                 LocalDateTime.now().minusDays(BaseCredentialService.PASSWORD_EXPIRATION_DAYS + 1));
         when(credentialRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(expired));
+        when(passwordService.verifyPassword("s3cret!!!", "encoded-hash")).thenReturn(true);
 
         boolean verified = service.verifyCredential("alice", "s3cret!!!");
 
         assertThat(verified).isFalse();
-        verify(passwordService, never()).verifyPassword(anyString(), anyString());
+        verify(passwordService).verifyPassword("s3cret!!!", "encoded-hash");
     }
 
     @Test
-    void verifyCredential_unknownUsername_stillCallsPasswordServiceForTimingSafety() {
+    void verifyCredential_unknownUsername_checksAgainstARealHashMadeOnce() {
         when(credentialRepository.findByUsernameIgnoreCase("ghost")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("dummy-hash");
 
-        boolean verified = service.verifyCredential("ghost", "whatever");
+        assertThat(service.verifyCredential("ghost", "whatever")).isFalse();
+        assertThat(service.verifyCredential("ghost", "again")).isFalse();
 
-        assertThat(verified).isFalse();
-        // Fake check against itself, for timing-attack resistance - see BaseCredentialService.
-        verify(passwordService).verifyPassword("whatever", "whatever");
+        // A real hash in the configured algorithm, so the check costs what a real one does;
+        // checking the password against itself returned at once (it is not a hash).
+        verify(passwordService).verifyPassword("whatever", "dummy-hash");
+        verify(passwordService).verifyPassword("again", "dummy-hash");
+        verify(passwordEncoder, times(1)).encode(anyString());
+    }
+
+    @Test
+    void verifyCredential_databaseFault_failsClosed() {
+        when(credentialRepository.findByUsernameIgnoreCase("alice"))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
+
+        assertThat(service.verifyCredential("alice", "s3cret!!!")).isFalse();
     }
 
     @Test

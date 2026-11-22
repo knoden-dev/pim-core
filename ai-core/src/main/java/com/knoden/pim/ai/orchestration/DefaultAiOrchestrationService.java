@@ -1176,7 +1176,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             }
 
             // Note: We keep historical conversations in vector store (Tier 3) for future retrieval
-            // To also remove from long-term storage, use vectorStoreService.deleteByConversation(conversationId)
+            // (vectorStoreService.deleteByConversation removes them, for the current profile only)
 
             log.info("Conversation {} closed successfully", conversationId);
         } catch (Exception e) {

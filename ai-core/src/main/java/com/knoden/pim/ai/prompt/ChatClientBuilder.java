@@ -4,8 +4,8 @@ import org.springframework.ai.chat.client.ChatClient;
 
 /**
  * Fluent builder that pre-wires a {@link ChatClient} with PIM system prompts,
- * active advisors, default model options (temperature, model ID), and conversation
- * memory — providing a single, opinionated entry point for developers.
+ * active advisors and default model options (temperature, model ID) — providing a single,
+ * opinionated entry point for developers. (No vector RAG or memory: see {@link AdvisorChainFactory}.)
  *
  * <p>Spring AI hooks: {@code ChatClient.Builder}, {@code Advisors API},
  * {@code PromptTemplate}, {@code ChatMemory}
@@ -14,8 +14,6 @@ import org.springframework.ai.chat.client.ChatClient;
  * <pre>{@code
  * ChatClient client = chatClientBuilder
  *         .forDomain("product-enrichment")
- *         .withMemory()
- *         .withRag()
  *         .build();
  * }</pre>
  */
@@ -28,17 +26,6 @@ public interface ChatClientBuilder {
      * @param domain logical domain name (e.g. "product-enrichment", "taxonomy", "copywriting")
      */
     ChatClientBuilder forDomain(String domain);
-
-    /**
-     * Attach conversation memory to the client using the active {@code PimConversationStore}
-     * and the conversation ID from the current request context.
-     */
-    ChatClientBuilder withMemory();
-
-    /**
-     * Attach the domain-scoped RAG advisor (vector-store retrieval) to the advisor chain.
-     */
-    ChatClientBuilder withRag();
 
     /**
      * Override the default model temperature for this client instance.
