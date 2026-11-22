@@ -2,6 +2,7 @@ package com.knoden.pim.security.credential;
 
 import com.knoden.pim.events.data.CredentialEventData;
 import com.knoden.pim.security.password.PasswordService;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -33,6 +34,7 @@ public abstract class BaseCredentialService implements CredentialService {
     protected static final int PASSWORD_EXPIRATION_DAYS = 90;
     protected static final int LOCKOUT_DURATION_MINUTES = 30;
 
+    @Getter(AccessLevel.NONE)
     private volatile String dummyHash;
 
     protected BaseCredentialService(@NonNull PasswordService passwordService,
