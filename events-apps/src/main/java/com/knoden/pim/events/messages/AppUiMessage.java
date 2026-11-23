@@ -137,11 +137,35 @@ public interface AppUiMessage extends UiMessage {
     }
 
     /**
-     * Server -&gt; remote client: a file the user asked to open (an {@link OpenFile} on the server),
-     * ready to fetch once from the server that sent this, with {@code ticket} as the only
-     * credential (single use, short-lived, the user's own file only), and to save as
-     * {@code fileName}. It goes to every session of the user, like every message for them; only
-     * the client showing {@code conversationId} (null: any) fetches it, since the ticket works once.
+     * A file to show the user where it is, without opening it - an export they will take elsewhere
+     * (an address book, say, which opening would import into the system's own). A local UI shows
+     * its folder; over a remote connection the server offers it as a download the client saves and
+     * doesn't open ({@link FileDownload#showOnly}). Same fields as {@link OpenFile}.
      */
-    record FileDownload(UUID conversationId, String ticket, String fileName) implements AppUiMessage {}
+    record ShowFile(String path, String name, UUID conversationId) implements AppUiMessage {}
+
+    /**
+     * Server -&gt; remote client: a file the user asked to open (an {@link OpenFile} on the server) or
+     * to see ({@link ShowFile}), ready to fetch once from the server that sent this, with
+     * {@code ticket} as the only credential (single use, short-lived, the user's own file only),
+     * and to save as {@code fileName}. It goes to every session of the user, like every message for
+     * them; only the client showing {@code conversationId} (null: any) fetches it, since the ticket
+     * works once.
+     *
+     * @param showOnly save it and say where, but don't open it (from a {@link ShowFile}); absent
+     *                 from an older server's offer, which then opens as before
+     */
+    record FileDownload(UUID conversationId, String ticket, String fileName, Boolean showOnly) implements AppUiMessage {
+
+        /** Missing (an older server) means false: open it, as before. A Boolean, not a boolean,
+         * because the wire codec refuses an absent primitive. */
+        public FileDownload {
+            showOnly = Boolean.TRUE.equals(showOnly);
+        }
+
+        /** A file to open once saved. */
+        public FileDownload(UUID conversationId, String ticket, String fileName) {
+            this(conversationId, ticket, fileName, false);
+        }
+    }
 }

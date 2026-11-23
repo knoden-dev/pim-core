@@ -90,6 +90,25 @@ class AppWireCodecTest {
         assertEquals(download, mapper.readValue(mapper.writeValueAsString(download), EventMessage.class));
         assertFalse(ClientRequest.class.isAssignableFrom(AppUiMessage.FileDownload.class));
         assertFalse(ClientRequest.class.isAssignableFrom(AppUiMessage.OpenFile.class));
+        assertFalse(ClientRequest.class.isAssignableFrom(AppUiMessage.ShowFile.class));
+    }
+
+    // A server and a PIM Client may be a release apart: an offer without showOnly opens, as
+    // before, and an older client simply ignores the flag.
+    @Test
+    void aDownloadOfferWithoutShowOnly_opens_andAnUnknownFieldIsIgnored() {
+        JsonMapper mapper = AppWireCodec.build(JsonMapper.builder().build());
+        AppUiMessage.FileDownload show = new AppUiMessage.FileDownload(UUID.randomUUID(), "t0k3n", "contacts.vcf", true);
+        String json = mapper.writeValueAsString(show);
+        assertEquals(show, mapper.readValue(json, EventMessage.class));
+
+        String older = json.replace(",\"showOnly\":true", "");
+        assertFalse(older.contains("showOnly"), older);
+        AppUiMessage.FileDownload fromOlderServer = (AppUiMessage.FileDownload) mapper.readValue(older, EventMessage.class);
+        assertFalse(fromOlderServer.showOnly());
+
+        String newer = json.replace("\"showOnly\":true", "\"showOnly\":true,\"later\":\"x\"");
+        assertEquals(show, mapper.readValue(newer, EventMessage.class));
     }
 
     @Test
