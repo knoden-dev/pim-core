@@ -235,7 +235,8 @@ public abstract class BaseFileStorage implements FileStorage {
             return Optional.empty();
         }
         return keptFiles(dir).stream()
-                .filter(file -> readShownName(file).filter(shownName::equals).isPresent())
+                .filter(file -> file.getFileName().toString().equals(shownName)
+                        || readShownName(file).filter(shownName::equals).isPresent())
                 .map(file -> file.toAbsolutePath().toString())
                 .findFirst();
     }
