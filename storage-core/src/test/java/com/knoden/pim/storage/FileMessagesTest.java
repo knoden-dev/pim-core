@@ -118,6 +118,26 @@ class FileMessagesTest {
     }
 
     @Test
+    void describeAndFindAnswerWithTheirFollowUps() {
+        when(files.describe("documents", List.of("/a", "/b")))
+                .thenReturn(List.of(new FileStorage.KeptFileInfo("/a", "uploads/x.pdf", "Lease.pdf")));
+
+        storage.onDescribeFiles(new StorageMessage.DescribeFiles(id, "documents", List.of("/a", "/b")));
+
+        assertThat(sent()).isEqualTo(new StorageMessage.FilesDescribed(id, "documents",
+                List.of(new StorageMessage.DescribedFile("/a", "uploads/x.pdf", "Lease.pdf"))));
+    }
+
+    @Test
+    void findAnswersWithTheLocationOrNone() {
+        when(files.findByShownName("documents", "uploads", "Gone.pdf")).thenReturn(java.util.Optional.empty());
+
+        storage.onFindFile(new StorageMessage.FindFile(id, "documents", "uploads", "Gone.pdf"));
+
+        assertThat(sent()).isEqualTo(new StorageMessage.FileFound(id, "documents", null));
+    }
+
+    @Test
     void contentIsCopiedInAndOutAndNeverPrinted() {
         byte[] content = {1, 2, 3};
         StorageMessage.StoreFile command = new StorageMessage.StoreFile(id, "notes", "a.txt", content);

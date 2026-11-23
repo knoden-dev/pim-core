@@ -152,4 +152,62 @@ public interface StorageMessage extends EventMessage {
     record FileListFailed(UUID requestId, String context, String folder, String reason) implements StorageMessage {
         @Override public String getContext() { return context; }
     }
+
+    // ── Kept files (one per content, with the name each is shown under) ─────
+
+    /**
+     * What each of {@code locations} is among {@code context}'s kept files. Answered by
+     * {@link FilesDescribed} or {@link FileDescribeFailed}.
+     */
+    record DescribeFiles(UUID requestId, String context, List<String> locations) implements StorageMessage {
+        public DescribeFiles {
+            locations = List.copyOf(locations);
+        }
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * {@link DescribeFiles}'s follow-up: the locations that are the app's kept files, each with its
+     * path and shown name; any other location is left out.
+     */
+    record FilesDescribed(UUID requestId, String context, List<DescribedFile> files) implements StorageMessage {
+        public FilesDescribed {
+            files = List.copyOf(files);
+        }
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * One kept file.
+     *
+     * @param shownName null for a file kept with no name
+     */
+    record DescribedFile(String location, String path, String shownName) {}
+
+    /** {@link DescribeFiles}'s follow-up: nothing could be described. */
+    record FileDescribeFailed(UUID requestId, String context, String reason) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * The kept file in {@code folder} shown under {@code shownName}. Answered by {@link FileFound}
+     * (its location, or null if there is none) or {@link FileFindFailed}.
+     */
+    record FindFile(UUID requestId, String context, String folder, String shownName) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * {@link FindFile}'s follow-up.
+     *
+     * @param location null when no kept file has that name
+     */
+    record FileFound(UUID requestId, String context, String location) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /** {@link FindFile}'s follow-up: nothing could be looked up. */
+    record FileFindFailed(UUID requestId, String context, String reason) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
 }
