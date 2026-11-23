@@ -7,6 +7,7 @@ import com.knoden.pim.profile.CurrentProfile;
 import com.knoden.pim.storage.config.TenantConfiguration;
 import com.knoden.pim.storage.database.repository.ConversationRepository;
 import com.knoden.pim.storage.file.ConversationMarkdownGenerator;
+import com.knoden.pim.storage.file.DefaultFileStorage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -101,7 +102,8 @@ class ConversationSaveTransactionTest {
 
     @SpringBootConfiguration
     @AutoConfigurationPackage
-    @Import({TenantConfiguration.class, DefaultStorageEventService.class, ConversationMarkdownGenerator.class})
+    @Import({TenantConfiguration.class, DefaultStorageEventService.class, ConversationMarkdownGenerator.class,
+            DefaultFileStorage.class})
     static class Config {
 
         @Bean

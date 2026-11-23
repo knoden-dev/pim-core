@@ -1,7 +1,6 @@
-// Generic, tenant-scoped persistence for the headless edition: the StorageData key/value store and
-// AI conversation records. Per-app entities (journal, comm, records, household, usage) and the
-// Markdown/PDF writers only apps use are deliberately absent, as are IPFS and cloud storage, which
-// would reach outside the network.
+// Tenant-scoped persistence, reached over the bus (StorageMessage): the StorageData key/value store,
+// AI conversation records and files. Pimis bring their own tables (pim-core PimiMigrations). IPFS and
+// cloud storage stay out: they would reach outside the network.
 plugins {
     `java-library`
 }
