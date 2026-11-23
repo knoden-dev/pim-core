@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,6 +48,10 @@ import java.util.regex.Pattern;
  * {@code core-max} in its {@code pimi.properties}, see {@link PimiVersions}); at equal versions the
  * first folder's. A pimi with trusted builds of which none runs here isn't loaded, and the startup
  * narration says why, rather than loading it to fail later.
+ * <p>
+ * The build chosen must also carry only its own classes ({@link PimiContents}): one that bundles a
+ * library, or a skill class an earlier pimi of the workspace already brought, isn't loaded either,
+ * since on the shared class loader below it could only fail later, or make another pimi fail.
  * <p>
  * Pimis are first-party code, so there's no class loader isolation and no child Spring context: a
  * pimi's classes just need to become visible under {@code com.knoden.pim.**} the same way any
@@ -165,6 +170,8 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                 : Path.of(properties.getPimisDir()).toAbsolutePath().normalize();
         List<URL> urls = new ArrayList<>();
         List<String> leftOut = new ArrayList<>();
+        // Each class name the pimis loaded so far carry, and the name of the pimi that brought it.
+        Map<String, String> classOwners = new HashMap<>();
         for (String pimiId : manifest.get().pimiIds()) {
             if (descriptors.size() >= WorkspaceManifest.MAX_PIMIS) {
                 // A workspace holds MAX_PIMIS; one listing more opens the first that load and names the rest.
@@ -208,6 +215,12 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                 continue;
             }
             PimiDescriptor chosen = runnable.get().descriptor();
+            Optional<String> conflict = contentConflict(pimiId, chosen, classOwners);
+            if (conflict.isPresent()) {
+                incompatible.add(new WorkspaceLoadResult.IncompatiblePimi(pimiId, chosen.name(), chosen.version(),
+                        conflict.get()));
+                continue;
+            }
             installedUpdate(runnable.get(), trusted, installedDir).ifPresent(updates::add);
             try {
                 urls.add(chosen.pimiPath().toUri().toURL());
@@ -234,6 +247,37 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                     new WorkspaceLoadResult(workspaceId, manifest.get().name(), descriptors, refused, incompatible,
                             updates, leftOut))));
         }
+    }
+
+    /**
+     * Why {@code chosen} can't share the workspace's class loader, in the words the person sees, or
+     * empty if it can; when it can, its classes are recorded in {@code classOwners}.
+     */
+    private Optional<String> contentConflict(String pimiId, PimiDescriptor chosen, Map<String, String> classOwners) {
+        List<String> classNames;
+        try {
+            classNames = PimiContents.classNames(chosen.pimiPath());
+        } catch (IOException e) {
+            log.warn("[pimi] Could not list the classes in {} - not loading it.", chosen.pimiPath().getFileName(), e);
+            return Optional.of("its contents can't be read");
+        }
+        Optional<String> foreign = PimiContents.foreignClass(pimiId, classNames);
+        if (foreign.isPresent()) {
+            log.warn("[pimi] Not loading '{}' {}: it carries {}, outside its own package com.knoden.pim.pimi.{} - "
+                    + "a pimi is compiled against the libraries the application provides, never packaged with them.",
+                    pimiId, chosen.version(), foreign.get(), pimiId);
+            return Optional.of("it brings its own copy of code PIM provides (" + foreign.get()
+                    + ") and needs an update");
+        }
+        Optional<String> taken = classNames.stream().filter(classOwners::containsKey).findFirst();
+        if (taken.isPresent()) {
+            String owner = classOwners.get(taken.get());
+            log.warn("[pimi] Not loading '{}' {}: {} is already provided by {}, loaded before it.", pimiId,
+                    chosen.version(), taken.get(), owner);
+            return Optional.of("it has code with the same name as " + owner + " (" + taken.get() + ")");
+        }
+        classNames.forEach(name -> classOwners.put(name, chosen.name()));
+        return Optional.empty();
     }
 
     /**

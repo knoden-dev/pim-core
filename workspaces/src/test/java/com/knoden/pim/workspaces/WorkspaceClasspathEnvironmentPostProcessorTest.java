@@ -449,6 +449,109 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         assertThat(onClassPath("notes")).isTrue();
     }
 
+    private Path trustedPimi(String id, Map<String, String> entries) throws IOException {
+        Path pimi = PimiTestPackages.write(pimisDir, id, "1.0.0", Map.of(), entries);
+        environment.setProperty("pim.workspaces.trusted." + id, PimiTestPackages.sha256Hex(pimi));
+        return pimi;
+    }
+
+    @Test
+    void aPimiWithOnlyItsOwnAndGeneratedSkillClasses_loads() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        trustedPimi("notes", Map.of(
+                "com/knoden/pim/pimi/notes/NotesService.class", "",
+                "com/knoden/pim/pimi/notes/web/NotesView.class", "",
+                "com/knoden/aisl/generated/NotesSkill.class", "",
+                "META-INF/versions/21/com/knoden/pim/pimi/notes/NotesService.class", ""));
+
+        run();
+
+        assertThat(onClassPath("notes")).isTrue();
+        assertThat(loadResult().incompatiblePimis()).isEmpty();
+    }
+
+    // A pimi is compiled against the libraries the application provides; a bundled copy could only
+    // lose to the application's (or another pimi's) on the shared class loader and fail later.
+    @Test
+    void aPimiThatBundlesALibrary_isNotLoaded_andTheResultNamesTheClass() throws IOException {
+        new WorkspaceManifest("home", List.of("notes", "diary")).writeTo(workspacesDir.resolve("home.properties"));
+        trustedPimi("notes", Map.of(
+                "com/knoden/pim/pimi/notes/NotesService.class", "",
+                "org/example/greeting/Greeter.class", ""));
+        trustedPimi("diary", Map.of("com/knoden/pim/pimi/diary/DiaryService.class", ""));
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(onClassPath("diary")).isTrue();
+        assertThat(loadResult().descriptors()).extracting(PimiDescriptor::id).containsExactly("diary");
+        assertThat(loadResult().incompatiblePimis()).containsExactly(new WorkspaceLoadResult.IncompatiblePimi(
+                "notes", "notes", "1.0.0",
+                "it brings its own copy of code PIM provides (org.example.greeting.Greeter) and needs an update"));
+    }
+
+    @Test
+    void aPimiCarryingAnotherPimisPackage_isNotLoaded() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        trustedPimi("notes", Map.of("com/knoden/pim/pimi/diary/DiaryService.class", ""));
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+    }
+
+    // "notes" must not reach into "notesextra"'s package by sharing its prefix.
+    @Test
+    void aPackageThatOnlySharesThePimisIdAsPrefix_isForeign() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        trustedPimi("notes", Map.of("com/knoden/pim/pimi/notesextra/Extra.class", ""));
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+    }
+
+    @Test
+    void aPimiWithAModuleDescriptor_isNotLoaded() throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        trustedPimi("notes", Map.of("META-INF/versions/11/module-info.class", ""));
+
+        run();
+
+        assertThat(onClassPath("notes")).isFalse();
+    }
+
+    // The generated-skills package is shared, so the first pimi in the manifest keeps its class and
+    // the later one is refused, rather than one copy silently shadowing the other.
+    @Test
+    void twoPimisWithTheSameGeneratedSkillClass_theFirstListedLoads_theOtherIsRefused() throws IOException {
+        new WorkspaceManifest("home", List.of("diary", "notes")).writeTo(workspacesDir.resolve("home.properties"));
+        trustedPimi("notes", Map.of("com/knoden/aisl/generated/JournalSkill.class", ""));
+        trustedPimi("diary", Map.of("com/knoden/aisl/generated/JournalSkill.class", ""));
+
+        run();
+
+        assertThat(onClassPath("diary")).isTrue();
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().incompatiblePimis()).extracting(WorkspaceLoadResult.IncompatiblePimi::reason)
+                .containsExactly("it has code with the same name as diary (com.knoden.aisl.generated.JournalSkill)");
+    }
+
+    // A refused pimi's classes don't count as taken: the next pimi with the same class still loads.
+    @Test
+    void aRefusedPimisClasses_dontBlockALaterPimi() throws IOException {
+        new WorkspaceManifest("home", List.of("diary", "notes")).writeTo(workspacesDir.resolve("home.properties"));
+        trustedPimi("diary", Map.of(
+                "com/knoden/aisl/generated/JournalSkill.class", "",
+                "org/example/greeting/Greeter.class", ""));
+        trustedPimi("notes", Map.of("com/knoden/aisl/generated/JournalSkill.class", ""));
+
+        run();
+
+        assertThat(onClassPath("diary")).isFalse();
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
     private String marker(String pimiId) throws IOException {
         try (var in = Thread.currentThread().getContextClassLoader().getResourceAsStream("pimi-marker/" + pimiId + ".txt")) {
             return in == null ? null : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
