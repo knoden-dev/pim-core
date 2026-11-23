@@ -1,6 +1,7 @@
 package com.knoden.pim.storage.file;
 
 import com.knoden.pim.profile.CurrentProfile;
+import com.knoden.pim.profile.TenantScope;
 import com.knoden.pim.storage.config.StorageOwner;
 
 import java.io.IOException;
@@ -392,6 +393,49 @@ public abstract class BaseFileStorage implements FileStorage {
             throw new FileRefused(BAD_NAME);
         }
         return resolveBelow(appFolder(context), segments(path));
+    }
+
+    @Override
+    public int deleteHouseholdFiles() {
+        String owner = TenantScope.active().orElseThrow(() -> new FileRefused("Only a household's own files can be cleared out."));
+        if (root.isEmpty()) {
+            return 0; // an installation that keeps no files kept none for the household either
+        }
+        Path storage = root.get();
+        Path folder = storage.resolve(StorageOwner.folderName(owner));
+        if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) {
+            return 0;
+        }
+        int[] deleted = {0};
+        try {
+            if (Files.isSymbolicLink(folder)) {
+                Files.delete(folder);
+                return 0;
+            }
+            Files.walkFileTree(folder, new java.nio.file.SimpleFileVisitor<>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attributes)
+                        throws IOException {
+                    Files.delete(file);
+                    if (attributes.isRegularFile() && !file.getFileName().toString().endsWith(NAME_SUFFIX)) {
+                        deleted[0]++;
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException failure) throws IOException {
+                    if (failure != null) {
+                        throw failure;
+                    }
+                    Files.delete(dir);
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return deleted[0];
     }
 
     private Path appFolder(String context) {
