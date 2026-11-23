@@ -222,6 +222,10 @@ class DefaultFileStorageTest {
     static final class SwitchableProfile implements CurrentProfile {
         private volatile String id;
 
+        void setId(String id) {
+            this.id = id;
+        }
+
         @Override
         public String profileId() {
             return id;

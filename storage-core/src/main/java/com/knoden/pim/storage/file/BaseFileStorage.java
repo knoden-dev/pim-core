@@ -5,6 +5,7 @@ import com.knoden.pim.storage.config.StorageOwner;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystems;
@@ -15,10 +16,16 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -41,6 +48,12 @@ public abstract class BaseFileStorage implements FileStorage {
     private static final Pattern WINDOWS_DEVICE = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
     private static final String FORBIDDEN_CHARS = "\\:*?\"<>|";
     private static final int MAX_SEGMENT = 255;
+    /** A file {@link #keep} keeps: its SHA-256, then its extension. */
+    private static final Pattern KEPT_NAME = Pattern.compile("[0-9a-f]{64}\\.[a-z0-9]{1,8}");
+    private static final Pattern EXTENSION = Pattern.compile("[a-z0-9]{1,8}");
+    /** Beside a kept file: the name it is shown under. */
+    static final String NAME_SUFFIX = ".name";
+    private static final int SHOWN_NAME_MAX = 200;
     private static final int MAX_PATH = 1024;
 
     private static final String NOT_SET_UP = "File storage isn't set up on this installation.";
@@ -53,6 +66,8 @@ public abstract class BaseFileStorage implements FileStorage {
     private final Optional<Path> root;
     private final long maxBytes;
     private final CurrentProfile currentProfile;
+    /** Serializes a kept file's space check with its move into place and its name, so two can't both fit the last space or take one name. */
+    private final Object keepLock = new Object();
 
     /**
      * @param root           the storage folder, absolute; empty when the installation has none, in
@@ -151,6 +166,81 @@ public abstract class BaseFileStorage implements FileStorage {
     }
 
     @Override
+    public KeptFile keep(String context, String folder, String extension, String shownName, InputStream content,
+                         long maxFileBytes, long maxFolderBytes) {
+        if (extension == null || !EXTENSION.matcher(extension).matches()) {
+            throw new FileRefused("That file type can't be kept.");
+        }
+        Path dir = resolveBelow(appFolder(context), segments(folder));
+        try {
+            createFolders(dir);
+            Path temp = Files.createTempFile(dir, TEMP_PREFIX, ".part", ownerOnlyFile());
+            try {
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long size = copyBounded(content, temp, digest, Math.min(maxFileBytes, maxBytes));
+                if (size == 0) {
+                    throw new FileRefused("That file is empty.");
+                }
+                String sha256 = HexFormat.of().formatHex(digest.digest());
+                Path target = dir.resolve(sha256 + "." + extension);
+                String name;
+                synchronized (keepLock) {
+                    if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                        if (keptBytes(dir) + size > maxFolderBytes) {
+                            throw new FileRefused("Your space for these files is full - remove some first.");
+                        }
+                        moveIntoPlace(temp, target);
+                        keepShownName(dir, target, shownName);
+                    }
+                    name = readShownName(target).orElse(null);
+                }
+                return new KeptFile(folder + "/" + target.getFileName(), sha256, size, target.toAbsolutePath().toString(), name);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not keep a file in " + context + "/" + folder, e);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    @Override
+    public List<KeptFileInfo> describe(String context, List<String> locations) {
+        Path appFolder = appFolder(context);
+        Path realApp;
+        try {
+            if (!Files.isDirectory(appFolder, LinkOption.NOFOLLOW_LINKS)) {
+                return List.of();
+            }
+            realApp = appFolder.toRealPath();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read " + context, e);
+        }
+        List<KeptFileInfo> found = new ArrayList<>();
+        for (String location : locations) {
+            keptFileAt(appFolder, realApp, location).ifPresent(file -> found.add(new KeptFileInfo(location,
+                    relativeName(appFolder, file), readShownName(file).orElse(null))));
+        }
+        return found;
+    }
+
+    @Override
+    public Optional<String> findByShownName(String context, String folder, String shownName) {
+        if (shownName == null || shownName.isBlank()) {
+            return Optional.empty();
+        }
+        Path dir = resolveBelow(appFolder(context), segments(folder));
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+            return Optional.empty();
+        }
+        return keptFiles(dir).stream()
+                .filter(file -> readShownName(file).filter(shownName::equals).isPresent())
+                .map(file -> file.toAbsolutePath().toString())
+                .findFirst();
+    }
+
+    @Override
     public List<String> list(String context, String folder) {
         Path appFolder = appFolder(context);
         List<String> segments = folder == null || folder.isEmpty() ? List.of() : segments(folder);
@@ -166,12 +256,132 @@ public abstract class BaseFileStorage implements FileStorage {
             return paths
                     .filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
                     .filter(p -> !p.getFileName().toString().startsWith(TEMP_PREFIX))
+                    .filter(p -> !isShownNameFile(p))
                     .map(p -> relativeName(appFolder, p))
                     .sorted()
                     .toList();
         } catch (IOException e) {
             throw new UncheckedIOException("Could not list " + context + "/" + folder, e);
         }
+    }
+
+    // ── Kept files ───────────────────────────────────────────────────────────
+
+    /** {@code location} as one of the app's kept files, its real path; empty for anything else. */
+    private static Optional<Path> keptFileAt(Path appFolder, Path realApp, String location) {
+        try {
+            if (location == null) {
+                return Optional.empty();
+            }
+            Path asked = Path.of(location);
+            if (!asked.isAbsolute() || !Files.isRegularFile(asked, LinkOption.NOFOLLOW_LINKS)
+                    || !KEPT_NAME.matcher(asked.getFileName().toString()).matches()) {
+                return Optional.empty();
+            }
+            // Real paths on both sides, so neither a link nor ".." leads out of the app's files.
+            Path real = asked.toRealPath();
+            return real.startsWith(realApp) ? Optional.of(appFolder.resolve(realApp.relativize(real))) : Optional.empty();
+        } catch (IOException | RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static List<Path> keptFiles(Path dir) {
+        try (Stream<Path> files = Files.list(dir)) {
+            return files.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS))
+                    .filter(f -> KEPT_NAME.matcher(f.getFileName().toString()).matches())
+                    .sorted().toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not list kept files", e);
+        }
+    }
+
+    private static long keptBytes(Path dir) throws IOException {
+        long total = 0;
+        for (Path file : keptFiles(dir)) {
+            total += Files.size(file);
+        }
+        return total;
+    }
+
+    /** Copies {@code in} to {@code target}, hashing it, refusing as soon as it passes {@code limit}. */
+    private static long copyBounded(InputStream in, Path target, MessageDigest digest, long limit) throws IOException {
+        long size = 0;
+        byte[] buffer = new byte[8192];
+        try (OutputStream out = Files.newOutputStream(target, LinkOption.NOFOLLOW_LINKS)) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                size += read;
+                if (size > limit) {
+                    long mb = limit / (1024 * 1024);
+                    throw new FileRefused("That file is larger than the " + (mb > 0 ? mb + " MB" : limit + " bytes")
+                            + " it may be.");
+                }
+                digest.update(buffer, 0, read);
+                out.write(buffer, 0, read);
+            }
+        }
+        return size;
+    }
+
+    /**
+     * Keeps {@code wanted} as {@code file}'s shown name, numbered if another kept file in the folder
+     * has it. Called with the keep lock held, so two files can't take one name. A name that can't
+     * be kept only means the file has none.
+     */
+    private static void keepShownName(Path dir, Path file, String wanted) throws IOException {
+        String name = cleanName(wanted);
+        if (name == null) {
+            return;
+        }
+        Set<String> taken = new HashSet<>();
+        for (Path other : keptFiles(dir)) {
+            readShownName(other).ifPresent(taken::add);
+        }
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        String shown = name;
+        for (int n = 2; taken.contains(shown); n++) {
+            shown = stem + " (" + n + ")" + extension;
+        }
+        Path nameFile = nameFileOf(file);
+        Files.deleteIfExists(nameFile);
+        Files.writeString(Files.createFile(nameFile, ownerOnlyFile()), shown, StandardCharsets.UTF_8);
+    }
+
+    /** A kept file's {@code .name} companion, which is part of that file, not a file of its own. */
+    private static boolean isShownNameFile(Path file) {
+        String name = file.getFileName().toString();
+        return name.endsWith(NAME_SUFFIX)
+                && KEPT_NAME.matcher(name.substring(0, name.length() - NAME_SUFFIX.length())).matches();
+    }
+
+    private static Optional<String> readShownName(Path file) {
+        Path nameFile = nameFileOf(file);
+        try {
+            return Files.isRegularFile(nameFile, LinkOption.NOFOLLOW_LINKS)
+                    ? Optional.ofNullable(cleanName(Files.readString(nameFile, StandardCharsets.UTF_8)))
+                    : Optional.empty();
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static Path nameFileOf(Path file) {
+        return file.resolveSibling(file.getFileName() + NAME_SUFFIX);
+    }
+
+    /** A name to show: no control characters or separators, trimmed, at most 200 characters; null if nothing is left. */
+    private static String cleanName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String clean = name.replaceAll("[\\p{Cntrl}/\\\\]", "").strip();
+        if (clean.length() > SHOWN_NAME_MAX) {
+            clean = clean.substring(0, SHOWN_NAME_MAX).strip();
+        }
+        return clean.isEmpty() || clean.equals(".") || clean.equals("..") ? null : clean;
     }
 
     // ── Owner, app and path rules ────────────────────────────────────────────

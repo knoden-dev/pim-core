@@ -149,6 +149,26 @@ public class DefaultStorageEventService extends BaseEventService {
                 "I couldn't look through those files.", "list", command.context(), command.folder());
     }
 
+    @EventListener
+    public void onDescribeFiles(StorageMessage.DescribeFiles query) {
+        if (!isActive()) return;
+        answer(() -> fileStorage.describe(query.context(), query.locations()).stream()
+                        .map(info -> new StorageMessage.DescribedFile(info.location(), info.path(), info.shownName()))
+                        .toList(),
+                (List<StorageMessage.DescribedFile> files) -> new StorageMessage.FilesDescribed(query.requestId(), query.context(), files),
+                reason -> new StorageMessage.FileDescribeFailed(query.requestId(), query.context(), reason),
+                "I couldn't look through those files.", "describe", query.context(), null);
+    }
+
+    @EventListener
+    public void onFindFile(StorageMessage.FindFile query) {
+        if (!isActive()) return;
+        answer(() -> fileStorage.findByShownName(query.context(), query.folder(), query.shownName()),
+                location -> new StorageMessage.FileFound(query.requestId(), query.context(), location.orElse(null)),
+                reason -> new StorageMessage.FileFindFailed(query.requestId(), query.context(), reason),
+                "I couldn't look for that file.", "find", query.context(), query.folder());
+    }
+
     /**
      * Runs one file request and sends its follow-up: {@code done} with the result, or
      * {@code failed} with the refusal's reason for the user, or {@code fault} when the file system

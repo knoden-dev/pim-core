@@ -39,6 +39,37 @@ public interface FileStorage {
     Path locate(String context, String path);
 
     /**
+     * Streams {@code content} into {@code folder}, keeping it once per content: as
+     * {@code <sha256>.<extension>}, beside a {@code .name} file holding the name it is shown under
+     * ({@code shownName}, numbered "lease (2).pdf" if another file in the folder has it). The size
+     * is checked as it arrives and the folder's total before the file is moved into place, so a
+     * refused file leaves nothing behind. For uploads that may be large, from a server edge.
+     *
+     * @param extension      lower-case letters and digits, at most 8
+     * @param maxFileBytes   the largest this file may be
+     * @param maxFolderBytes the most the folder's kept files may add up to, this one included
+     */
+    KeptFile keep(String context, String folder, String extension, String shownName, java.io.InputStream content,
+                  long maxFileBytes, long maxFolderBytes);
+
+    /**
+     * What each of {@code locations} is among the app's files kept with {@link #keep}: its path and
+     * shown name. A location that isn't one of them (another owner's, another app's, outside the
+     * storage folder, gone) is left out.
+     */
+    List<KeptFileInfo> describe(String context, List<String> locations);
+
+    /** The location of the kept file in {@code folder} shown under {@code shownName}, if there is one. */
+    java.util.Optional<String> findByShownName(String context, String folder, String shownName);
+
+    /**
+     * A kept file's path and shown name.
+     *
+     * @param shownName null for a file kept with no name
+     */
+    record KeptFileInfo(String location, String path, String shownName) {}
+
+    /**
      * The files under {@code folder} and its subfolders, as paths relative to the app's files,
      * sorted; empty when the folder doesn't exist.
      *
