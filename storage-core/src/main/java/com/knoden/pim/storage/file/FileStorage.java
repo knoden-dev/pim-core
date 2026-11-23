@@ -59,7 +59,10 @@ public interface FileStorage {
      */
     List<KeptFileInfo> describe(String context, List<String> locations);
 
-    /** The location of the kept file in {@code folder} shown under {@code shownName}, if there is one. */
+    /**
+     * The location of the kept file in {@code folder} shown under {@code shownName} - or stored
+     * under it ({@code <sha256>.<ext>}) - if there is one.
+     */
     java.util.Optional<String> findByShownName(String context, String folder, String shownName);
 
     /**

@@ -104,6 +104,8 @@ class KeptFilesTest {
 
         assertThat(storage.findByShownName("documents", "uploads", "Lease.pdf")).contains(mine.location());
         assertThat(storage.findByShownName("documents", "uploads", "Other.pdf")).isEmpty();
+        assertThat(storage.findByShownName("documents", "uploads", Path.of(mine.location()).getFileName().toString()))
+                .contains(mine.location());
         profile.setId("kim");
         assertThat(storage.findByShownName("documents", "uploads", "Lease.pdf")).isEmpty();
     }
