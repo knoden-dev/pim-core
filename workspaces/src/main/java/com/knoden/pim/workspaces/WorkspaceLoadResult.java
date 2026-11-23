@@ -11,7 +11,7 @@ import java.util.Optional;
 /**
  * What {@link WorkspaceClasspathEnvironmentPostProcessor} loaded, and which referenced pimis it
  * refused (not trusted, or not matching their trusted checksum) or couldn't run (no trusted build
- * runs on this pim-core), handed to {@link WorkspaceStartupNarrator} via the {@code Environment}.
+ * runs on this pim-core, or it carries classes that aren't its own), handed to {@link WorkspaceStartupNarrator} via the {@code Environment}.
  * {@code workspaceName} is the manifest's name, what the user sees. {@code leftOutPimiIds} are the
  * pimis a workspace listing more than {@link WorkspaceManifest#MAX_PIMIS} had beyond the ones loaded.
  */
@@ -31,7 +31,8 @@ public record WorkspaceLoadResult(String workspaceId, String workspaceName, List
     }
 
     /**
-     * A trusted pimi that wasn't loaded because no build of it runs on this pim-core.
+     * A trusted pimi that wasn't loaded because no build of it runs on this pim-core, or because the
+     * build that would have loaded carries classes that aren't its own ({@link PimiContents}).
      *
      * @param name   its display name
      * @param reason why, in plain words ("it needs a newer PIM")
