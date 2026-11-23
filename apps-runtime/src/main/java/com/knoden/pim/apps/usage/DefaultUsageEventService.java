@@ -8,6 +8,7 @@ import com.knoden.pim.events.messages.UsageMessage;
 import com.knoden.pim.events.module.ModuleDescriptor;
 import com.knoden.pim.profile.CurrentProfile;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
@@ -44,6 +45,7 @@ public class DefaultUsageEventService extends BaseEventService {
     /** The rankings asked of storage, by request id (ours, never a client's). */
     private final Map<UUID, Question> asked = new ConcurrentHashMap<>();
 
+    @Autowired
     public DefaultUsageEventService(ApplicationEventPublisher publisher, Environment env, LiveModuleDirectory modules,
                                     ClientSessionBroadcaster broadcaster, CurrentProfile currentProfile) {
         this(publisher, env, modules, broadcaster, currentProfile, StoragePresent.onClassPath(DefaultUsageEventService.class.getClassLoader()));

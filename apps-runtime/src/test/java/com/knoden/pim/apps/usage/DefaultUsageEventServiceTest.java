@@ -104,6 +104,20 @@ class DefaultUsageEventServiceTest {
         assertThat(sent(UsageMessage.RankedModules.class)).containsExactly(new UsageMessage.RankedModules(question, List.of()));
     }
 
+    // Spring builds it (live-caught: with two constructors and none marked, an application didn't start).
+    @Test
+    void springCreatesIt() {
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.registerBean(LiveModuleDirectory.class, () -> modules);
+            context.registerBean(ClientSessionBroadcaster.class, () -> broadcaster);
+            context.registerBean(CurrentProfile.class, () -> currentProfile);
+            context.register(DefaultUsageEventService.class);
+            context.refresh();
+
+            assertThat(context.getBean(DefaultUsageEventService.class)).isNotNull();
+        }
+    }
+
     @Test
     void aQuestionWithoutAnId_isNotAnswered() {
         service.onRankingRequested(new UsageMessage.RankingRequested(null));
