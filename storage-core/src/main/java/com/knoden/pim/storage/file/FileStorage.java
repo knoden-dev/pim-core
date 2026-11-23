@@ -1,5 +1,6 @@
 package com.knoden.pim.storage.file;
 
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -29,6 +30,13 @@ public interface FileStorage {
 
     /** Deletes the file at {@code path}; a file that isn't there is already deleted. */
     void delete(String context, String path);
+
+    /**
+     * Where the file at {@code path} is on this machine, for handing to the user's system to open
+     * it (an app's {@code OpenFile}) or to a server's download. Never for writing: only this
+     * storage writes its files.
+     */
+    Path locate(String context, String path);
 
     /**
      * The files under {@code folder} and its subfolders, as paths relative to the app's files,

@@ -95,7 +95,7 @@ class DefaultFileStorageTest {
         profile.id = "sam";
 
         assertThatThrownBy(() -> storage.read("notes", "a.txt")).isInstanceOf(FileRefused.class);
-        assertThat(BaseFileStorage.ownerFolderName("Sam")).startsWith("profile~").hasSize("profile~".length() + 64);
+        assertThat(com.knoden.pim.storage.config.StorageOwner.folderName("Sam")).startsWith("profile~").hasSize("profile~".length() + 64);
     }
 
     @Test
@@ -153,6 +153,19 @@ class DefaultFileStorageTest {
             Files.deleteIfExists(outside.resolve("secret.txt"));
             Files.deleteIfExists(outside);
         }
+    }
+
+    @Test
+    void locateNamesTheStoredFileAndOnlyAnExistingOne() {
+        storage.store("author", "exports/Book.pdf", bytes("pdf"));
+
+        assertThat(storage.locate("author", "exports/Book.pdf"))
+                .isEqualTo(root.resolve("profile-alice/author/exports/Book.pdf").toAbsolutePath());
+        assertThatThrownBy(() -> storage.locate("author", "exports/Other.pdf")).isInstanceOf(FileRefused.class)
+                .hasMessage("There's no such file.");
+        assertThatThrownBy(() -> storage.locate("author", "exports")).isInstanceOf(FileRefused.class);
+        profile.id = "bob";
+        assertThatThrownBy(() -> storage.locate("author", "exports/Book.pdf")).isInstanceOf(FileRefused.class);
     }
 
     @Test
