@@ -73,6 +73,16 @@ public interface FileStorage {
     record KeptFileInfo(String location, String path, String shownName) {}
 
     /**
+     * Deletes every file the household in scope kept, for every app - only while acting as a
+     * household (a {@link com.knoden.pim.profile.TenantScope}, which storage enters only for a member),
+     * so a person's own files can never be reached this way. For deleting a household when its last
+     * member leaves. Links are deleted, never followed.
+     *
+     * @return the number of files deleted
+     */
+    int deleteHouseholdFiles();
+
+    /**
      * The files under {@code folder} and its subfolders, as paths relative to the app's files,
      * sorted; empty when the folder doesn't exist.
      *
