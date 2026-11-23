@@ -103,7 +103,7 @@ class ConversationSaveTransactionTest {
     @SpringBootConfiguration
     @AutoConfigurationPackage
     @Import({TenantConfiguration.class, DefaultStorageEventService.class, ConversationMarkdownGenerator.class,
-            DefaultFileStorage.class})
+            DefaultFileStorage.class, com.knoden.pim.storage.usage.DefaultUsageCounts.class})
     static class Config {
 
         @Bean

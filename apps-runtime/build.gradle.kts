@@ -10,11 +10,9 @@ plugins {
 dependencies {
     api(project(":events-apps"))
     implementation(project(":profile"))
-    // Only compiled against: the app usage ranking keeps its counts in an engine's storage, and is
-    // registered only where storage is present (usage.StoragePresent); a client using apps-runtime
-    // (pim-ui's, the PIM Client) must not get storage or a database layer through it.
-    compileOnly(project(":storage-core"))
-    testImplementation(project(":storage-core"))
+    // No storage-core: the app usage ranking asks the storage module over the bus
+    // (StorageMessage.RecordUsage/RankUsage), as every module does; a client using apps-runtime
+    // (pim-ui's, the PIM Client) gets no storage or database layer through it.
     implementation("org.springframework:spring-context")
     implementation("org.slf4j:slf4j-api")
     compileOnly("org.projectlombok:lombok")

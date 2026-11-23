@@ -1,4 +1,4 @@
-package com.knoden.pim.apps.usage;
+package com.knoden.pim.storage.usage;
 
 import com.knoden.pim.storage.StorageService;
 import lombok.extern.slf4j.Slf4j;
@@ -19,10 +19,10 @@ import java.util.stream.Collectors;
  * under {@value #KEY}: one line per app and day, {@code <app>\t<yyyy-mm-dd>\t<count>}, days older
  * than the window dropped at every write. Most used first; a tie goes to the app used more recently,
  * then to its name. At most {@value #MAX_APPS} apps are kept, so a client can't grow it without
- * bound (the Messenger only records apps that are active anyway).
+ * bound (the sender only records apps that are active anyway).
  */
 @Slf4j
-public abstract class BaseAppUsage implements AppUsage {
+public abstract class BaseUsageCounts implements UsageCounts {
 
     static final String KEY = "pim.app-usage";
     static final int WINDOW_DAYS = 28;
@@ -31,7 +31,7 @@ public abstract class BaseAppUsage implements AppUsage {
     private final Supplier<StorageService> storage;
     private final Clock clock;
 
-    protected BaseAppUsage(Supplier<StorageService> storage, Clock clock) {
+    protected BaseUsageCounts(Supplier<StorageService> storage, Clock clock) {
         this.storage = storage;
         this.clock = clock;
     }

@@ -43,6 +43,7 @@ class DefaultStorageEventServiceTest {
     @Mock private ObjectProvider<ConversationSaveObserver> observers;
     @Mock private ConversationSaveObserver observer;
     @Mock private com.knoden.pim.storage.file.FileStorage fileStorage;
+    @Mock private com.knoden.pim.storage.usage.UsageCounts usageCounts;
 
     private DefaultStorageEventService service;
 
@@ -50,7 +51,7 @@ class DefaultStorageEventServiceTest {
     void setUp() {
         lenient().when(observers.orderedStream()).thenAnswer(invocation -> Stream.of(observer));
         service = new DefaultStorageEventService(
-                publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage);
+                publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage, usageCounts);
     }
 
     @Test
@@ -80,8 +81,53 @@ class DefaultStorageEventServiceTest {
     @Test
     void isActive_WhenEnvironmentIsNull_ShouldReturnTrue() {
         DefaultStorageEventService serviceWithoutEnv = new DefaultStorageEventService(
-                publisher, null, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage);
+                publisher, null, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage, usageCounts);
         assertThat(serviceWithoutEnv.isActive()).isTrue();
+    }
+
+    // An app's own conversation (a Worklog review) keeps what it adds; its id and context can't be replaced.
+    @Test
+    void onAiConversationSave_keepsTheCommandsMetadata() {
+        UUID conversationId = UUID.randomUUID();
+        when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
+        when(markdownGenerator.generateMarkdown(eq("[]"), anyMap())).thenReturn("# review");
+        when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
+        when(conversationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(conversationId, "worklog", "[]",
+                java.util.Map.of("worklogId", "42", "context", "ai_chat")));
+
+        ArgumentCaptor<ConversationRecord> saved = ArgumentCaptor.forClass(ConversationRecord.class);
+        verify(conversationRepository).save(saved.capture());
+        assertThat(saved.getValue().getMetadata()).containsExactlyInAnyOrderEntriesOf(java.util.Map.of(
+                "worklogId", "42", "context", "worklog", "conversationId", conversationId.toString()));
+        verify(publisher).publishEvent(new StorageMessage.AiConversationSaved(conversationId, "worklog"));
+    }
+
+    @Test
+    void usageCommands_areAnsweredWithTheirFollowUps() {
+        when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
+        UUID record = UUID.randomUUID();
+        UUID rank = UUID.randomUUID();
+        when(usageCounts.ranking()).thenReturn(java.util.List.of("diary", "notes"));
+
+        service.onRecordUsage(new StorageMessage.RecordUsage(record, "diary"));
+        service.onRankUsage(new StorageMessage.RankUsage(rank));
+
+        verify(usageCounts).record("diary");
+        verify(publisher).publishEvent(new StorageMessage.UsageRecorded(record, "diary"));
+        verify(publisher).publishEvent(new StorageMessage.UsageRanked(rank, java.util.List.of("diary", "notes")));
+    }
+
+    @Test
+    void aUsageFault_isAnsweredWithTheFailure() {
+        when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
+        UUID rank = UUID.randomUUID();
+        when(usageCounts.ranking()).thenThrow(new IllegalStateException("db down"));
+
+        service.onRankUsage(new StorageMessage.RankUsage(rank));
+
+        verify(publisher).publishEvent(new StorageMessage.UsageRankFailed(rank, "I couldn't read how much you use your apps."));
     }
 
     @Test

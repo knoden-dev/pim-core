@@ -38,7 +38,7 @@ public abstract class BaseDatabaseStorageService implements DatabaseStorage {
                 return 1;
             }
             // Not a fault: 0 tells the caller there was nothing to update, and update-then-store
-            // (AppUsage) reaches here on every first write. DEBUG, as delete's same case.
+            // (app usage counts) reaches here on every first write. DEBUG, as delete's same case.
             log.debug("No existing record found for key: {}", key);
             return 0;
         } catch (DataAccessException e) {

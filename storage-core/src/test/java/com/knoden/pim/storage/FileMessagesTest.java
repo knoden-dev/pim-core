@@ -36,6 +36,7 @@ class FileMessagesTest {
     @Mock private PlatformTransactionManager transactionManager;
     @Mock private ObjectProvider<ConversationSaveObserver> observers;
     @Mock private FileStorage files;
+    @Mock private com.knoden.pim.storage.usage.UsageCounts usageCounts;
 
     private DefaultStorageEventService storage;
     private final UUID id = UUID.randomUUID();
@@ -43,7 +44,7 @@ class FileMessagesTest {
     @BeforeEach
     void setUp() {
         storage = new DefaultStorageEventService(publisher, null, conversationRepository, markdownGenerator,
-                transactionManager, observers, files);
+                transactionManager, observers, files, usageCounts);
     }
 
     private Object sent() {
