@@ -55,10 +55,12 @@ class FileMessagesTest {
     @Test
     void storeAnswersFileStored() {
         when(files.store("notes", "a.txt", new byte[]{1, 2})).thenReturn(2L);
+        when(files.locate("notes", "a.txt")).thenReturn(java.nio.file.Path.of("/srv/pim/files/profile-alice/notes/a.txt"));
 
         storage.onStoreFile(new StorageMessage.StoreFile(id, "notes", "a.txt", new byte[]{1, 2}));
 
-        assertThat(sent()).isEqualTo(new StorageMessage.FileStored(id, "notes", "a.txt", 2));
+        assertThat(sent()).isEqualTo(new StorageMessage.FileStored(id, "notes", "a.txt", 2,
+                "/srv/pim/files/profile-alice/notes/a.txt"));
     }
 
     @Test

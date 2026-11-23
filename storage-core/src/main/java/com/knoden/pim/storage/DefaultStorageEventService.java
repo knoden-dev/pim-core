@@ -109,8 +109,12 @@ public class DefaultStorageEventService extends BaseEventService {
     @EventListener
     public void onStoreFile(StorageMessage.StoreFile command) {
         if (!isActive()) return;
-        answer(() -> fileStorage.store(command.context(), command.path(), command.content()),
-                size -> new StorageMessage.FileStored(command.requestId(), command.context(), command.path(), size),
+        answer(() -> {
+                    long size = fileStorage.store(command.context(), command.path(), command.content());
+                    return new StorageMessage.FileStored(command.requestId(), command.context(), command.path(), size,
+                            fileStorage.locate(command.context(), command.path()).toString());
+                },
+                stored -> stored,
                 reason -> new StorageMessage.FileStoreFailed(command.requestId(), command.context(), command.path(), reason),
                 "I couldn't keep that file.", "store", command.context(), command.path());
     }

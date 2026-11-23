@@ -58,8 +58,13 @@ public interface StorageMessage extends EventMessage {
         }
     }
 
-    /** {@link StoreFile}'s follow-up: the file is written, {@code size} bytes. */
-    record FileStored(UUID requestId, String context, String path, long size) implements StorageMessage {
+    /**
+     * {@link StoreFile}'s follow-up: the file is written, {@code size} bytes.
+     *
+     * @param location where the file is on this machine, for handing to the user's system to open
+     *                 (an app's {@code OpenFile}); never for writing, and never sent to a client as is
+     */
+    record FileStored(UUID requestId, String context, String path, long size, String location) implements StorageMessage {
         @Override public String getContext() { return context; }
     }
 

@@ -1,13 +1,11 @@
 package com.knoden.pim.storage.file;
 
 import com.knoden.pim.profile.CurrentProfile;
-import com.knoden.pim.profile.TenantScope;
 import com.knoden.pim.storage.config.StorageOwner;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -17,10 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -31,11 +26,8 @@ import java.util.stream.Stream;
  * The rules every {@link FileStorage} keeps, whatever it writes to: who owns the files, which app
  * and path names are allowed, and that nothing reaches outside the owner's app folder.
  * <p>
- * Layout under the storage folder: {@code <owner>/<context>/<path>}. The owner folder is
- * {@code profile-<id>} for a profile id of lower case letters, digits, {@code -} and {@code _};
- * {@code profile~<sha-256 of the id>} for any other profile id (so ids differing only in case, or
- * holding characters a file system refuses, never share a folder); {@code household-<uuid>} for a
- * household. App and path names that Windows or macOS would treat specially are refused on every
+ * Layout under the storage folder: {@code <owner>/<context>/<path>}, the owner folder named by
+ * {@link StorageOwner#folderName}. App and path names that Windows or macOS would treat specially are refused on every
  * platform, so the same files work everywhere. Links inside the storage folder are never followed.
  * <p>
  * Folders and files are created owner-only where the file system supports POSIX permissions.
@@ -46,7 +38,6 @@ public abstract class BaseFileStorage implements FileStorage {
     static final String TEMP_PREFIX = ".pim-tmp-";
 
     private static final Pattern CONTEXT = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
-    private static final Pattern SAFE_PROFILE_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
     private static final Pattern WINDOWS_DEVICE = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
     private static final String FORBIDDEN_CHARS = "\\:*?\"<>|";
     private static final int MAX_SEGMENT = 255;
@@ -148,6 +139,18 @@ public abstract class BaseFileStorage implements FileStorage {
     }
 
     @Override
+    public Path locate(String context, String path) {
+        Path target = resolveFile(context, path);
+        if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileRefused(IS_FOLDER);
+        }
+        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileRefused(NO_SUCH_FILE);
+        }
+        return target.toAbsolutePath();
+    }
+
+    @Override
     public List<String> list(String context, String folder) {
         Path appFolder = appFolder(context);
         List<String> segments = folder == null || folder.isEmpty() ? List.of() : segments(folder);
@@ -186,22 +189,7 @@ public abstract class BaseFileStorage implements FileStorage {
             throw new FileRefused(BAD_APP);
         }
         String owner = StorageOwner.current(currentProfile).orElseThrow(() -> new FileRefused(NOBODY));
-        return storage.resolve(ownerFolderName(owner)).resolve(context);
-    }
-
-    /** The folder name for an owner's files; see the class comment for the three forms. */
-    static String ownerFolderName(String owner) {
-        if (TenantScope.isHouseholdTenantId(owner)) {
-            String householdId = owner.substring(TenantScope.HOUSEHOLD_TENANT_PREFIX.length());
-            if (!householdId.matches("[0-9a-f-]{36}")) {
-                throw new IllegalStateException("Household tenant id is not a UUID");
-            }
-            return "household-" + householdId;
-        }
-        if (SAFE_PROFILE_ID.matcher(owner).matches()) {
-            return "profile-" + owner;
-        }
-        return "profile~" + sha256Hex(owner);
+        return storage.resolve(StorageOwner.folderName(owner)).resolve(context);
     }
 
     /** {@code path}'s folder and file names, each one checked. */
@@ -306,14 +294,5 @@ public abstract class BaseFileStorage implements FileStorage {
         return posix()
                 ? new FileAttribute<?>[]{PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))}
                 : new FileAttribute<?>[0];
-    }
-
-    private static String sha256Hex(String text) {
-        try {
-            return HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is unavailable", e);
-        }
     }
 }
