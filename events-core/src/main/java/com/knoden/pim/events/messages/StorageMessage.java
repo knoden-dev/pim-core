@@ -1,10 +1,16 @@
 package com.knoden.pim.events.messages;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
- * Global contract for Storage-related activities.
- * Any message implementing this will be archived in the Database by the Storage Module.
+ * The storage module's commands and their follow-ups. Other modules store data by sending these
+ * over the bus; only the storage module touches the database or the file system for them.
+ * <p>
+ * Files belong to whoever owns the work in flight (the bound profile, or the household while one is
+ * acting) and to the app that names itself as {@code context}: an app sees only its own files of
+ * its own owner. A {@code path} is relative, with {@code /} between folders. None of these is
+ * client-sendable.
  */
 public interface StorageMessage extends EventMessage {
     String getContext(); // e.g., "journal", "diary", "ai_chat"
@@ -26,6 +32,119 @@ public interface StorageMessage extends EventMessage {
      *               more specific is known
      */
     record AiConversationSaveFailed(UUID conversationId, String context, String reason) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    // ── Files ────────────────────────────────────────────────────────────────
+
+    /**
+     * Stores {@code content} at {@code path} in {@code context}'s files, replacing any file there.
+     * Answered by {@link FileStored} or {@link FileStoreFailed}.
+     *
+     * @param requestId the sender's id for this request, repeated in the follow-up
+     * @param context   the app storing the file (lower case letters, digits, {@code -} and {@code _})
+     * @param path      relative path, e.g. {@code "exports/trip.pdf"}
+     * @param content   the file's bytes (copied in and out, never logged)
+     */
+    record StoreFile(UUID requestId, String context, String path, byte[] content) implements StorageMessage {
+        public StoreFile {
+            content = content == null ? null : content.clone();
+        }
+        @Override public byte[] content() { return content == null ? null : content.clone(); }
+        @Override public String getContext() { return context; }
+        @Override public String toString() {
+            return "StoreFile[requestId=" + requestId + ", context=" + context + ", path=" + path
+                    + ", bytes=" + (content == null ? 0 : content.length) + "]";
+        }
+    }
+
+    /** {@link StoreFile}'s follow-up: the file is written, {@code size} bytes. */
+    record FileStored(UUID requestId, String context, String path, long size) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * {@link StoreFile}'s follow-up: nothing was written.
+     *
+     * @param reason what to tell the user; never an exception's text
+     */
+    record FileStoreFailed(UUID requestId, String context, String path, String reason) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /** Reads the file at {@code path} in {@code context}'s files. Answered by {@link FileRead} or {@link FileReadFailed}. */
+    record ReadFile(UUID requestId, String context, String path) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /** {@link ReadFile}'s follow-up: the file's bytes (copied in and out, never logged). */
+    record FileRead(UUID requestId, String context, String path, byte[] content) implements StorageMessage {
+        public FileRead {
+            content = content == null ? null : content.clone();
+        }
+        @Override public byte[] content() { return content == null ? null : content.clone(); }
+        @Override public String getContext() { return context; }
+        @Override public String toString() {
+            return "FileRead[requestId=" + requestId + ", context=" + context + ", path=" + path
+                    + ", bytes=" + (content == null ? 0 : content.length) + "]";
+        }
+    }
+
+    /**
+     * {@link ReadFile}'s follow-up: nothing was read (no such file among this app's files included).
+     *
+     * @param reason what to tell the user; never an exception's text
+     */
+    record FileReadFailed(UUID requestId, String context, String path, String reason) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * Deletes the file at {@code path} in {@code context}'s files; deleting a file that isn't there
+     * succeeds. Answered by {@link FileDeleted} or {@link FileDeleteFailed}.
+     */
+    record DeleteFile(UUID requestId, String context, String path) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /** {@link DeleteFile}'s follow-up: the file is gone. */
+    record FileDeleted(UUID requestId, String context, String path) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * {@link DeleteFile}'s follow-up: the file is still there.
+     *
+     * @param reason what to tell the user; never an exception's text
+     */
+    record FileDeleteFailed(UUID requestId, String context, String path, String reason) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * Lists the files under {@code folder} (and its subfolders) in {@code context}'s files.
+     * Answered by {@link FilesListed} or {@link FileListFailed}.
+     *
+     * @param folder relative folder, or {@code ""} for all of the app's files
+     */
+    record ListFiles(UUID requestId, String context, String folder) implements StorageMessage {
+        @Override public String getContext() { return context; }
+    }
+
+    /** {@link ListFiles}'s follow-up: the files' paths, relative to the app's files, sorted. */
+    record FilesListed(UUID requestId, String context, String folder, List<String> paths) implements StorageMessage {
+        public FilesListed {
+            paths = List.copyOf(paths);
+        }
+        @Override public String getContext() { return context; }
+    }
+
+    /**
+     * {@link ListFiles}'s follow-up: nothing could be listed.
+     *
+     * @param reason what to tell the user; never an exception's text
+     */
+    record FileListFailed(UUID requestId, String context, String folder, String reason) implements StorageMessage {
         @Override public String getContext() { return context; }
     }
 }

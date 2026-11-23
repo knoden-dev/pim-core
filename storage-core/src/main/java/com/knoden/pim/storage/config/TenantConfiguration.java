@@ -8,7 +8,6 @@ import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCusto
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.util.Optional;
 
 /**
  * Wires Hibernate's native discriminator-based multi-tenancy (a {@code @TenantId} column on each
@@ -25,9 +24,7 @@ import java.util.Optional;
  * <p>
  * Households (see HOUSEHOLD_DESIGN.md): inside a {@link TenantScope}, the tenant is the
  * household's rather than the person's, so shared data uses the same tables and filtering as
- * personal data. A PROFILE id in the reserved household namespace is refused outright - otherwise a
- * profile named e.g. "household:&lt;id&gt;" (a free-form PIM_PROFILE_ID, a hand-edited profiles file, a
- * Remote account name) would simply BE that household's tenant, with no membership involved.
+ * personal data. The owner rule itself is {@link StorageOwner}'s, shared with file storage.
  */
 @Configuration
 public class TenantConfiguration {
@@ -49,21 +46,9 @@ public class TenantConfiguration {
 
         @Override
         public String resolveCurrentTenantIdentifier() {
-            Optional<String> household = TenantScope.active();
-            if (household.isPresent()) {
-                return household.get();
-            }
-            Optional<String> profileId = currentProfile.boundProfileId();
-            if (profileId.isEmpty()) {
-                // No authenticated profile (e.g. a login being checked): a tenant no user owns,
-                // never a fallback user's.
-                return TenantScope.UNBOUND_TENANT_ID;
-            }
-            if (TenantScope.isReservedTenantId(profileId.get())) {
-                throw new IllegalStateException("Profile id '" + profileId.get() + "' is in a reserved "
-                        + "tenant namespace - refusing to use it as a tenant");
-            }
-            return profileId.get();
+            // No authenticated profile (e.g. a login being checked): a tenant no user owns, never a
+            // fallback user's.
+            return StorageOwner.current(currentProfile).orElse(TenantScope.UNBOUND_TENANT_ID);
         }
 
         @Override

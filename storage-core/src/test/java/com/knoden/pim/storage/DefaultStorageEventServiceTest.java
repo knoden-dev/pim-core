@@ -42,6 +42,7 @@ class DefaultStorageEventServiceTest {
     @Mock private TransactionStatus transactionStatus;
     @Mock private ObjectProvider<ConversationSaveObserver> observers;
     @Mock private ConversationSaveObserver observer;
+    @Mock private com.knoden.pim.storage.file.FileStorage fileStorage;
 
     private DefaultStorageEventService service;
 
@@ -49,7 +50,7 @@ class DefaultStorageEventServiceTest {
     void setUp() {
         lenient().when(observers.orderedStream()).thenAnswer(invocation -> Stream.of(observer));
         service = new DefaultStorageEventService(
-                publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers);
+                publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage);
     }
 
     @Test
@@ -79,7 +80,7 @@ class DefaultStorageEventServiceTest {
     @Test
     void isActive_WhenEnvironmentIsNull_ShouldReturnTrue() {
         DefaultStorageEventService serviceWithoutEnv = new DefaultStorageEventService(
-                publisher, null, conversationRepository, markdownGenerator, transactionManager, observers);
+                publisher, null, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage);
         assertThat(serviceWithoutEnv.isActive()).isTrue();
     }
 
