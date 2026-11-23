@@ -1,4 +1,4 @@
-package com.knoden.pim.apps.usage;
+package com.knoden.pim.storage.usage;
 
 import com.knoden.pim.storage.StorageService;
 import org.junit.jupiter.api.Test;
@@ -14,7 +14,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class BaseAppUsageTest {
+class BaseUsageCountsTest {
 
     /** One profile's storage, in memory. */
     private static final class Store implements StorageService {
@@ -49,7 +49,7 @@ class BaseAppUsageTest {
 
     private final Store store = new Store();
     private final MovableClock clock = new MovableClock();
-    private final AppUsage usage = new BaseAppUsage(() -> store, clock) {};
+    private final UsageCounts usage = new BaseUsageCounts(() -> store, clock) {};
 
     @Test
     void theMostUsedComeFirst_aTieGoesToTheMoreRecent() {
@@ -69,32 +69,32 @@ class BaseAppUsageTest {
     @Test
     void onlyTheLastFourWeeksCount() {
         for (int i = 0; i < 5; i++) usage.record("finance");
-        clock.now = clock.now.plusSeconds(86_400L * BaseAppUsage.WINDOW_DAYS);
+        clock.now = clock.now.plusSeconds(86_400L * BaseUsageCounts.WINDOW_DAYS);
         usage.record("notes");
 
         assertThat(usage.ranking()).containsExactly("notes");
-        assertThat(new String(store.data.get(BaseAppUsage.KEY), StandardCharsets.UTF_8)).doesNotContain("finance");
+        assertThat(new String(store.data.get(BaseUsageCounts.KEY), StandardCharsets.UTF_8)).doesNotContain("finance");
     }
 
     @Test
     void nothingUsed_orNoStorage_isAnEmptyRanking() {
         assertThat(usage.ranking()).isEmpty();
-        AppUsage noStorage = new BaseAppUsage(() -> null, clock) {};
+        UsageCounts noStorage = new BaseUsageCounts(() -> null, clock) {};
         noStorage.record("notes");
         assertThat(noStorage.ranking()).isEmpty();
     }
 
     @Test
     void aDamagedLineIsSkipped_theRestStillCounts() {
-        store.store(BaseAppUsage.KEY, "notes\t2026-11-01\t3\ngarbage\nmail\tnot-a-day\t2\ndiary\t2026-11-01\tx");
+        store.store(BaseUsageCounts.KEY, "notes\t2026-11-01\t3\ngarbage\nmail\tnot-a-day\t2\ndiary\t2026-11-01\tx");
 
         assertThat(usage.ranking()).containsExactly("notes");
     }
 
     @Test
     void noMoreThanTheCapOfApps() {
-        for (int i = 0; i < BaseAppUsage.MAX_APPS + 5; i++) usage.record("app" + i);
+        for (int i = 0; i < BaseUsageCounts.MAX_APPS + 5; i++) usage.record("app" + i);
 
-        assertThat(usage.ranking()).hasSize(BaseAppUsage.MAX_APPS);
+        assertThat(usage.ranking()).hasSize(BaseUsageCounts.MAX_APPS);
     }
 }

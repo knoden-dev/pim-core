@@ -1,6 +1,7 @@
 package com.knoden.pim.events.messages;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -15,8 +16,25 @@ import java.util.UUID;
 public interface StorageMessage extends EventMessage {
     String getContext(); // e.g., "journal", "diary", "ai_chat"
 
-    // Targeted command: persist a completed AI conversation to the relational DB
-    record AiConversationSaveCommand(UUID conversationId, String context, String messagesJson) implements StorageMessage {
+    /**
+     * Persists a completed AI conversation to the relational DB - the AI chat's, or an app's own (a
+     * Worklog review), under the app's {@code context}. Saving the same conversation again in the
+     * same context replaces its stored copy. Answered by {@link AiConversationSaved} or
+     * {@link AiConversationSaveFailed}.
+     *
+     * @param metadata what else the stored conversation records (e.g. Worklog's {@code worklogId});
+     *                 its {@code conversationId} and {@code context} always come from this command
+     */
+    record AiConversationSaveCommand(UUID conversationId, String context, String messagesJson,
+                                     Map<String, String> metadata) implements StorageMessage {
+        public AiConversationSaveCommand {
+            metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
+        }
+
+        public AiConversationSaveCommand(UUID conversationId, String context, String messagesJson) {
+            this(conversationId, context, messagesJson, Map.of());
+        }
+
         @Override public String getContext() { return context; }
     }
 
@@ -209,5 +227,50 @@ public interface StorageMessage extends EventMessage {
     /** {@link FindFile}'s follow-up: nothing could be looked up. */
     record FileFindFailed(UUID requestId, String context, String reason) implements StorageMessage {
         @Override public String getContext() { return context; }
+    }
+
+    // ── App usage ────────────────────────────────────────────────────────────
+
+    /** The context usage commands report: the counts aren't any one app's. */
+    String USAGE_CONTEXT = "usage";
+
+    /**
+     * Counts a switch into {@code moduleId} for whoever owns the work in flight, today. The sender
+     * names only apps that exist; storage keeps a bounded number. Answered by {@link UsageRecorded}
+     * or {@link UsageRecordFailed}.
+     */
+    record RecordUsage(UUID requestId, String moduleId) implements StorageMessage {
+        @Override public String getContext() { return USAGE_CONTEXT; }
+    }
+
+    /** {@link RecordUsage}'s follow-up: counted. */
+    record UsageRecorded(UUID requestId, String moduleId) implements StorageMessage {
+        @Override public String getContext() { return USAGE_CONTEXT; }
+    }
+
+    /** {@link RecordUsage}'s follow-up: nothing was counted. */
+    record UsageRecordFailed(UUID requestId, String moduleId, String reason) implements StorageMessage {
+        @Override public String getContext() { return USAGE_CONTEXT; }
+    }
+
+    /**
+     * The apps used lately by whoever owns the work in flight, most used first. Answered by
+     * {@link UsageRanked} or {@link UsageRankFailed}.
+     */
+    record RankUsage(UUID requestId) implements StorageMessage {
+        @Override public String getContext() { return USAGE_CONTEXT; }
+    }
+
+    /** {@link RankUsage}'s follow-up: only apps used in the window, most used first. */
+    record UsageRanked(UUID requestId, List<String> moduleIds) implements StorageMessage {
+        public UsageRanked {
+            moduleIds = moduleIds == null ? List.of() : List.copyOf(moduleIds);
+        }
+        @Override public String getContext() { return USAGE_CONTEXT; }
+    }
+
+    /** {@link RankUsage}'s follow-up: the counts couldn't be read. */
+    record UsageRankFailed(UUID requestId, String reason) implements StorageMessage {
+        @Override public String getContext() { return USAGE_CONTEXT; }
     }
 }

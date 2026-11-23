@@ -296,6 +296,15 @@ class AiEventFlowIntegrationTest {
         assertThat(narrations()).containsExactly("Remembering this conversation...", "Remembered.");
     }
 
+    // An app's own conversation saved the same way (a Worklog review) isn't the AI chat's to announce.
+    @Test
+    void anotherAppsSave_isNotAnnounced() {
+        aiEventService.onAiConversationSaved(new StorageMessage.AiConversationSaved(conversationId, "worklog"));
+        aiEventService.onAiConversationSaveFailed(new StorageMessage.AiConversationSaveFailed(conversationId, "worklog", null));
+
+        verifyNoInteractions(eventPublisher);
+    }
+
     @Test
     void aFailedWriteTellsTheUser() {
         aiEventService.onAiConversationSaveFailed(new StorageMessage.AiConversationSaveFailed(conversationId, "ai_chat", null));

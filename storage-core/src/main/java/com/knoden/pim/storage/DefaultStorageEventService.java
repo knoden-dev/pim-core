@@ -8,6 +8,7 @@ import com.knoden.pim.storage.database.repository.ConversationRepository;
 import com.knoden.pim.storage.file.ConversationMarkdownGenerator;
 import com.knoden.pim.storage.file.FileRefused;
 import com.knoden.pim.storage.file.FileStorage;
+import com.knoden.pim.storage.usage.UsageCounts;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -24,18 +26,21 @@ import java.util.function.Supplier;
 
 /**
  * The storage module's Messenger: the only class that answers {@link StorageMessage}s. AI
- * conversations go to the database, files to {@link FileStorage}; every command gets its typed
- * follow-up.
+ * conversations go to the database, files to {@link FileStorage}, app usage to
+ * {@link UsageCounts}; every command gets its typed follow-up.
  */
 @Slf4j
 @Service("storage")
 public class DefaultStorageEventService extends BaseEventService {
+
+    private static final String USAGE_FAULT = "I couldn't read how much you use your apps.";
 
     private final ConversationRepository conversationRepository;
     private final ConversationMarkdownGenerator markdownGenerator;
     private final TransactionTemplate transaction;
     private final ObjectProvider<ConversationSaveObserver> saveObservers;
     private final FileStorage fileStorage;
+    private final UsageCounts usageCounts;
 
     public DefaultStorageEventService(
             ApplicationEventPublisher publisher,
@@ -44,7 +49,8 @@ public class DefaultStorageEventService extends BaseEventService {
             ConversationMarkdownGenerator markdownGenerator,
             PlatformTransactionManager transactionManager,
             ObjectProvider<ConversationSaveObserver> saveObservers,
-            FileStorage fileStorage) {
+            FileStorage fileStorage,
+            UsageCounts usageCounts) {
 
         super(publisher, env);
         this.conversationRepository = conversationRepository;
@@ -52,6 +58,7 @@ public class DefaultStorageEventService extends BaseEventService {
         this.transaction = new TransactionTemplate(transactionManager);
         this.saveObservers = saveObservers;
         this.fileStorage = fileStorage;
+        this.usageCounts = usageCounts;
     }
 
     // ── AI Conversation ───────────────────────────────────────────────────────
@@ -82,10 +89,10 @@ public class DefaultStorageEventService extends BaseEventService {
         log.info("Storage engine persisting AI conversation [{}] context='{}' to relational database",
                 command.conversationId(), command.context());
 
-        Map<String, String> metadata = Map.of(
-                "conversationId", command.conversationId().toString(),
-                "context", command.context()
-        );
+        // The command's own metadata, then its id and context, which no metadata entry may replace.
+        Map<String, String> metadata = new HashMap<>(command.metadata());
+        metadata.put("conversationId", command.conversationId().toString());
+        metadata.put("context", command.context());
         String markdown = markdownGenerator.generateMarkdown(command.messagesJson(), metadata);
 
         // Saving the same conversation again replaces its stored copy: the transcript already holds
@@ -98,10 +105,42 @@ public class DefaultStorageEventService extends BaseEventService {
                         .build());
         record.setMessages(command.messagesJson());
         record.setJournalMarkdown(markdown);
+        if (!command.metadata().isEmpty()) {
+            record.setMetadata(Map.copyOf(metadata));
+        }
 
         ConversationRecord stored = conversationRepository.save(record);
         saveObservers.orderedStream().forEach(observer -> observer.saved(stored.getId(), command.conversationId(), command.context()));
         log.info("AI conversation [{}] successfully written to conversations table", command.conversationId());
+    }
+
+    // ── App usage ────────────────────────────────────────────────────────────
+
+    @EventListener
+    public void onRecordUsage(StorageMessage.RecordUsage command) {
+        if (!isActive()) return;
+        StorageMessage followUp;
+        try {
+            usageCounts.record(command.moduleId());
+            followUp = new StorageMessage.UsageRecorded(command.requestId(), command.moduleId());
+        } catch (RuntimeException e) {
+            log.warn("Couldn't count a switch into an app ({})", e.getClass().getSimpleName());
+            followUp = new StorageMessage.UsageRecordFailed(command.requestId(), command.moduleId(), USAGE_FAULT);
+        }
+        send(followUp);
+    }
+
+    @EventListener
+    public void onRankUsage(StorageMessage.RankUsage query) {
+        if (!isActive()) return;
+        StorageMessage followUp;
+        try {
+            followUp = new StorageMessage.UsageRanked(query.requestId(), usageCounts.ranking());
+        } catch (RuntimeException e) {
+            log.warn("Couldn't rank the apps by use ({})", e.getClass().getSimpleName());
+            followUp = new StorageMessage.UsageRankFailed(query.requestId(), USAGE_FAULT);
+        }
+        send(followUp);
     }
 
     // ── Files ────────────────────────────────────────────────────────────────

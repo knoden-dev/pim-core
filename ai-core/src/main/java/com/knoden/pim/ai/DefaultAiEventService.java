@@ -159,16 +159,17 @@ public class DefaultAiEventService extends BaseEventService {
         }
     }
 
-    /** The storage module's follow-up: "Remembered." only once the conversation is committed. */
+    /** The storage module's follow-up: "Remembered." only once the conversation is committed - and
+     * only for the AI chat's own saves, never an app's (Worklog archives its reviews the same way). */
     @EventListener
     public void onAiConversationSaved(StorageMessage.AiConversationSaved saved) {
-        if (!isActive()) return;
+        if (!isActive() || !AI_CHAT_CONTEXT.equals(saved.context())) return;
         narrate("ai", "Remembered.");
     }
 
     @EventListener
     public void onAiConversationSaveFailed(StorageMessage.AiConversationSaveFailed failed) {
-        if (!isActive()) return;
+        if (!isActive() || !AI_CHAT_CONTEXT.equals(failed.context())) return;
         narrate("ai", COULD_NOT_REMEMBER + (failed.reason() != null ? failed.reason() : TRY_AGAIN));
     }
 
