@@ -37,7 +37,7 @@ class DefaultHouseholdServiceTest {
         Optional<Household> in = Optional.of(smiths);
         assertThat(invite("pat", in)).isNull();
         assertThat(invite("PAT", in)).isNull();
-        assertThat(invite("pat", Optional.empty())).startsWith("you're not in a household yet");
+        assertThat(invite("pat", Optional.empty())).startsWith("you're not in a household or team yet");
         assertThat(invite("", in)).startsWith("tell me who");
         assertThat(invite("nobody", in)).isEqualTo("I don't know anyone called nobody here");
         assertThat(invite("sam", in)).isEqualTo("you're already in The Smiths");
@@ -59,7 +59,7 @@ class DefaultHouseholdServiceTest {
     void leavingDeletes_onlyForTheLastMember() {
         assertThat(service.leavingDeletes("sam", smiths)).isFalse();
         assertThat(service.leavingDeletes("sam", new Household(smiths.id(), "Solo", List.of("sam"), List.of("jo"), "sam"))).isTrue();
-        assertThat(service.validateLeave(Optional.empty())).isEqualTo("you're not in a household");
+        assertThat(service.validateLeave(Optional.empty())).isEqualTo("you're not in a household or team");
     }
 
     @Test
@@ -70,16 +70,16 @@ class DefaultHouseholdServiceTest {
         assertThat(service.validateRemove("sam", "pat", in, roster)).isEqualTo("they aren't in The Smiths");
         assertThat(service.validateRemove("sam", null, in, roster)).isEqualTo("they aren't in The Smiths");
         assertThat(service.validateRemove("sam", "sam", in, roster)).startsWith("that's you");
-        assertThat(service.validateRemove("sam", "alex", Optional.empty(), roster)).isEqualTo("you're not in a household");
+        assertThat(service.validateRemove("sam", "alex", Optional.empty(), roster)).isEqualTo("you're not in a household or team");
     }
 
     @Test
     void inviteNotice_isOneLine_howeverManyInvitations() {
         assertThat(service.inviteNotice(List.of(), roster)).isNull();
         assertThat(service.inviteNotice(List.of(new HouseholdInvite(smiths.id(), "The Smiths", "sam")), roster))
-                .isEqualTo("Sam invited you to join The Smiths - see Household to answer.");
+                .isEqualTo("Sam invited you to join The Smiths - see Household or team to answer.");
         assertThat(service.inviteNotice(List.of(new HouseholdInvite(smiths.id(), "A", "sam"),
-                new HouseholdInvite(UUID.randomUUID(), "B", "alex")), roster)).startsWith("You have 2 household invitations");
+                new HouseholdInvite(UUID.randomUUID(), "B", "alex")), roster)).startsWith("You have 2 invitations");
     }
 
     @Test

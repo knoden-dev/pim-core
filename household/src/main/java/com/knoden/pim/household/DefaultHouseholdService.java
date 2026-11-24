@@ -35,7 +35,7 @@ public class DefaultHouseholdService extends BaseHouseholdService {
     @Override
     public String validateInvite(String inviter, Optional<Profile> invitee, String typed, Optional<Household> current) {
         if (current.isEmpty()) {
-            return "you're not in a household yet - start one first";
+            return "you're not in a household or team yet - start one first";
         }
         if (typed == null || typed.isBlank()) {
             return "tell me who to invite";
@@ -64,13 +64,13 @@ public class DefaultHouseholdService extends BaseHouseholdService {
 
     @Override
     public String validateLeave(Optional<Household> current) {
-        return current.isEmpty() ? "you're not in a household" : null;
+        return current.isEmpty() ? "you're not in a household or team" : null;
     }
 
     @Override
     public String validateRemove(String actor, String removedProfileId, Optional<Household> current, List<Profile> roster) {
         if (current.isEmpty()) {
-            return "you're not in a household";
+            return "you're not in a household or team";
         }
         Household household = current.get();
         if (!household.isOrganizer(actor)) {
@@ -111,10 +111,10 @@ public class DefaultHouseholdService extends BaseHouseholdService {
             return null;
         }
         if (pending.size() > 1) {
-            return "You have " + pending.size() + " household invitations - see Household to answer them.";
+            return "You have " + pending.size() + " invitations - see Household or team to answer them.";
         }
         HouseholdInvite invite = pending.getFirst();
         return displayName(invite.invitedByProfileId(), roster) + " invited you to join " + invite.householdName()
-                + " - see Household to answer.";
+                + " - see Household or team to answer.";
     }
 }
