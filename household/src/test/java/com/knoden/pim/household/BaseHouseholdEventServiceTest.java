@@ -81,7 +81,7 @@ class BaseHouseholdEventServiceTest {
 
         assertThat(sent(HouseholdMessage.HouseholdCommand.class)).isEmpty();
         assertThat(answer()).isEqualTo(new HouseholdMessage.RequestAnswered(request, false,
-                "Couldn't do that - you're not in a household yet - start one first.", false));
+                "Couldn't do that - you're not in a household or team yet - start one first.", false));
     }
 
     @Test
@@ -122,7 +122,7 @@ class BaseHouseholdEventServiceTest {
 
         assertThat(sent(UiMessage.Activity.class)).extracting(UiMessage.Activity::text).containsExactly(
                 "Just so you know - Alex took you out of The Smiths.",
-                "Alex invited you to join The Joneses - see Household to answer.");
+                "Alex invited you to join The Joneses - see Household or team to answer.");
         assertThat(sent(HouseholdMessage.RemovalNoticesSeen.class)).hasSize(1);
     }
 }

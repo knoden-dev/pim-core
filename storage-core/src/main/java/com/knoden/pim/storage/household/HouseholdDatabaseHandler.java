@@ -23,7 +23,7 @@ import java.util.UUID;
 @Transactional
 public class HouseholdDatabaseHandler {
 
-    private static final String NOT_A_MEMBER = "you're not in that household";
+    private static final String NOT_A_MEMBER = "you're not in that household or team";
 
     private final HouseholdRepository households;
     private final HouseholdMemberRepository members;
@@ -40,7 +40,7 @@ public class HouseholdDatabaseHandler {
 
     public String create(String actor, String name) {
         if (!members.findByProfileId(actor).isEmpty()) {
-            return "you're already in a household";
+            return "you're already in a household or team";
         }
         UUID id = UUID.randomUUID();
         households.save(new HouseholdRecord(id, name, actor));
@@ -68,7 +68,7 @@ public class HouseholdDatabaseHandler {
             return "that invitation isn't open any more";
         }
         if (!members.findByProfileId(actor).isEmpty()) {
-            return "you're already in a household - leave it first";
+            return "you're already in a household or team - leave it first";
         }
         invites.delete(invite.get());
         members.save(new HouseholdMemberRecord(householdId, actor));
@@ -113,7 +113,7 @@ public class HouseholdDatabaseHandler {
         List<String> memberIds = members.findByHouseholdIdOrderByJoinedAtAsc(householdId).stream()
                 .map(HouseholdMemberRecord::getProfileId).toList();
         if (!actor.equals(DefaultHouseholdDirectory.organizer(household, memberIds))) {
-            return "only the household's organizer can remove people";
+            return "only its organizer can take people out";
         }
         if (actor.equals(removed)) {
             return "that's you - leave it instead";

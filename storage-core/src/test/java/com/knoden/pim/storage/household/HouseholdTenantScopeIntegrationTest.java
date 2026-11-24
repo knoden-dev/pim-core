@@ -321,10 +321,10 @@ class HouseholdTenantScopeIntegrationTest {
 
     @Test
     void onlyTheOrganizer_removes_andNeverThemselves() {
-        assertThat(handler.remove(bob, household, alice)).isEqualTo("only the household's organizer can remove people");
+        assertThat(handler.remove(bob, household, alice)).isEqualTo("only its organizer can take people out");
         assertThat(handler.remove(alice, household, alice)).isEqualTo("that's you - leave it instead");
         assertThat(handler.remove(alice, household, carol)).isEqualTo("they're not in it any more");
-        assertThat(handler.remove(carol, household, bob)).isEqualTo("you're not in that household");
+        assertThat(handler.remove(carol, household, bob)).isEqualTo("you're not in that household or team");
         assertThat(directory.householdOf(alice).orElseThrow().memberProfileIds()).containsExactly(alice, bob);
     }
 
@@ -335,7 +335,7 @@ class HouseholdTenantScopeIntegrationTest {
         assertThat(handler.leave(alice, household)).isNull();
 
         assertThat(directory.householdOf(bob).orElseThrow().organizerProfileId()).isEqualTo(bob);
-        assertThat(handler.remove(carol, household, bob)).isEqualTo("only the household's organizer can remove people");
+        assertThat(handler.remove(carol, household, bob)).isEqualTo("only its organizer can take people out");
         assertThat(handler.remove(bob, household, carol)).isNull();
     }
 
