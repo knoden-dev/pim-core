@@ -2,12 +2,15 @@ package com.knoden.pim.apps.usage;
 
 import com.knoden.pim.apps.ClientSessionBroadcaster;
 import com.knoden.pim.apps.LiveModuleDirectory;
+import com.knoden.pim.events.StorageAvailable;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.events.messages.UsageMessage;
 import com.knoden.pim.events.module.ModuleDescriptor;
 import com.knoden.pim.profile.CurrentProfile;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -36,7 +39,15 @@ class DefaultUsageEventServiceTest {
 
     DefaultUsageEventServiceTest() {
         when(modules.all()).thenReturn(List.of(descriptor("notes"), descriptor("diary"), descriptor("mail")));
-        service = new DefaultUsageEventService(publisher, new MockEnvironment(), modules, broadcaster, currentProfile, true);
+        service = new DefaultUsageEventService(publisher, new MockEnvironment(), modules, broadcaster, currentProfile,
+                storage(new StorageAvailable() {}));
+    }
+
+    /** The context's StorageAvailable: {@code null} is an application without storage (a client). */
+    private static ObjectProvider<StorageAvailable> storage(StorageAvailable bean) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        if (bean != null) beans.addBean("storage", bean);
+        return beans.getBeanProvider(StorageAvailable.class);
     }
 
     private static ModuleDescriptor descriptor(String id) {
@@ -94,7 +105,7 @@ class DefaultUsageEventServiceTest {
     @Test
     void withoutStorage_nothingIsSent_andTheRankingIsEmpty() {
         DefaultUsageEventService client = new DefaultUsageEventService(publisher, new MockEnvironment(), modules,
-                broadcaster, currentProfile, false);
+                broadcaster, currentProfile, storage(null));
         UUID question = UUID.randomUUID();
 
         client.onRecorded(new UsageMessage.Recorded("diary"));
@@ -113,8 +124,12 @@ class DefaultUsageEventServiceTest {
             context.registerBean(CurrentProfile.class, () -> currentProfile);
             context.register(DefaultUsageEventService.class);
             context.refresh();
+            UUID question = UUID.randomUUID();
 
-            assertThat(context.getBean(DefaultUsageEventService.class)).isNotNull();
+            // No storage in this context, so the sign-in question is answered at once, and empty.
+            context.getBean(DefaultUsageEventService.class).onRankingRequested(new UsageMessage.RankingRequested(question));
+            verify(broadcaster).sendToUser(org.mockito.ArgumentMatchers.eq("rivera"),
+                    org.mockito.ArgumentMatchers.eq(new UsageMessage.RankedModules(question, List.of())));
         }
     }
 

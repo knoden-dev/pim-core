@@ -3,12 +3,13 @@ package com.knoden.pim.apps.usage;
 import com.knoden.pim.apps.ClientSessionBroadcaster;
 import com.knoden.pim.apps.LiveModuleDirectory;
 import com.knoden.pim.events.BaseEventService;
+import com.knoden.pim.events.StorageAvailable;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.events.messages.UsageMessage;
 import com.knoden.pim.events.module.ModuleDescriptor;
 import com.knoden.pim.profile.CurrentProfile;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
@@ -28,8 +29,8 @@ import java.util.stream.Collectors;
  * ({@code RankingRequested}) becomes {@code RankUsage}, whose answer is passed on as that profile's
  * ranking of its active apps, on the bus (a local window) and to the profile's own sessions (a
  * browser, the PIM Client), each of which applies only the answer to its own question. Where there
- * is no storage module (a client; see {@link StoragePresent}) nothing is counted and the ranking is
- * empty.
+ * is no storage (a client: no {@link StorageAvailable} in the context) nothing is counted and the
+ * ranking is empty.
  */
 @Slf4j
 @Service
@@ -41,28 +42,28 @@ public class DefaultUsageEventService extends BaseEventService {
     private final LiveModuleDirectory modules;
     private final ClientSessionBroadcaster broadcaster;
     private final CurrentProfile currentProfile;
-    private final boolean storagePresent;
+    private final ObjectProvider<StorageAvailable> storage;
     /** The rankings asked of storage, by request id (ours, never a client's). */
     private final Map<UUID, Question> asked = new ConcurrentHashMap<>();
 
-    @Autowired
     public DefaultUsageEventService(ApplicationEventPublisher publisher, Environment env, LiveModuleDirectory modules,
-                                    ClientSessionBroadcaster broadcaster, CurrentProfile currentProfile) {
-        this(publisher, env, modules, broadcaster, currentProfile, StoragePresent.onClassPath(DefaultUsageEventService.class.getClassLoader()));
-    }
-
-    DefaultUsageEventService(ApplicationEventPublisher publisher, Environment env, LiveModuleDirectory modules,
-                             ClientSessionBroadcaster broadcaster, CurrentProfile currentProfile, boolean storagePresent) {
+                                    ClientSessionBroadcaster broadcaster, CurrentProfile currentProfile,
+                                    ObjectProvider<StorageAvailable> storage) {
         super(publisher, env);
         this.modules = modules;
         this.broadcaster = broadcaster;
         this.currentProfile = currentProfile;
-        this.storagePresent = storagePresent;
+        this.storage = storage;
+    }
+
+    /** Asked when needed, not at construction, so the order beans are created in doesn't matter. */
+    private boolean storagePresent() {
+        return storage.getIfAvailable() != null;
     }
 
     @EventListener
     public void onRecorded(UsageMessage.Recorded recorded) {
-        if (!isActive() || !storagePresent) return;
+        if (!isActive() || !storagePresent()) return;
         if (active().contains(recorded.moduleId())) {
             send(new StorageMessage.RecordUsage(UUID.randomUUID(), recorded.moduleId()));
         }
@@ -71,7 +72,7 @@ public class DefaultUsageEventService extends BaseEventService {
     @EventListener
     public void onRankingRequested(UsageMessage.RankingRequested request) {
         if (!isActive() || request.correlationId() == null) return;
-        if (!storagePresent) {
+        if (!storagePresent()) {
             answer(request.correlationId(), List.of());
             return;
         }

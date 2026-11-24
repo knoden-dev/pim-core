@@ -41,6 +41,15 @@ class UsageMessagesRoundTripTest {
     @Autowired
     private Answers answers;
 
+    @Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.knoden.pim.events.StorageAvailable> storageAvailable;
+
+    /** What a module without a dependency on storage looks for, to know these messages get answers. */
+    @Test
+    void whereStorageRuns_itSaysSo() {
+        assertThat(storageAvailable.getIfAvailable()).isInstanceOf(com.knoden.pim.storage.DefaultStorageEventService.class);
+    }
+
     @Test
     void recordedSwitchesComeBackAsTheRanking() {
         bus.publishEvent(new StorageMessage.RecordUsage(UUID.randomUUID(), "notes"));
