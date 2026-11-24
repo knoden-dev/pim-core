@@ -2,6 +2,7 @@ package com.knoden.pim.storage;
 
 import com.knoden.pim.events.BaseEventService;
 import com.knoden.pim.events.ConversationSaveObserver;
+import com.knoden.pim.events.StorageAvailable;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.storage.database.entity.ConversationRecord;
 import com.knoden.pim.storage.database.repository.ConversationRepository;
@@ -27,11 +28,12 @@ import java.util.function.Supplier;
 /**
  * The storage module's Messenger: the only class that answers {@link StorageMessage}s. AI
  * conversations go to the database, files to {@link FileStorage}, app usage to
- * {@link UsageCounts}; every command gets its typed follow-up.
+ * {@link UsageCounts}; every command gets its typed follow-up. It is also the application's
+ * {@link StorageAvailable}: where it runs, storage answers.
  */
 @Slf4j
 @Service("storage")
-public class DefaultStorageEventService extends BaseEventService {
+public class DefaultStorageEventService extends BaseEventService implements StorageAvailable {
 
     private static final String USAGE_FAULT = "I couldn't read how much you use your apps.";
 
