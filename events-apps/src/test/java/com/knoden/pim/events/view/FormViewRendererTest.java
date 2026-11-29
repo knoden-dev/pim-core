@@ -41,6 +41,16 @@ class FormViewRendererTest {
         assertThat(html).contains("Priority</label>");
     }
 
+    // The output area turns a raw newline into <br>, which a textarea would show and save as text.
+    @Test
+    void render_MultilineValueKeepsItsLineBreaksAsReferences() {
+        String html = FormViewRenderer.render("Contact", List.of(new MultilineTextFormField("note", "Note", false)),
+                Map.of("note", "first line\nsecond <line>\r\nthird\rfourth"), null);
+
+        assertThat(html).doesNotContain("\n").doesNotContain("\r")
+                .contains(">first line&#10;second &lt;line&gt;&#10;third&#10;fourth</textarea>");
+    }
+
     // A re-shown form (after a validation error) must not put a passcode back into the page.
     // An ad hoc form's keys come from the AI: one can't close the attribute and add markup.
     @Test
