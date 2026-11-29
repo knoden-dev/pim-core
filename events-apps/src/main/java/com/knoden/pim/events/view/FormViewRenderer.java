@@ -166,10 +166,12 @@ public final class FormViewRenderer {
         /** Plain text box with a format hint, same reasoning as {@link #visitDate}. */
         @Override public String visitDateTime(DateTimeFormField field) { return input("text", field, "YYYY-MM-DD HH:mm"); }
 
+        /** The value's line breaks go in as {@code &#10;}: the output area turns a raw newline into
+         * {@code <br>}, which inside a textarea is shown, and saved, as literal text. */
         @Override
         public String visitMultilineText(MultilineTextFormField field) {
             return "<textarea class=\"pf-in\" rows=\"3\" data-k=\"" + OutputAreaHtml.escape(field.key()) + "\">"
-                    + OutputAreaHtml.escape(value) + "</textarea>";
+                    + lineBreaksAsReferences(OutputAreaHtml.escape(value)) + "</textarea>";
         }
 
         @Override
@@ -203,6 +205,10 @@ public final class FormViewRenderer {
                 sb.append("<div class=\"pf-combo-opt\" data-v=\"").append(safe).append("\">").append(safe).append("</div>");
             }
             return sb.append("</div></div>").toString();
+        }
+
+        private static String lineBreaksAsReferences(String html) {
+            return html.replace("\r\n", "&#10;").replace("\r", "&#10;").replace("\n", "&#10;");
         }
     }
 }
