@@ -5,7 +5,7 @@
 
 ## What this repo is
 - The **shared headless engine**: `profile`, `events-wire`, `events-core`, `security`,
-  `storage-core`, `ai-core`, plus the optional app layer `events-apps`, published as `com.knoden.pim.core:pim-<module>`. Editions (PIM Gov,
+  `storage-core`, `ai-core`, plus the optional app layer `events-apps`, published as `com.knoden.pim.core:pim-<module>`. Editions (the government edition,
   later PIM itself and client builds) consume released versions; they never copy this code.
 - **Kernel plus one optional app layer.** No UI, no apps or pimis themselves, no server edge
   (REST, STOMP, accounts, audit, TLS): those live in the editions. The kernel modules hold only
