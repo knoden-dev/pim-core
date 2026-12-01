@@ -22,7 +22,8 @@ It carries PIM Gov's hardening and its fixes for bugs still open in PIM: convers
 (profile, id) so one user can't reach another's by reusing an id, no `@Lob` content outside the
 tenant row, no fallback identity, no client-sendable operator commands. See `UPSTREAM.md`.
 
-Licensed AGPL-3.0 (`LICENSE`, `NOTICE`).
+Licensed AGPL-3.0 (`LICENSE`, `NOTICE`). To use pim-core in a closed-source application, ask Knoden
+for a commercial license: hello@pim.knoden.com.
 
 ## Where it comes from
 
