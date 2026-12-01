@@ -3,7 +3,7 @@
 The shared headless engine every PIM edition builds on, published as versioned artifacts, plus the
 optional app layer (`pim-events-apps`) that editions with apps and a UI add on top. It has no
 UI, no apps, and no server edge (REST/STOMP, accounts, audit): those belong to the editions that
-consume it, such as PIM Gov.
+consume it, such as PIM Desktop, PIM Multiuser and our government tools.
 
 | Artifact (`com.knoden.pim.core`) | Role |
 | --- | --- |
@@ -18,7 +18,7 @@ consume it, such as PIM Gov.
 | `pim-ai-core` | Conversation orchestration, the two core AISL skills and their generated DTOs, prompts, RAG retrieval, pgvector memory; the only module that carries Spring AI. Each turn stays under the tool prompt budget (`ToolPromptBudget`, `pim.ai.tool-prompt-budget-chars`, default 15,200 characters of system prompt and tool definitions, where local models stop calling tools): an app's own tools always go, general tools (web search, MCP, document search) are added cheapest first while they fit, and the rest are left out of that turn with a WARN. Agents (`ai.agent`, for PIM's own apps, not pimis yet): an `Agent` (instructions, its tools, the tools it may run without asking, at most 6 tool calls and 3 minutes by default; it must fit the same budget) runs on `AgentRunner` for the signed-in profile only. Any tool not listed as free pauses the run (`NEEDS_APPROVAL`, with the pending call to show) until `resume` with the user's yes or no, which covers only that call. A run ends in a plain `Stop` value, never an exception's details; a finished run that asked for approval offers an `AgentMessage.RunFinished` record (no content) for the app's Messenger to publish for auditing. Built on Spring AI's own tool loop, so it can move onto Spring AI's agent support when that is released. Memory: what the user saves is what PIM learns them from. Apps keep each record they save through `MemoryMessage.Remember` and drop deleted ones with `Forget`; records saved before an app did that are caught up once per person (`CatchUpCheck` when the person opens the app, `CatchUpWanted` only if their memory lacks that app's records at that version, then `CatchUp`). General chat recalls up to 4 saved memories per question. An app's skill gets them too when its `.aisl` action declares `param(saved)`: the AI module fills it with up to 3 of the person's memories closest to their last line (`SavedMemoryRecall`, each cut to 300 characters), unless the app passed its own; with nothing close, the skill's own default stays. Daily AI limits: every request to the chat model, whatever answers it (the local model, a shared remote key or a person's own key), counts against `pim.ai.limit.per-person-per-day` and `pim.ai.limit.total-per-day` (0, no limit, by default; an edition's `AiUsageLimits` bean sets them while it runs). Over a limit, the request is refused before it reaches the model, with a message for the person. Counts are in memory, per calendar day |
 | `pim-household` | **Optional**, households as in PIM: a few people on one installation who share some things, each keeping the rest to themselves. Takes `HouseholdMessage` requests (create, invite, accept, decline, leave, remove; from a page, never typed commands), checks them against the `HouseholdDirectory` storage implements, and sends storage the change, answering only once storage has applied it. Who can be invited is the edition's `ProfileRoster` (a server's accounts); pending invitations and removals are told when someone's session starts. Storage keeps the membership tables (`household`, `household_member`, `household_invite`, `household_removal_notice`; each edition's migration creates them), re-checks every rule in one transaction, enters a household's tenant only for a member (`HouseholdTenantScope`), and deleting a household (its last member leaving, confirmed) purges its rows in every tenant-scoped table and its files |
 
-It carries PIM Gov's hardening and its fixes for bugs still open in PIM: conversations keyed by
+It carries the hardening from our government work and its fixes for bugs still open in PIM: conversations keyed by
 (profile, id) so one user can't reach another's by reusing an id, no `@Lob` content outside the
 tenant row, no fallback identity, no client-sendable operator commands. See `UPSTREAM.md`.
 
@@ -76,6 +76,6 @@ Requires JDK 25 installed locally.
 A release is a tag: push a tag such as `v0.64.0` and CI builds, runs every gate, then publishes version `0.64.0`
 of every module. A `SNAPSHOT` build refuses to publish; jars are reproducible.
 
-Supply-chain controls as in PIM Gov: dependency locking, SHA-256 verification of every artifact,
+Supply-chain controls from our government work: dependency locking, SHA-256 verification of every artifact,
 CycloneDX SBOM, `-Xlint:all -Werror`, javadoc doclint as errors, `--warning-mode fail`, gitleaks,
 OSV-Scanner, and OWASP dependency-check once `NVD_API_KEY` is set.
