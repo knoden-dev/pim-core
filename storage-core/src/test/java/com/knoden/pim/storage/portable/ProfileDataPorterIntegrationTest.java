@@ -310,6 +310,7 @@ class ProfileDataPorterIntegrationTest {
     @Test
     void referenceLikeFieldsNobodyMarked_areListed() {
         assertThat(PortableReferences.unmarked(entityManager.getMetamodel())).containsExactly("PortLinkRecord.looseId");
+        assertThat(PortableReferences.unmarkedInPackage("com.knoden.pim.storage.portable.porttest")).containsExactly("PortLinkRecord.looseId");
     }
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
