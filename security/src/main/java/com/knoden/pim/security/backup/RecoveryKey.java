@@ -35,6 +35,24 @@ public final class RecoveryKey {
         this.secret = secret;
     }
 
+    /**
+     * A key from a passphrase, for files a person opens by typing it rather than with a recovery
+     * key ({@link PortableArchive}): PBKDF2 with HMAC-SHA256 (FIPS-capable) over {@code salt}.
+     */
+    static RecoveryKey fromPassphrase(char[] passphrase, byte[] salt, int iterations) {
+        try {
+            javax.crypto.SecretKeyFactory factory = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+            javax.crypto.spec.PBEKeySpec spec = new javax.crypto.spec.PBEKeySpec(passphrase, salt, iterations, SECRET_BYTES * 8);
+            try {
+                return new RecoveryKey(factory.generateSecret(spec).getEncoded());
+            } finally {
+                spec.clearPassword();
+            }
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException("PBKDF2WithHmacSHA256 is not available", e);
+        }
+    }
+
     public static RecoveryKey generate() {
         byte[] secret = new byte[SECRET_BYTES];
         new SecureRandom().nextBytes(secret);

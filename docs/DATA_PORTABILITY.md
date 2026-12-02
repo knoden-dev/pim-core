@@ -1,6 +1,7 @@
 # Moving your data: export and import (design)
 
-Status: draft, 2026-12-02. Not built yet. Decisions marked **Owner** are open.
+Status: 2026-12-02. pim-core's part is built (step 1 below, branch `data-portability`); apps and
+editions are not. Decisions marked **Owner** are open.
 
 ## Goal
 
@@ -19,7 +20,8 @@ One file holds all of it. The same code runs in every edition.
   lists included. As with erasing, the tables are found from the JPA metamodel, so a new app or pimi is
   covered without anyone adding it to a list.
 - **Saved AI conversations** (storage's `conversations`) and **key/value storage** (`storage_data`).
-- **The AI's memory:** every document in the vector store with the person's `userId`.
+- **The AI's memory:** every document in the vector store with the person's `userId`, except what is
+  rebuilt from data that moves anyway (see Import).
 - **Files** kept through storage (`<files>/<owner>/<app>/...`), uploaded documents included.
 - **Secrets, optionally** (a checkbox, off by default; owner, 2026-12-02): the person's own tokens and
   keys (Social, IM, their own AI key; on Desktop the AI service, lookups and web search keys).
@@ -32,28 +34,39 @@ the server's, not the person's.
 ## The file
 
 One `.pim-export` file, a ZIP, always encrypted as a whole with a passphrase the person chooses when
-exporting (AES-256-GCM, key from the passphrase by a memory-hard KDF). It holds personal data,
+exporting (AES-256-GCM in `BackupCipher`'s authenticated chunks, key from the passphrase by
+PBKDF2-HMAC-SHA256 with 600,000 rounds: a memory-hard function such as Argon2 isn't FIPS-approved,
+and pim-core's crypto must be FIPS-capable). It holds personal data,
 possibly secrets, and it will sit in a Downloads folder or a backup drive. There is no recovery for a
 lost passphrase: the person makes a new export while they still have their PIM (owner, 2026-12-02).
 
-Inside:
+Inside (`security`'s `PortableArchive` packs and opens it; each module writes and reads only its own
+folder and never sees the file or the passphrase):
 
 ```
-manifest.json          format version, exported at, source edition and version, every app's id and
-                       schema version, counts per table, SHA-256 of every entry
-rows/<entity>.jsonl    one JSON object per row, in the entity's field names
-files/<app>/<path>     the person's files, as stored
-memory.jsonl           vector documents: id, text, metadata, embedding, embedding model and dimensions
-secrets.json           only if chosen: name -> value (inside the encrypted file, never apart from it)
+storage/rows/tables.json        format, and each table with its row count
+storage/rows/<Entity>.jsonl     one JSON object per row, in the entity's field names (not the tenant
+                                or the version); element collections and @ManyToOne links (as ids) inline
+storage/files/<app>/<path>      the person's files, as stored
+memory/memory.json              format and count
+memory/memory.jsonl             one document per line: id, type, text, time, source, conversation,
+                                other metadata; never the owner, never the embedding
+<edition>/...                   what the edition adds: its manifest (edition, version, exported at), and
+                                the secrets, only if chosen
 ```
+
+The zip needs no checksums of its own: every chunk of the encrypted file is authenticated, and a file
+changed, reordered or cut short doesn't open.
 
 ## Export
 
 Runs as the person (`ProfileContext.runAs`, as erasing does), so it reads exactly what they can read.
 Storage writes rows, conversations, key/value data and files; the AI writes the memory; each module
-holding secrets adds its own when asked. Over the bus, like `ProfileMessage.Erase`: an `Export`
-command, each part answering with its piece, the edition assembling the file once every expected part
-has answered. Audited on a server (who, when, size; never content).
+holding secrets adds its own when asked. Over the bus, like `ProfileMessage.Erase`: the edition makes
+an empty folder of its own and sends `ProfileMessage.Export(correlationId, profileId, folder)`; storage
+and the AI each write their subfolder and answer `Exported` with their part (`storage`, `memory`); once
+every part it expects has answered without a failure, the edition adds its own folder and packs the
+file. Audited on a server (who, when, size; never content).
 
 On a server the file is built in the background and offered once as a download to the signed-in
 person, then deleted. On Desktop it is saved where the person picks.
@@ -70,20 +83,39 @@ from the file.
     for confirmation, and first makes an automatic export of what is there now, so a wrong file can
     be undone.
   Merging a file into data that is already there (duplicates, conflicts) waits for a later version.
-- **Rows get new ids where ids are numbers.** 22 of today's entities number their rows; those
-  numbers would collide in another database. Import gives each row a new id and rewrites every
-  reference to it: JPA associations automatically, plain number fields that are references (Mail's
-  `accountId`, for instance) by a `@PortableReference(MailAccountRecord.class)` marker the app puts on
-  the field. Entities with UUID ids keep them.
-- **Versions:** an app's rows import only into the same or a newer version of that app. A newer app
-  upgrades older rows the way its migrations would; an older one refuses, saying which app is too
-  old. An app the target doesn't have is skipped and listed.
-- **Memory:** embeddings are reused when the target uses the same embedding model and dimensions;
-  otherwise the texts are embedded again on the target (slower, same result).
+- **Every generated id is given anew**, numbers and UUIDs alike: rows are only ever inserted, never
+  merged, and Hibernate won't take an assigned value for a generated id; a UUID kept from the file
+  could also be one already used here. Import rewrites every reference to a new id: JPA links
+  (`@ManyToOne`, `@OneToOne`) by themselves, plain fields that hold another row's id (Mail's
+  `accountId`, Diary's photo `diaryEntryId`, Tasks' `planId`, ...) by a
+  `@PortableReference(Target.class)` marker the app puts on the field. A field that only looks like
+  one (a mail's Message-ID) gets `@NotAReference`. Each app checks in a test that
+  `PortableReferences.unmarked` finds nothing in its entities. A reference may only reach a row read
+  in from the same file; one that doesn't is cleared and listed.
+- **File paths** kept in rows (Documents' `filePath`, an absolute path) need `@PortableFileLocation`:
+  a path inside the person's storage folder is written relative to it and becomes the same file in
+  their folder on the new PIM. A file PIM Desktop only refers to where it lies (not copied into
+  storage) moves as a path only; the file itself does not move.
+- **Timestamps** set on insert (`@CreationTimestamp`, `@UpdateTimestamp`, Spring's `@CreatedDate`...)
+  get the exported values back after the insert, so an old note stays old.
+- **Versions, first version:** rows are matched by entity and field name. A table or field the
+  target doesn't have is left out and listed for the person; a field the file lacks keeps its
+  default; a row that doesn't fit the entity (wrong type, fails validation) stops the import. A file
+  in a newer format is refused ("update this PIM first"). Upgrading rows the way an app's own
+  migrations would (a renamed field, say) waits until an app needs it: it would be the app's own
+  hook, called before its rows go in.
+- **Memory is always embedded again** on the target, with its model: Spring AI's stores can't return
+  embeddings, only search, so export reads the person's memory with a search that accepts every
+  score. Each document gets an id of the new owner's own. Memory rebuilt from data that moves anyway
+  stays behind: app records and their markers come back through each app's catch-up once its rows
+  are in, and document passages are tied to the document's id, which changes, so the documents app
+  must index moved documents again (step 2). A saved conversation's summary is stored under the id
+  its next save will use.
 - **Encrypted diary entries** stay encrypted: their key comes from the person's passcode and the salt
   travels in their own diary rows, so the same passcode opens them on the target.
 - **One transaction for the rows**, so a failed import leaves the account empty, not half full; files
-  and memory after, and a failure there is reported with what got in.
+  and memory after, and a failure there is reported (the edition can erase and try again). Every part
+  refuses an account that already has something: rows, files, or memory that moves.
 
 The file is untrusted input, so: size limits before and while unpacking (no ZIP bombs), every path
 checked like storage's own file rules, every row validated as its entity, no table outside the
@@ -118,10 +150,17 @@ Scheduled per-person exports are not in the first version.
 
 ## Order of work
 
-1. pim-core: the `@PortableReference` marker, row export/import from the metamodel with id
-   remapping, files, conversations and key/value data (storage); memory (ai-core); the file format
-   and its encryption; the bus messages.
-2. pim-apps, pim-documents: the markers on plain reference fields; a round-trip test per app (export,
-   import into an empty account, compare).
-3. Editions: the page in Multiuser (browser) and Desktop; secrets from the vaults each edition has.
+1. **Built 2026-12-02** (pim-core, branch `data-portability`): `ProfileMessage.Export`/`Exported`/
+   `Import`/`Imported`; `security`'s `PortableArchive`; storage's `TenantRowExporter`,
+   `TenantRowImporter`, `ProfileDataPorter` and its Messenger, file export/import on `FileStorage`,
+   the three markers and `PortableReferences`; ai-core's `MemoryPorter` and its Messenger. Tested
+   on H2 and once against PostgreSQL 18.
+2. pim-apps, pim-documents: the markers (`@PortableReference` on Diary photos' `diaryEntryId`, Tasks'
+   `planId`, Mail's, Social's and IM's `accountId`, Social's `postId`, RSS's `feedId`;
+   `@NotAReference` on outside ids; `@PortableFileLocation` on Documents' `filePath`); the
+   `unmarked` test per repo; documents re-indexed after an import; a round-trip test per app.
+3. Editions: sending Export/Import and collecting the parts (as Multiuser's account deletion does),
+   packing and opening the file, the page in Multiuser (browser) and Desktop, secrets from the vaults
+   each edition has, audit and rate limits on a server. Restore = Erase without deleting the account,
+   then Import, after an automatic export. An edition with the AI switched off expects no memory part.
 4. A round trip on real installs: Multiuser to Desktop, Desktop to Multiuser.

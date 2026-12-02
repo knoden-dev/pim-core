@@ -172,4 +172,10 @@ public interface VectorStoreService {
      * @param conversationText the complete conversation text to store
      */
     void storeConversation(UUID conversationId, String conversationText);
+
+    /**
+     * Every document of the current profile, at most {@code limit}: for moving their memory to
+     * another PIM. Texts and metadata only; the embeddings are made again where they go.
+     */
+    List<MemoryDocument> allOfProfile(int limit);
 }

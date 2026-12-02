@@ -98,4 +98,33 @@ public interface FileStorage {
      * @param folder relative folder, or {@code ""} for all of the app's files
      */
     List<String> list(String context, String folder);
+
+    /**
+     * Where the bound profile's files are on this machine (the folder may not exist yet), for
+     * writing their file locations relative to it when moving their data; empty when this
+     * installation keeps no files. Never while acting as a household.
+     */
+    java.util.Optional<java.nio.file.Path> profileFolder();
+
+    /**
+     * Copies every file the bound profile kept, for every app, into {@code target} as
+     * {@code <app>/<path>}; for moving their data to another PIM. Links are skipped, never followed.
+     * Never while acting as a household.
+     *
+     * @return the number of files copied (not counting the shown-name files beside kept files)
+     */
+    int exportProfileFiles(java.nio.file.Path target);
+
+    /**
+     * Copies files written by {@link #exportProfileFiles} into the bound profile's own files, which
+     * must have none yet. Every app and path name gets the same checks as {@link #store}; a file
+     * larger than {@code maxFileBytes}, a link, or a name that isn't allowed stops it with
+     * {@link FileRefused}. Never while acting as a household.
+     *
+     * @return the number of files copied (not counting shown-name files)
+     */
+    int importProfileFiles(java.nio.file.Path source, long maxFileBytes);
+
+    /** Whether the bound profile has kept any file. Never while acting as a household. */
+    boolean hasProfileFiles();
 }
