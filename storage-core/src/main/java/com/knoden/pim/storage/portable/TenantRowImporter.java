@@ -240,7 +240,9 @@ public class TenantRowImporter {
                             Object old, Set<String> leftOut) {
         Object id = ids.get(String.valueOf(old));
         if (id == null) {
-            leftOut.add("Links from " + table.name() + " to " + target.getSimpleName() + " entries that weren't in the file");
+            String targetName = target == PortableTable.Missing.class
+                    ? field.getAnnotation(PortableReference.class).entity() : target.getSimpleName();
+            leftOut.add("Links from " + table.name() + " to " + targetName + " entries that weren't in the file");
             return null;
         }
         if (linked) {

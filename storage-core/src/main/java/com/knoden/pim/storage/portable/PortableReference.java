@@ -22,5 +22,12 @@ import java.lang.annotation.Target;
 public @interface PortableReference {
 
     /** The entity whose id this field holds. */
-    Class<?> value();
+    Class<?> value() default void.class;
+
+    /**
+     * The entity's name instead of its class, for an entity of another pimi that this one may not
+     * depend on (Tasks pointing at a Plan). A name this installation doesn't have (that pimi isn't
+     * installed) makes the reference one to rows that weren't in the file: cleared and reported.
+     */
+    String entity() default "";
 }

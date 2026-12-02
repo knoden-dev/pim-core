@@ -40,6 +40,12 @@ public class PortPhotoRecord {
     @NotAReference
     private String cameraId;
 
+    @PortableReference(entity = "PortNoteRecord")
+    private Long albumNoteId;
+
+    @PortableReference(entity = "NotInstalledRecord")
+    private Long elsewhereId;
+
     @Column(columnDefinition = "bytea")
     private byte[] data;
 }

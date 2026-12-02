@@ -104,6 +104,7 @@ class ProfileDataPorterIntegrationTest {
             PortPhotoRecord photo = new PortPhotoRecord();
             photo.setNoteId(first.getId());
             photo.setCameraId("CANON-1");
+            photo.setAlbumNoteId(second.getId());
             photo.setData(new byte[]{1, 2, 3});
             entityManager.persist(photo);
             PortPhotoRecord later = new PortPhotoRecord();
@@ -175,6 +176,7 @@ class ProfileDataPorterIntegrationTest {
             assertThat(photo.getNoteId()).isEqualTo(bobsFirst.getId());
             assertThat(photo.getData()).containsExactly(1, 2, 3);
             assertThat(photo.getCameraId()).isEqualTo("CANON-1");
+            assertThat(photo.getAlbumNoteId()).isEqualTo(bobsSecond.getId());
             assertThat(later.getNoteId()).isEqualTo(bobsSecond.getId());
             assertThat(later.getPreviousId()).isEqualTo(photo.getId());
             PortLinkRecord link = entityManager.createQuery("select l from PortLinkRecord l", PortLinkRecord.class).getSingleResult();
@@ -290,6 +292,19 @@ class ProfileDataPorterIntegrationTest {
 
         assertThatThrownBy(() -> porter.importFrom(bob, export)).isInstanceOf(ImportRefused.class)
                 .hasMessageContaining("newer PIM");
+    }
+
+    // A reference by name to an entity of a pimi this PIM doesn't have: cleared and reported.
+    @Test
+    void aReferenceToAnEntityThisPimDoesntHave_isClearedAndReported() {
+        aliceKeeps();
+        jdbc.update("update port_photo set elsewhere_id = 7 where profile_id = ?", alice);
+
+        ProfileDataPorter.Imported imported = porter.importFrom(bob, exportOf(alice));
+
+        assertThat(imported.leftOut()).containsExactly("Links from PortPhotoRecord to NotInstalledRecord entries that weren't in the file");
+        assertThat(jdbc.queryForObject("select count(*) from port_photo where profile_id = ? and elsewhere_id is not null",
+                Integer.class, bob)).isZero();
     }
 
     @Test

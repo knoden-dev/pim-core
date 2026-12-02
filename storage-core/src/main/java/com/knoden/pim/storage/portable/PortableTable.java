@@ -41,6 +41,7 @@ public final class PortableTable {
     private final List<Field> stamped;
     private final Map<Field, Class<?>> associations;
     private final Set<String> leftBehind;
+    private Map<String, Class<?>> entitiesByName = Map.of();
 
     private PortableTable(EntityType<?> type, Field tenant) {
         this.name = type.getName();
@@ -99,6 +100,12 @@ public final class PortableTable {
             tenantField(type.getJavaType()).ifPresent(tenant -> remaining.add(new PortableTable(type, tenant)));
         }
         remaining.sort(java.util.Comparator.comparing(PortableTable::name));
+        Map<String, Class<?>> names = new java.util.HashMap<>();
+        metamodel.getEntities().forEach(type -> names.put(type.getName(), type.getJavaType()));
+        for (PortableTable table : remaining) {
+            table.entitiesByName = Map.copyOf(names);
+            table.checkReferences();
+        }
         List<PortableTable> ordered = new ArrayList<>();
         while (!remaining.isEmpty()) {
             PortableTable next = remaining.stream()
@@ -156,7 +163,29 @@ public final class PortableTable {
             return linked;
         }
         PortableReference reference = field.getAnnotation(PortableReference.class);
-        return reference == null ? null : reference.value();
+        if (reference == null) {
+            return null;
+        }
+        if (reference.value() != void.class) {
+            return reference.value();
+        }
+        return entitiesByName.getOrDefault(reference.entity(), Missing.class);
+    }
+
+    /** The target of a reference by name to an entity this installation doesn't have. */
+    static final class Missing {
+        private Missing() {
+        }
+    }
+
+    private void checkReferences() {
+        for (Map.Entry<String, Field> entry : fields.entrySet()) {
+            PortableReference reference = entry.getValue().getAnnotation(PortableReference.class);
+            if (reference != null && (reference.value() == void.class) == reference.entity().isEmpty()) {
+                throw new IllegalStateException(name + "." + entry.getKey()
+                        + ": @PortableReference needs either the entity's class or its name");
+            }
+        }
     }
 
     List<Class<?>> referencedTypes() {
