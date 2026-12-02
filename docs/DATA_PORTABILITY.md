@@ -4,9 +4,14 @@ Status: draft, 2026-12-02. Not built yet. Decisions marked **Owner** are open.
 
 ## Goal
 
-A person can take everything PIM keeps for them out of one PIM and into another: from the demo server
-to their own PIM Desktop, from Desktop to a Multiuser server, from one server to another, or into a
-fresh install as a backup. One file holds all of it. The same code runs in every edition.
+A person can take everything PIM keeps for them out of one PIM and into another, and keep it safe:
+
+- **Moving:** from the demo server to their own PIM Desktop, from Desktop to a Multiuser server, from
+  one server to another.
+- **Backup:** a copy of everything, made by hand or on a schedule, that can bring their data back
+  after a lost laptop, a broken disk or a mistake.
+
+One file holds all of it. The same code runs in every edition.
 
 "Everything" means:
 
@@ -16,8 +21,8 @@ fresh install as a backup. One file holds all of it. The same code runs in every
 - **Saved AI conversations** (storage's `conversations`) and **key/value storage** (`storage_data`).
 - **The AI's memory:** every document in the vector store with the person's `userId`.
 - **Files** kept through storage (`<files>/<owner>/<app>/...`), uploaded documents included.
-- **Secrets, optionally:** the person's own tokens and keys (Social, IM, their own AI key; on Desktop
-  the AI service, lookups and web search keys).
+- **Secrets, optionally** (a checkbox, off by default; owner, 2026-12-02): the person's own tokens and
+  keys (Social, IM, their own AI key; on Desktop the AI service, lookups and web search keys).
 
 Not included: the account itself and its password (the target has its own account), the audit log
 (it belongs to the server), anything belonging to others, such as a household's shared data
@@ -26,9 +31,10 @@ the server's, not the person's.
 
 ## The file
 
-One `.pim-export` file, a ZIP, encrypted as a whole with a passphrase the person chooses when
-exporting (AES-256-GCM, key from the passphrase by a memory-hard KDF; **Owner**: always encrypted, or
-optional). It holds personal data, possibly secrets, and it will sit in a Downloads folder.
+One `.pim-export` file, a ZIP, always encrypted as a whole with a passphrase the person chooses when
+exporting (AES-256-GCM, key from the passphrase by a memory-hard KDF). It holds personal data,
+possibly secrets, and it will sit in a Downloads folder or a backup drive. There is no recovery for a
+lost passphrase: the person makes a new export while they still have their PIM (owner, 2026-12-02).
 
 Inside:
 
@@ -57,9 +63,13 @@ person, then deleted. On Desktop it is saved where the person picks.
 Into the signed-in person's own account, never anyone else's: the tenant comes from the session, never
 from the file.
 
-- **Into an empty account only, first version** (**Owner**). Merging into an account that already has
-  data raises duplicates and conflicts that a first version doesn't need. The demo case, a new
-  Desktop, a new server account, a restore, are all empty.
+- **Two ways in, first version:**
+  - **Into an empty account:** the demo case, a new Desktop, a new server account.
+  - **Restore, replacing everything:** for a backup. Erases the person's current data (the same erase
+    as deleting an account, `ProfileMessage.Erase`, but the account stays) and imports the file. Asks
+    for confirmation, and first makes an automatic export of what is there now, so a wrong file can
+    be undone.
+  Merging a file into data that is already there (duplicates, conflicts) waits for a later version.
 - **Rows get new ids where ids are numbers.** 22 of today's entities number their rows; those
   numbers would collide in another database. Import gives each row a new id and rewrites every
   reference to it: JPA associations automatically, plain number fields that are references (Mail's
@@ -79,10 +89,25 @@ The file is untrusted input, so: size limits before and while unpacking (no ZIP 
 checked like storage's own file rules, every row validated as its entity, no table outside the
 metamodel, no tenant or id from the file trusted, audited, rate-limited on a server.
 
+## Backups
+
+- **By hand, any time:** the same Export, saved somewhere safe.
+- **On a schedule, Desktop:** "Back up every day / week to this folder, keep the last N." Unattended
+  backups need the passphrase without asking, so Desktop keeps it in its own key store (the one that
+  already holds its keys); the person sees that it does and can turn it off. A backup the person
+  can't open is no backup: each one is checked after it's written (opened and its entries'
+  checksums compared), and the last backup's date shows on the page, with a warning when backups
+  have stopped.
+- **On a server:** each person can download a backup whenever they like. Scheduled per-person backups
+  on a server would mean the server keeps everyone's passphrase, so not in the first version; the
+  server's own whole-server backup (`pim-multiuser-backup`) stays the operator's safety net.
+- **Restoring** is the replace-everything import above.
+
 ## Where it shows
 
-- **Every edition:** a "Move your data" page: Export (choose a passphrase, choose whether to include
-  secrets) and Import (choose the file, enter its passphrase).
+- **Every edition:** a "Your data" page: Export (choose a passphrase, choose whether to include
+  secrets), Import (choose the file, enter its passphrase; into an empty account, or restore and
+  replace everything), and on Desktop the backup schedule.
 - **Demo server:** "Your demo ends on <date>. Export your data to keep it in your own PIM", on the
   demo notice and in the last days. This turns the demo's 7 days into a way to start, not a dead end.
 - **Paid hosting:** the way to leave, which people should know exists before they pay (and which
@@ -95,5 +120,6 @@ metamodel, no tenant or id from the file trusted, audited, rate-limited on a ser
    and its encryption; the bus messages.
 2. pim-apps, pim-documents: the markers on plain reference fields; a round-trip test per app (export,
    import into an empty account, compare).
-3. Editions: the page in Multiuser (browser) and Desktop; secrets from the vaults each edition has.
+3. Editions: the page in Multiuser (browser) and Desktop; secrets from the vaults each edition has;
+   Desktop's scheduled backups.
 4. A round trip on real installs: Multiuser to Desktop, Desktop to Multiuser.
