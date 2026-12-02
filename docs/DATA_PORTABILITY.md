@@ -1,8 +1,8 @@
 # Moving your data: export and import (design)
 
-Status: 2026-12-02. pim-core's, pim-apps' and pim-documents' parts and PIM Multiuser's page are
-built (steps 1 to 3, branch `data-portability` in each) and tried live on a local server; PIM
-Desktop's page is not. Decisions marked **Owner** are open.
+Status: 2026-12-02. Built (branch `data-portability` in pim-core, pim-apps, pim-documents, PIM
+Multiuser and PIM Desktop) and tried live both ways between the editions; not yet released.
+Decisions marked **Owner** are open.
 
 ## Goal
 
@@ -71,8 +71,12 @@ and the AI each write their subfolder and answer `Exported` with their part (`st
 every part it expects has answered without a failure, the edition adds its own folder and packs the
 file. Audited on a server (who, when, size; never content).
 
-On a server the file is built in the background and offered once as a download to the signed-in
-person, then deleted. On Desktop it is saved where the person picks.
+On a server the file is built in the background, offered as a download to the signed-in person and
+deleted after a day. On Desktop it is saved in a folder the person picks.
+
+Both editions run `security`'s `BasePersonalDataMover`, which sends the requests, waits for every
+part, packs or opens the file and runs a restore; an edition's subclass only says where files go and
+which secrets it has (`PersonalTokens` for Social's and IM's).
 
 ## Import
 
@@ -184,7 +188,15 @@ Scheduled per-person exports are not in the first version.
    by `@PortableReference` too: this also broke deleting ended accounts), and the documents
    indexing sweep never indexed anything on a server (it got the names files were sent as;
    pim-documents' new `DocumentFilesQuery`).
-   **Desktop** still to do: the same page, saving where the person picks, with Desktop's secrets
-   (its AI service, lookups and web search keys) and without the server's limits. An edition with
-   the AI switched off expects no memory part.
-4. A round trip between real installs: Multiuser to Desktop, Desktop to Multiuser.
+   **Desktop built 2026-12-02** (pim-desktop, branch `data-portability`): the Your data page
+   (`desktop.yourdata`), in a folder the person picks, without the server's limits; Desktop's
+   secrets are its AI service's and Lookups' keys (kinds `desktop-ai-service`, `desktop-lookups`:
+   any OpenAI-compatible provider, so not the server's Ollama Cloud `ai-key`, which Desktop lists
+   as left out, and the other way round) and Social's and IM's tokens. A restore's automatic
+   export goes next to the file restored. Only in the window, as Backup.
+   The edition code moved into pim-core (`BasePersonalDataMover`, `PersonalTokens`) so both run it.
+4. **Round trip done 2026-12-02**: a Multiuser export into a new Desktop, its export into another
+   new Desktop (and a restore there), and that file into a Multiuser account: every row, link,
+   file, the 2025 dates, memory, and the document indexed again each time (`YourDataRun` in
+   pim-desktop, a local server). An edition with the AI switched off would wait for a memory part
+   that doesn't come: none ships that way today.
