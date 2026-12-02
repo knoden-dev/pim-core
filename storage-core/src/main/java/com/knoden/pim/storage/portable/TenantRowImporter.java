@@ -7,6 +7,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -37,6 +38,7 @@ import java.util.stream.Stream;
  *   <li>Generated ids are given anew; {@link PortableReference} fields are pointed at the new ids.
  *   A reference to a row that isn't in the file is cleared and reported.</li>
  *   <li>Timestamps that Hibernate or Spring set on insert get the exported values back.</li>
+ *   <li>Each app's {@link PortableImportStep} runs last, for values built from ids.</li>
  *   <li>A table this PIM doesn't have, or a field its entity no longer has, is left out and reported
  *   ({@link Result#leftOut}); a row that isn't valid here stops the import.</li>
  * </ul>
@@ -46,10 +48,12 @@ import java.util.stream.Stream;
 public class TenantRowImporter {
 
     private final EntityManager entityManager;
+    private final ObjectProvider<PortableImportStep> steps;
     private final ObjectMapper mapper = PortableRows.mapper();
 
-    public TenantRowImporter(EntityManager entityManager) {
+    public TenantRowImporter(EntityManager entityManager, ObjectProvider<PortableImportStep> steps) {
         this.entityManager = entityManager;
+        this.steps = steps;
     }
 
     /**
@@ -124,6 +128,11 @@ public class TenantRowImporter {
             for (Stamp stamp : stamps) {
                 stamp.restore(entityManager);
             }
+            entityManager.flush();
+            entityManager.clear();
+            PortableImportStep.MovedIds moved = (entity, oldId) ->
+                    Optional.ofNullable(newIds.getOrDefault(entity, Map.of()).get(String.valueOf(oldId)));
+            steps.orderedStream().forEach(step -> step.afterRowsImported(moved));
             entityManager.flush();
             entityManager.clear();
         } catch (IOException e) {

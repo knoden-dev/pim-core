@@ -66,6 +66,8 @@ class ProfileDataPorterIntegrationTest {
     @Autowired private TransactionTemplate transactions;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private FileStorage files;
+    @Autowired private TenantRowImporter importer;
+    @Autowired private RecordingStep step;
 
     @TempDir Path work;
 
@@ -143,6 +145,7 @@ class ProfileDataPorterIntegrationTest {
     void everythingComesAcross_withNewIds_linksIntact_andTimestampsKept() {
         aliceKeeps();
         List<Map<String, Object>> aliceBefore = notesOf(alice);
+        step.oldId = aliceBefore.getFirst().get("ID");
 
         ProfileDataPorter.Imported imported = porter.importFrom(bob, exportOf(alice));
 
@@ -185,6 +188,9 @@ class ProfileDataPorterIntegrationTest {
         assertThat(files.read("documents", "uploads/lease.pdf")).asString(StandardCharsets.UTF_8).isEqualTo("lease");
         ProfileContext.clear();
         assertThat(notesOf(alice)).isEqualTo(aliceBefore);
+        Long aliceFirst = (Long) aliceBefore.getFirst().get("ID");
+        assertThat(step.seen).containsExactly(first.get("ID"));
+        assertThat(step.oldId).isEqualTo(aliceFirst);
     }
 
     @Test
@@ -261,7 +267,7 @@ class ProfileDataPorterIntegrationTest {
                 row -> row.put("text", "x".repeat(41)));
 
         assertThatThrownBy(() -> porter.importFrom(bob, export)).isInstanceOf(ImportRefused.class);
-        assertThat(as(bob, () -> new TenantRowImporter(entityManager).isEmpty())).isTrue();
+        assertThat(as(bob, importer::isEmpty)).isTrue();
     }
 
     @Test
@@ -316,8 +322,26 @@ class ProfileDataPorterIntegrationTest {
     static class TestConfig {
 
         @Bean
+        RecordingStep recordingStep() {
+            return new RecordingStep();
+        }
+
+        @Bean
         DefaultFileStorage fileStorage(CurrentProfile currentProfile) throws IOException {
             return new DefaultFileStorage(FILES.toString(), 1024 * 1024, currentProfile);
+        }
+    }
+
+    /** An app's step: told where alice's first note went. */
+    static class RecordingStep implements PortableImportStep {
+        final List<Object> seen = new ArrayList<>();
+        Object oldId;
+
+        @Override
+        public void afterRowsImported(MovedIds ids) {
+            seen.clear();
+            ids.newIdOf(PortNoteRecord.class, oldId).ifPresent(seen::add);
+            assertThat(ids.newIdOf(PortNoteRecord.class, -1L)).isEmpty();
         }
     }
 
