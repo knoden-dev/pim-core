@@ -1,7 +1,7 @@
 # Moving your data: export and import (design)
 
-Status: 2026-12-02. pim-core's part is built (step 1 below, branch `data-portability`); apps and
-editions are not. Decisions marked **Owner** are open.
+Status: 2026-12-02. pim-core's, pim-apps' and pim-documents' parts are built (steps 1 and 2, branch
+`data-portability` in each); editions are not. Decisions marked **Owner** are open.
 
 ## Goal
 
@@ -155,12 +155,19 @@ Scheduled per-person exports are not in the first version.
    `TenantRowImporter`, `ProfileDataPorter` and its Messenger, file export/import on `FileStorage`,
    the three markers and `PortableReferences`; ai-core's `MemoryPorter` and its Messenger. Tested
    on H2 and once against PostgreSQL 18.
-2. pim-apps, pim-documents: the markers (`@PortableReference` on Diary photos' `diaryEntryId`, Tasks'
-   `planId`, Mail's, Social's and IM's `accountId`, Social's `postId`, RSS's `feedId`;
-   `@NotAReference` on outside ids; `@PortableFileLocation` on Documents' `filePath`); the
-   `unmarked` test per repo; documents re-indexed after an import; a round-trip test per app.
+2. **Built 2026-12-02** (pim-apps and pim-documents, branch `data-portability`, building against
+   this branch): `@PortableReference` on Diary photos' `diaryEntryId`, Tasks' `planId` (by name:
+   Plan is another pimi), Mail's, Finance's, IM's and Social's `accountId`, Social's `postId`, RSS's
+   `feedId`, Author segments' `documentId`; `@NotAReference` on outside ids and business keys
+   (projects are referred to by name, conversations by their own id); `@PortableFileLocation` on
+   Documents' `filePath`; a `*PortabilityTest` per module; IM's thread keys
+   (`<accountId>:<chat>`) rebuilt after import by a `PortableImportStep`; documents indexed right
+   after an import by the same sweep as at startup. A full round trip through every app waits for
+   an edition (step 4).
 3. Editions: sending Export/Import and collecting the parts (as Multiuser's account deletion does),
    packing and opening the file, the page in Multiuser (browser) and Desktop, secrets from the vaults
-   each edition has, audit and rate limits on a server. Restore = Erase without deleting the account,
+   each edition has, audit and rate limits on a server. Social's and IM's token vaults name each
+   token by profile and account id (`pim.im.<profile>.<accountId>`): moved secrets must be renamed
+   to the new profile and the accounts' new ids (the same id map a `PortableImportStep` gets). Restore = Erase without deleting the account,
    then Import, after an automatic export. An edition with the AI switched off expects no memory part.
 4. A round trip on real installs: Multiuser to Desktop, Desktop to Multiuser.
