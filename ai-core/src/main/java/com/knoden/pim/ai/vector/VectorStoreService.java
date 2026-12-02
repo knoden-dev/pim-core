@@ -117,6 +117,13 @@ public interface VectorStoreService {
      */
     void deleteByConversation(UUID conversationId);
 
+    /**
+     * Delete every one of the current profile's memories: app records, saved conversations,
+     * documents' passages, everything stored here under their profile. For erasing a person whose
+     * account is being deleted.
+     */
+    void deleteAll();
+
     // ── Persistence ────────────────────────────────────────────────────────────
 
     /**

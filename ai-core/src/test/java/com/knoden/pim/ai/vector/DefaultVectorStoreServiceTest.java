@@ -88,4 +88,16 @@ class DefaultVectorStoreServiceTest {
         assertThat(ids.get(0)).isEqualTo(ids.get(1));
         assertThat(ids.get(2)).isNotEqualTo(ids.get(0));
     }
+
+    // One filter delete, limited to the current profile: never anyone else's memories.
+    @Test
+    void deleteAll_deletesByTheCurrentProfilesFilter() {
+        service.deleteAll();
+
+        ArgumentCaptor<org.springframework.ai.vectorstore.filter.Filter.Expression> filter =
+                ArgumentCaptor.forClass(org.springframework.ai.vectorstore.filter.Filter.Expression.class);
+        verify(vectorStore).delete(filter.capture());
+        assertThat(filter.getValue()).isEqualTo(new org.springframework.ai.vectorstore.filter.FilterExpressionBuilder()
+                .eq(MemoryDocument.FIELD_USER_ID, "testprofile").build());
+    }
 }

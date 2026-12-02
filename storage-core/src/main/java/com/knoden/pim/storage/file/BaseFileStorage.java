@@ -398,8 +398,22 @@ public abstract class BaseFileStorage implements FileStorage {
     @Override
     public int deleteHouseholdFiles() {
         String owner = TenantScope.active().orElseThrow(() -> new FileRefused("Only a household's own files can be cleared out."));
+        return deleteOwnerFolder(owner);
+    }
+
+    @Override
+    public int deleteProfileFiles() {
+        if (TenantScope.active().isPresent()) {
+            throw new FileRefused("A person's own files can't be cleared out while acting as a household.");
+        }
+        String owner = StorageOwner.current(currentProfile).orElseThrow(() -> new FileRefused(NOBODY));
+        return deleteOwnerFolder(owner);
+    }
+
+    /** Deletes {@code owner}'s whole folder; links are deleted, never followed. */
+    private int deleteOwnerFolder(String owner) {
         if (root.isEmpty()) {
-            return 0; // an installation that keeps no files kept none for the household either
+            return 0; // an installation that keeps no files kept none for anybody either
         }
         Path storage = root.get();
         Path folder = storage.resolve(StorageOwner.folderName(owner));

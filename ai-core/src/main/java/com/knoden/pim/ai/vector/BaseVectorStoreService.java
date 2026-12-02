@@ -102,6 +102,16 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
         }
     }
 
+    @Override
+    public void deleteAll() {
+        // A filter delete, so nothing has to be searched (and embedded) first; the filter is the
+        // current profile's, so it never reaches anyone else's memories.
+        getVectorStore().delete(new FilterExpressionBuilder()
+                .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                .build());
+        log.info("Deleted every memory of the current profile");
+    }
+
     // ── Search ─────────────────────────────────────────────────────────────────
 
     @Override

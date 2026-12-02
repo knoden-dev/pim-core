@@ -126,6 +126,16 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
         }
     }
 
+    @Override
+    public void forgetEverything() {
+        String claimsOfProfile = currentProfile.profileId() + "\u0000";
+        claims.keySet().removeIf(claim -> claim.startsWith(claimsOfProfile));
+        VectorStoreService store = vectorStoreService.getIfAvailable();
+        if (store != null) {
+            store.deleteAll();
+        }
+    }
+
     private MemoryDocument record(String source, String key, String text) {
         return MemoryDocument.builder()
                 .id(documentId(source, key))
