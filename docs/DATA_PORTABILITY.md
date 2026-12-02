@@ -8,8 +8,8 @@ A person can take everything PIM keeps for them out of one PIM and into another,
 
 - **Moving:** from the demo server to their own PIM Desktop, from Desktop to a Multiuser server, from
   one server to another.
-- **Backup:** a copy of everything, made by hand or on a schedule, that can bring their data back
-  after a lost laptop, a broken disk or a mistake.
+- **Backup of one person:** a copy of everything that is theirs, which can bring it back after a
+  mistake or move it to a fresh install. (Whole-installation backups already exist; see Backups.)
 
 One file holds all of it. The same code runs in every edition.
 
@@ -91,23 +91,26 @@ metamodel, no tenant or id from the file trusted, audited, rate-limited on a ser
 
 ## Backups
 
-- **By hand, any time:** the same Export, saved somewhere safe.
-- **On a schedule, Desktop:** "Back up every day / week to this folder, keep the last N." Unattended
-  backups need the passphrase without asking, so Desktop keeps it in its own key store (the one that
-  already holds its keys); the person sees that it does and can turn it off. A backup the person
-  can't open is no backup: each one is checked after it's written (opened and its entries'
-  checksums compared), and the last backup's date shows on the page, with a warning when backups
-  have stopped.
-- **On a server:** each person can download a backup whenever they like. Scheduled per-person backups
-  on a server would mean the server keeps everyone's passphrase, so not in the first version; the
-  server's own whole-server backup (`pim-multiuser-backup`) stays the operator's safety net.
-- **Restoring** is the replace-everything import above.
+Whole-installation backups already exist: PIM Desktop's Backup page (everything Desktop keeps, one
+file encrypted with a recovery key kept in the system's key store, restored at a restart, a reminder
+after 30 days) and Multiuser's `pim-multiuser-backup` (the whole server, by the operator, unattended
+from cron). They stay as they are. What export adds:
+
+- **One person's backup on a server:** anyone can download a backup of their own data whenever they
+  like, and restore it (the replace-everything import above) without the operator and without
+  restoring everyone else.
+- **Across editions:** a Desktop backup restores only into Desktop and a server backup only into a
+  server; an export goes between them.
+
+Exports use the same encryption as those backups (AES-256-GCM in authenticated chunks, pim-core's
+`BackupCipher` in `security`), with the key from the person's passphrase instead of a stored recovery key.
+Scheduled per-person exports are not in the first version.
 
 ## Where it shows
 
 - **Every edition:** a "Your data" page: Export (choose a passphrase, choose whether to include
   secrets), Import (choose the file, enter its passphrase; into an empty account, or restore and
-  replace everything), and on Desktop the backup schedule.
+  replace everything).
 - **Demo server:** "Your demo ends on <date>. Export your data to keep it in your own PIM", on the
   demo notice and in the last days. This turns the demo's 7 days into a way to start, not a dead end.
 - **Paid hosting:** the way to leave, which people should know exists before they pay (and which
@@ -120,6 +123,5 @@ metamodel, no tenant or id from the file trusted, audited, rate-limited on a ser
    and its encryption; the bus messages.
 2. pim-apps, pim-documents: the markers on plain reference fields; a round-trip test per app (export,
    import into an empty account, compare).
-3. Editions: the page in Multiuser (browser) and Desktop; secrets from the vaults each edition has;
-   Desktop's scheduled backups.
+3. Editions: the page in Multiuser (browser) and Desktop; secrets from the vaults each edition has.
 4. A round trip on real installs: Multiuser to Desktop, Desktop to Multiuser.
