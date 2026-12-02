@@ -31,4 +31,10 @@ public interface AppMemoryService {
      * leaves it unmarked, so the next {@link #claimCatchUp} asks again.
      */
     void catchUp(String source, int version, Map<String, String> records);
+
+    /**
+     * Drops everything in the acting profile's memory, not only app records, and any catch-up of
+     * theirs still under way. For erasing a person whose account is being deleted.
+     */
+    void forgetEverything();
 }

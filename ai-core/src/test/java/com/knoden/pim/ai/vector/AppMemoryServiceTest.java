@@ -160,4 +160,27 @@ class AppMemoryServiceTest {
 
         assertThat(service(null).claimCatchUp("task", 1)).isFalse();
     }
+
+    // Erasing a person: everything of theirs in the store goes, and a catch-up of theirs under way is dropped.
+    @Test
+    void forgetEverything_deletesTheProfilesWholeMemory_andDropsItsClaims() {
+        AppMemoryService memory = service(store);
+        when(store.searchByTypeAndMetadata(any(), anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of());
+        assertThat(memory.claimCatchUp("notes", 1)).isTrue();
+        profile.set("bob");
+        assertThat(memory.claimCatchUp("notes", 1)).isTrue();
+        profile.set("alice");
+
+        memory.forgetEverything();
+
+        verify(store).deleteAll();
+        assertThat(memory.claimCatchUp("notes", 1)).isTrue();
+        profile.set("bob");
+        assertThat(memory.claimCatchUp("notes", 1)).isFalse();
+    }
+
+    @Test
+    void forgetEverything_withoutAVectorStore_isANoOp() {
+        service(null).forgetEverything();
+    }
 }

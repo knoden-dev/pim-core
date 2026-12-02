@@ -229,8 +229,8 @@ class HouseholdTenantScopeIntegrationTest {
 
     @Test
     void purgeOrder_removesReferringTablesBeforeTheOnesTheyPointAt() {
-        List<String> order = HouseholdDataPurger.deletionOrder(entityManager.getMetamodel()).stream()
-                .map(HouseholdDataPurger.TenantTable::entityName).toList();
+        List<String> order = com.knoden.pim.storage.database.TenantRowPurger.deletionOrder(entityManager.getMetamodel()).stream()
+                .map(com.knoden.pim.storage.database.TenantRowPurger.TenantTable::entityName).toList();
 
         assertThat(order).containsSubsequence("TenantProbeChildRecord", "TenantProbeRecord")
                 .doesNotContain("HouseholdRecord", "HouseholdMemberRecord", "HouseholdInviteRecord");
@@ -374,7 +374,7 @@ class HouseholdTenantScopeIntegrationTest {
 
     // -------------------------------------------------------------------------
     @SpringBootApplication(scanBasePackages = {"com.knoden.pim.storage.household", "com.knoden.pim.profile"})
-    @Import({TenantConfiguration.class})
+    @Import({TenantConfiguration.class, com.knoden.pim.storage.database.TenantRowPurger.class})
     static class TestConfig {
 
         @org.springframework.context.annotation.Bean

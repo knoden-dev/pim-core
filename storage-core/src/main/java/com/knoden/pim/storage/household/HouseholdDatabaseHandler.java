@@ -132,6 +132,14 @@ public class HouseholdDatabaseHandler {
         return null;
     }
 
+    /** Drops what is still waiting for {@code profileId}, whose account is being deleted: invitations
+     * to them and notices that they were taken out. Invitations they sent stay with their household. */
+    public String forget(String profileId) {
+        invites.deleteByInvitedProfileId(profileId);
+        removalNotices.deleteByRemovedProfileId(profileId);
+        return null;
+    }
+
     public String sealForDeletion(String actor, UUID householdId) {
         if (!isSoleMember(actor, householdId)) {
             return members.existsByHouseholdIdAndProfileId(householdId, actor)

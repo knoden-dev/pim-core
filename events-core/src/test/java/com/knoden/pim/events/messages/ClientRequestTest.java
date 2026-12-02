@@ -27,6 +27,7 @@ class ClientRequestTest {
                 AgentMessage.RunFinished.class,
                 ClientSessionMessage.Started.class,
                 ProfileMessage.Suspended.class, ProfileMessage.Resumed.class,
+                ProfileMessage.Erase.class, ProfileMessage.Erased.class,
                 StorageMessage.AiConversationSaveCommand.class,
                 StorageMessage.AiConversationSaved.class, StorageMessage.AiConversationSaveFailed.class,
                 UiMessage.Response.class, UiMessage.Notification.class, UiMessage.Activity.class);

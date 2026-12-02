@@ -389,4 +389,33 @@ class AiEventFlowIntegrationTest {
         verify(eventPublisher).publishEvent(captor.capture());
         return captor.getValue();
     }
+
+    // The AI's part of deleting an account runs as that person and answers for the memory part.
+    @Test
+    void erase_forgetsEverythingAsThatPerson_andAnswers() {
+        java.util.UUID correlation = java.util.UUID.randomUUID();
+        java.util.concurrent.atomic.AtomicReference<String> actingFor = new java.util.concurrent.atomic.AtomicReference<>();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            actingFor.set(com.knoden.pim.profile.ProfileContext.get());
+            return null;
+        }).when(appMemoryService).forgetEverything();
+
+        aiEventService.onErase(new com.knoden.pim.events.messages.ProfileMessage.Erase(correlation, "bob"));
+
+        assertThat(actingFor.get()).isEqualTo("bob");
+        assertThat(com.knoden.pim.profile.ProfileContext.get()).isNull();
+        verify(eventPublisher).publishEvent(new com.knoden.pim.events.messages.ProfileMessage.Erased(
+                correlation, "bob", com.knoden.pim.events.messages.ProfileMessage.Erased.MEMORY, null));
+    }
+
+    @Test
+    void erase_whenTheStoreFails_saysSo() {
+        java.util.UUID correlation = java.util.UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new IllegalStateException("database down")).when(appMemoryService).forgetEverything();
+
+        aiEventService.onErase(new com.knoden.pim.events.messages.ProfileMessage.Erase(correlation, "bob"));
+
+        verify(eventPublisher).publishEvent(new com.knoden.pim.events.messages.ProfileMessage.Erased(
+                correlation, "bob", com.knoden.pim.events.messages.ProfileMessage.Erased.MEMORY, "IllegalStateException"));
+    }
 }

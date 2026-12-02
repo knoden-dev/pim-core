@@ -83,6 +83,15 @@ public interface FileStorage {
     int deleteHouseholdFiles();
 
     /**
+     * Deletes every file the bound profile kept, for every app - only for a bound profile and never
+     * while acting as a household, so nobody else's files can be reached this way. For erasing a
+     * person whose account is being deleted. Links are deleted, never followed.
+     *
+     * @return the number of files deleted
+     */
+    int deleteProfileFiles();
+
+    /**
      * The files under {@code folder} and its subfolders, as paths relative to the app's files,
      * sorted; empty when the folder doesn't exist.
      *

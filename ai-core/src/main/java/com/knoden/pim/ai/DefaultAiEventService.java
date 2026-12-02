@@ -12,6 +12,8 @@ import com.knoden.pim.events.BaseEventService;
 import com.knoden.pim.events.messages.AiMessage;
 import com.knoden.pim.events.data.ConversationTurn;
 import com.knoden.pim.events.messages.MemoryMessage;
+import com.knoden.pim.events.messages.ProfileMessage;
+import com.knoden.pim.profile.ProfileContext;
 import com.knoden.pim.events.messages.SkillMessage;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.events.messages.UiMessage;
@@ -201,6 +203,20 @@ public class DefaultAiEventService extends BaseEventService {
             log.error("[Messenger] Couldn't forget {} {} record(s) ({})",
                     message.keys().size(), message.source(), e.getClass().getSimpleName());
         }
+    }
+
+    /** The AI's part of deleting an account: everything in the person's memory goes. */
+    @EventListener
+    public void onErase(ProfileMessage.Erase erase) {
+        if (!isActive()) return;
+        String failure = null;
+        try {
+            ProfileContext.runAs(erase.profileId(), appMemoryService::forgetEverything);
+        } catch (Exception e) {
+            log.error("[Messenger] Couldn't erase the memory of profile {}", erase.profileId(), e);
+            failure = e.getClass().getSimpleName();
+        }
+        send(new ProfileMessage.Erased(erase.correlationId(), erase.profileId(), ProfileMessage.Erased.MEMORY, failure));
     }
 
     /** An app the person just opened asks whether their memory has its records yet (see

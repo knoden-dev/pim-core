@@ -15,4 +15,6 @@ public interface HouseholdInviteRepository extends JpaRepository<HouseholdInvite
     Optional<HouseholdInviteRecord> findByHouseholdIdAndInvitedProfileId(UUID householdId, String invitedProfileId);
 
     void deleteByHouseholdId(UUID householdId);
+
+    void deleteByInvitedProfileId(String invitedProfileId);
 }
