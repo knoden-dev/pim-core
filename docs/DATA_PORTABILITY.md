@@ -1,7 +1,8 @@
 # Moving your data: export and import (design)
 
-Status: 2026-12-02. pim-core's, pim-apps' and pim-documents' parts are built (steps 1 and 2, branch
-`data-portability` in each); editions are not. Decisions marked **Owner** are open.
+Status: 2026-12-02. pim-core's, pim-apps' and pim-documents' parts and PIM Multiuser's page are
+built (steps 1 to 3, branch `data-portability` in each) and tried live on a local server; PIM
+Desktop's page is not. Decisions marked **Owner** are open.
 
 ## Goal
 
@@ -51,8 +52,10 @@ storage/files/<app>/<path>      the person's files, as stored
 memory/memory.json              format and count
 memory/memory.jsonl             one document per line: id, type, text, time, source, conversation,
                                 other metadata; never the owner, never the embedding
-<edition>/...                   what the edition adds: its manifest (edition, version, exported at), and
-                                the secrets, only if chosen
+edition/manifest.json           the edition's: format, edition id and name, version, exported at, and
+                                whether secrets are in; one folder name for every edition, so each
+                                opens the others' files (a file without it isn't an export)
+edition/secrets.json            only if chosen: [{kind, accountId, value}], kinds ai-key, im, social
 ```
 
 The zip needs no checksums of its own: every chunk of the encrypted file is authenticated, and a file
@@ -164,10 +167,24 @@ Scheduled per-person exports are not in the first version.
    (`<accountId>:<chat>`) rebuilt after import by a `PortableImportStep`; documents indexed right
    after an import by the same sweep as at startup. A full round trip through every app waits for
    an edition (step 4).
-3. Editions: sending Export/Import and collecting the parts (as Multiuser's account deletion does),
-   packing and opening the file, the page in Multiuser (browser) and Desktop, secrets from the vaults
-   each edition has, audit and rate limits on a server. Social's and IM's token vaults name each
-   token by profile and account id (`pim.im.<profile>.<accountId>`): moved secrets must be renamed
-   to the new profile and the accounts' new ids (the same id map a `PortableImportStep` gets). Restore = Erase without deleting the account,
-   then Import, after an automatic export. An edition with the AI switched off expects no memory part.
-4. A round trip on real installs: Multiuser to Desktop, Desktop to Multiuser.
+3. **Multiuser built 2026-12-02** (branch `data-portability`): the Your data page
+   (`serverapp.yourdata`): `YourDataMover` sends Export, Erase and Import and waits for both parts,
+   packs and opens the file; `PersonalSecrets` takes the person's AI key and Social and IM tokens
+   along when chosen. Social's and IM's vaults name a token by profile and account id
+   (`pim.im.<profile>.<accountId>`), so a moved token is staged as
+   `security`'s `MovingSecrets.stagedAlias` under the account's old id, and each app's own
+   `PortableImportStep` (`ImTokensAfterImport`, `SocialTokensAfterImport`) keeps it under the new id;
+   whatever is still staged afterwards is dropped. Export files come in through the uploads endpoint
+   (`.pim-export`, kept apart from documents, at most one per person), exports go out as a download
+   and are kept a day, in `your-data/`, which server backups leave out.
+   Tried live (local server, pgvector, Ollama, all three checkouts): export with secrets into another
+   account (rows, links, file, memory, document passages, AI key), a wrong passphrase, a restore.
+   The live test found two older bugs, fixed on these branches: erasing a person failed when a row
+   names another by id and the database cascades (Mail's done-marks; `TenantRowPurger` now orders
+   by `@PortableReference` too: this also broke deleting ended accounts), and the documents
+   indexing sweep never indexed anything on a server (it got the names files were sent as;
+   pim-documents' new `DocumentFilesQuery`).
+   **Desktop** still to do: the same page, saving where the person picks, with Desktop's secrets
+   (its AI service, lookups and web search keys) and without the server's limits. An edition with
+   the AI switched off expects no memory part.
+4. A round trip between real installs: Multiuser to Desktop, Desktop to Multiuser.
