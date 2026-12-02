@@ -11,6 +11,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework:spring-tx")
+    // The manifest and secrets a person's export carries (portable.BasePersonalDataMover).
+    implementation("com.fasterxml.jackson.core:jackson-databind")
     compileOnly("org.jspecify:jspecify")
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
