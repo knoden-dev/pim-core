@@ -205,6 +205,15 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     }
 
     @Override
+    public List<MemoryDocument> allOfProfile(int limit) {
+        // The stores can't list, only search: a search that accepts every score returns them all.
+        var filter = new FilterExpressionBuilder()
+                .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                .build();
+        return doSearch("memory", limit, SearchRequest.SIMILARITY_THRESHOLD_ACCEPT_ALL, filter);
+    }
+
+    @Override
     public void storeConversation(UUID conversationId, String conversationText) {
         log.info("Storing conversation {} in vector store", conversationId);
         

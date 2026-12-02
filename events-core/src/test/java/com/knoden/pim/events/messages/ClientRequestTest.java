@@ -28,6 +28,8 @@ class ClientRequestTest {
                 ClientSessionMessage.Started.class,
                 ProfileMessage.Suspended.class, ProfileMessage.Resumed.class,
                 ProfileMessage.Erase.class, ProfileMessage.Erased.class,
+                ProfileMessage.Export.class, ProfileMessage.Exported.class,
+                ProfileMessage.Import.class, ProfileMessage.Imported.class,
                 StorageMessage.AiConversationSaveCommand.class,
                 StorageMessage.AiConversationSaved.class, StorageMessage.AiConversationSaveFailed.class,
                 UiMessage.Response.class, UiMessage.Notification.class, UiMessage.Activity.class);

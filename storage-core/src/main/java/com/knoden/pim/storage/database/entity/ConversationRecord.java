@@ -49,6 +49,9 @@ public class ConversationRecord {
     @Column(name = "id", nullable = false)
     private UUID id;
 
+    // The conversation's own id, chosen by the client and kept when moved: diary entries and plans
+    // refer to it, and memory finds a saved conversation by it.
+    @com.knoden.pim.storage.portable.NotAReference
     @Column(name = "conversation_id", nullable = false)
     private UUID conversationId;
 

@@ -37,9 +37,9 @@ public class PgVectorStoreConfig {
 
     /**
      * Primary episodic memory store — journal entries, facts, notes, author
-     * segments, high-signal mail. {@code idType(TEXT)} because document ids
-     * aren't always UUIDs (e.g. DefaultMailArchiveService keys mail by its raw
-     * Message-ID header, not a UUID) - PgVectorStore defaults to a uuid column.
+     * segments, high-signal mail. {@code idType(TEXT)}: ids are UUIDs in text form
+     * today, but the column has always been text (PgVectorStore defaults to a uuid
+     * column), and a different id kind must not need a migration.
      * Named explicitly so it can be {@code @Qualifier}-injected when
      * a second store is also in context.
      */

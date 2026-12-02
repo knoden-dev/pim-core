@@ -410,6 +410,115 @@ public abstract class BaseFileStorage implements FileStorage {
         return deleteOwnerFolder(owner);
     }
 
+    @Override
+    public Optional<Path> profileFolder() {
+        if (TenantScope.active().isPresent()) {
+            throw new FileRefused("A person's own files can't be reached while acting as a household.");
+        }
+        if (root.isEmpty()) {
+            return Optional.empty();
+        }
+        String owner = StorageOwner.current(currentProfile).orElseThrow(() -> new FileRefused(NOBODY));
+        return Optional.of(root.get().resolve(StorageOwner.folderName(owner)));
+    }
+
+    @Override
+    public boolean hasProfileFiles() {
+        Optional<Path> folder = profileFolder();
+        if (folder.isEmpty() || !Files.exists(folder.get(), LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try (var existing = Files.walk(folder.get())) {
+            return existing.anyMatch(path -> !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public int exportProfileFiles(Path target) {
+        Optional<Path> folder = profileFolder();
+        if (folder.isEmpty() || !Files.isDirectory(folder.get(), LinkOption.NOFOLLOW_LINKS)) {
+            return 0;
+        }
+        Path from = folder.get();
+        int[] copied = {0};
+        try {
+            Files.walkFileTree(from, new java.nio.file.SimpleFileVisitor<>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attributes)
+                        throws IOException {
+                    if (attributes.isRegularFile() && !file.getFileName().toString().startsWith(TEMP_PREFIX)) {
+                        Path copy = target.resolve(from.relativize(file).toString());
+                        Files.createDirectories(copy.getParent());
+                        Files.copy(file, copy, LinkOption.NOFOLLOW_LINKS);
+                        if (!file.getFileName().toString().endsWith(NAME_SUFFIX)) {
+                            copied[0]++;
+                        }
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return copied[0];
+    }
+
+    @Override
+    public int importProfileFiles(Path source, long maxFileBytes) {
+        Optional<Path> folder = profileFolder();
+        if (folder.isEmpty()) {
+            throw new FileRefused(NOT_SET_UP);
+        }
+        if (!Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
+            return 0;
+        }
+        if (hasProfileFiles()) {
+            throw new FileRefused("This account already has files. Data can only be moved into an empty account.");
+        }
+        int[] copied = {0};
+        try {
+            Files.walkFileTree(source, new java.nio.file.SimpleFileVisitor<>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attributes)
+                        throws IOException {
+                    if (!attributes.isRegularFile()) {
+                        throw new FileRefused(BAD_NAME);
+                    }
+                    List<String> parts = new ArrayList<>();
+                    source.relativize(file).forEach(part -> parts.add(part.toString()));
+                    if (parts.size() < 2) {
+                        throw new FileRefused(BAD_NAME);
+                    }
+                    if (attributes.size() > maxFileBytes) {
+                        throw new FileRefused("A file is too large to move in (the limit is " + maxFileBytes + " bytes).");
+                    }
+                    Path target = resolveFile(parts.getFirst(), String.join("/", parts.subList(1, parts.size())));
+                    if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                        throw new FileRefused(BAD_NAME);
+                    }
+                    Path parent = target.getParent();
+                    createFolders(parent);
+                    Path temp = Files.createTempFile(parent, TEMP_PREFIX, ".part", ownerOnlyFile());
+                    try {
+                        Files.copy(file, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+                        moveIntoPlace(temp, target);
+                    } finally {
+                        Files.deleteIfExists(temp);
+                    }
+                    if (!target.getFileName().toString().endsWith(NAME_SUFFIX)) {
+                        copied[0]++;
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return copied[0];
+    }
+
     /** Deletes {@code owner}'s whole folder; links are deleted, never followed. */
     private int deleteOwnerFolder(String owner) {
         if (root.isEmpty()) {
