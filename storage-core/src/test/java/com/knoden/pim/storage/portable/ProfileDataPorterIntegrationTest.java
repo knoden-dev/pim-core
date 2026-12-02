@@ -332,6 +332,25 @@ class ProfileDataPorterIntegrationTest {
         MAPPER.writeValue(file.toFile(), root);
     }
 
+    // Found live (2026-12-02): Mail's done-marks name their account by id, and the database removes
+    // them with it; deleting the account first left the purge's own delete of the mark finding
+    // nothing, and the whole erase failed. Rows that name others by id go first.
+    @Test
+    void erasing_removesRowsThatNameOthersById_first_soADatabaseCascadeLeavesNothingHalfDone() {
+        jdbc.execute("alter table port_photo add constraint port_photo_note_cascade foreign key (note_id) "
+                + "references port_note(id) on delete cascade");
+        try {
+            aliceKeeps();
+
+            as(alice, () -> new com.knoden.pim.storage.database.TenantRowPurger(entityManager).removeAll(alice));
+
+            assertThat(jdbc.queryForObject("select count(*) from port_photo where profile_id = ?", Integer.class, alice)).isZero();
+            assertThat(jdbc.queryForObject("select count(*) from port_note where profile_id = ?", Integer.class, alice)).isZero();
+        } finally {
+            jdbc.execute("alter table port_photo drop constraint port_photo_note_cascade");
+        }
+    }
+
     // -------------------------------------------------------------------------
     @SpringBootApplication(scanBasePackages = {"com.knoden.pim.storage.portable", "com.knoden.pim.profile"})
     @Import({TenantConfiguration.class, ProfileDataPorter.class})

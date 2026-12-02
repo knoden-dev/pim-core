@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.metamodel.Attribute;
 import jakarta.persistence.metamodel.EntityType;
 import jakarta.persistence.metamodel.Metamodel;
+import com.knoden.pim.storage.portable.PortableReference;
 import org.hibernate.Hibernate;
 import org.hibernate.annotations.TenantId;
 import org.springframework.stereotype.Component;
@@ -85,10 +86,32 @@ public class TenantRowPurger {
         return ordered;
     }
 
+    /**
+     * Whether {@code from} points at {@code to}: by a JPA link, or by a plain id field marked
+     * {@link PortableReference} (Mail's done-marks name their account by id, and the database
+     * removes them with it, so they must go first or their own delete finds nothing).
+     */
     private static boolean references(EntityType<?> from, Class<?> to) {
-        return from.getSingularAttributes().stream()
+        if (from.getSingularAttributes().stream()
                 .filter(Attribute::isAssociation)
-                .anyMatch(attribute -> attribute.getJavaType().equals(to));
+                .anyMatch(attribute -> attribute.getJavaType().equals(to))) {
+            return true;
+        }
+        for (Class<?> c = from.getJavaType(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                PortableReference reference = field.getAnnotation(PortableReference.class);
+                if (reference != null && (reference.value().equals(to)
+                        || (!reference.entity().isEmpty() && reference.entity().equals(entityName(to))))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String entityName(Class<?> type) {
+        jakarta.persistence.Entity entity = type.getAnnotation(jakarta.persistence.Entity.class);
+        return entity == null || entity.name().isEmpty() ? type.getSimpleName() : entity.name();
     }
 
     private static Optional<Field> tenantField(Class<?> type) {
