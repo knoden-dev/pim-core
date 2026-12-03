@@ -1,5 +1,8 @@
 package com.knoden.pim.ai;
 
+import java.time.LocalDate;
+import java.util.Map;
+
 /**
  * How many AI requests a day this server answers, for each person and in all. One request is one
  * call to the model, and a question takes one to three of them. The limits are read for every
@@ -25,4 +28,20 @@ public interface AiUsageLimits {
      */
     default void refused(String profileId, boolean total) {
     }
+
+    /**
+     * The day's counts as the edition kept them, so a restart doesn't start the day again: the
+     * total under {@link #TOTAL}, each person's under their profile id. Empty when none are kept
+     * (the default: a restart starts the day again).
+     */
+    default Map<String, Integer> keptCounts(LocalDate day) {
+        return Map.of();
+    }
+
+    /** The day's counts changed (see {@link #keptCounts}); called after every request counted. */
+    default void countsChanged(LocalDate day, Map<String, Integer> counts) {
+    }
+
+    /** The key of the server's total in {@link #keptCounts} (no profile id is empty). */
+    String TOTAL = "";
 }
