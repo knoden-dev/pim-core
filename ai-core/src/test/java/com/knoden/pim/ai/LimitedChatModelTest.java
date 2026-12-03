@@ -163,6 +163,56 @@ class LimitedChatModelTest {
         assertThat(answered).hasValue(1);
     }
 
+    // A restart takes the day up where it was: the edition kept the counts it was handed.
+    @Test
+    void theCountsTheEditionKept_surviveARestart_untilTheDayChanges() {
+        java.util.Map<java.time.LocalDate, java.util.Map<String, Integer>> kept = new java.util.HashMap<>();
+        AiUsageLimits keeping = new AiUsageLimits() {
+            @Override public int perPersonPerDay() { return 2; }
+            @Override public int totalPerDay() { return 0; }
+            @Override public java.util.Map<String, Integer> keptCounts(java.time.LocalDate day) {
+                return kept.getOrDefault(day, java.util.Map.of());
+            }
+            @Override public void countsChanged(java.time.LocalDate day, java.util.Map<String, Integer> counts) {
+                kept.put(day, counts);
+            }
+        };
+        LimitedChatModel first = new LimitedChatModel(model, new AiUsageCounter(keeping, clock));
+        ProfileContext.runAs("alice", () -> first.call(new Prompt("hi")));
+        ProfileContext.runAs("alice", () -> first.call(new Prompt("hi")));
+
+        AiUsageCounter afterRestart = new AiUsageCounter(keeping, clock);
+        assertThat(afterRestart.usedToday("alice")).isEqualTo(2);
+        assertThat(afterRestart.usedToday()).isEqualTo(2);
+        LimitedChatModel again = new LimitedChatModel(model, afterRestart);
+        String[] shown = new String[1];
+        ProfileContext.runAs("alice", () -> {
+            try {
+                again.call(new Prompt("hi"));
+            } catch (RuntimeException e) {
+                shown[0] = DefaultAiEventService.userServiceProblem(e).orElse("unexplained");
+            }
+        });
+        assertThat(shown[0]).contains("today's AI requests");
+
+        clock.advance(Duration.ofDays(1));
+        assertThat(afterRestart.usedToday("alice")).isZero();
+    }
+
+    // A store that fails never stops anyone: the day just counts from zero.
+    @Test
+    void aBrokenStore_neverRefusesARequest() {
+        AiUsageLimits broken = new AiUsageLimits() {
+            @Override public int perPersonPerDay() { return 0; }
+            @Override public int totalPerDay() { return 0; }
+            @Override public java.util.Map<String, Integer> keptCounts(java.time.LocalDate day) { throw new IllegalStateException("disk"); }
+            @Override public void countsChanged(java.time.LocalDate day, java.util.Map<String, Integer> counts) { throw new IllegalStateException("disk"); }
+        };
+        LimitedChatModel limited = new LimitedChatModel(model, new AiUsageCounter(broken, clock));
+
+        assertThat(limited.call(new Prompt("hi")).getResult().getOutput().getText()).isEqualTo("ok");
+    }
+
     private static final class MovableClock extends Clock {
         private Instant now = Instant.parse("2026-11-18T10:00:00Z");
 
