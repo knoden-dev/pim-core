@@ -1,5 +1,6 @@
 package com.knoden.pim.ai.orchestration;
 
+import com.knoden.pim.ai.routing.AppContextSource;
 import com.knoden.pim.ai.routing.AskedDays;
 import com.knoden.pim.events.AppDirectory;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -202,6 +203,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Autowired(required = false)
     public void setSavedSources(List<SavedSource> savedSources) {
         this.savedSources = List.copyOf(savedSources);
+    }
+
+    // An app's own material, searched by PIM for each question asked in that app (see
+    // AppContextSource). pim-core declares none.
+    private List<AppContextSource> appContextSources = List.of();
+
+    @Autowired(required = false)
+    public void setAppContextSources(List<AppContextSource> appContextSources) {
+        this.appContextSources = List.copyOf(appContextSources);
     }
 
     /** Each conversation's last question when it was looked up and nothing answered it (see #takeUnanswered). */
@@ -431,10 +441,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             worldPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
         }
         referencePassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
+        // In an app, its own material searched by PIM, whether or not the model would call its search.
+        List<SourcePassage> appPassages = context == null ? List.of() : lookUpForApp(context, input, previousQuestion(history));
+        appPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
         // Searched and nothing at all came back (none failed): the thing is little known, or doesn't exist.
         boolean nothingAnywhere = lookedUp && worldPassages.isEmpty() && !lookupFailed.get();
-        String asked = withCalculation(withReferencePassages(withWorldPassages(input, worldPassages, sourceCheck, nothingAnywhere),
-                referencePassages, toolsWired), calculation);
+        String asked = withAppPassages(withCalculation(withReferencePassages(withWorldPassages(input, worldPassages, sourceCheck, nothingAnywhere),
+                referencePassages, toolsWired), calculation), appPassages, toolsWired);
         if (toolsWired) {
             requestSpec.toolContext(Map.of(
                     ReplySources.TOOL_CONTEXT_KEY, sources,
@@ -922,6 +935,43 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             log.info("Saved sources returned {} passage(s)", passages.size());
         }
         return passages;
+    }
+
+    /** What the sources for app {@code context} find for the question; a failing source is skipped. */
+    private List<SourcePassage> lookUpForApp(String context, String input, String previousQuestion) {
+        List<AppContextSource> forApp = appContextSources.stream().filter(source -> context.equals(source.context())).toList();
+        if (forApp.isEmpty()) {
+            return List.of();
+        }
+        List<String> wordings = previousQuestion == null ? List.of(input) : List.of(input, previousQuestion + "\n" + input);
+        List<SourcePassage> passages = new java.util.ArrayList<>();
+        for (AppContextSource source : forApp) {
+            try {
+                passages.addAll(source.lookUp(wordings));
+            } catch (RuntimeException e) {
+                log.warn("App '{}''s source failed ({}); answering without it", context, e.getClass().getSimpleName());
+            }
+        }
+        log.info("App '{}''s sources returned {} passage(s)", context, passages.size());
+        return passages;
+    }
+
+    /**
+     * {@code question} with what PIM found in the app's own material for it, labeled with citations.
+     * Handed over rather than left to a tool call: see AppContextSource.
+     */
+    static String withAppPassages(String question, List<SourcePassage> passages, boolean toolsWired) {
+        if (passages.isEmpty()) {
+            return question;
+        }
+        String found = passages.stream()
+                .map(passage -> "[" + passage.citation() + "] " + passage.text())
+                .collect(Collectors.joining("\n\n"));
+        return question + "\n\nWhat PIM found in what the user saved in this app for this question, each with its "
+                + "[source]:\n---------------------\n" + found + "\n---------------------\n"
+                + "Where these answer the question, answer from them and cite each [source] you use, instead of "
+                + "general advice. " + (toolsWired ? "Where they don't, search with your tools before answering."
+                        : "Where they don't, say what was saved doesn't answer it.");
     }
 
     /**

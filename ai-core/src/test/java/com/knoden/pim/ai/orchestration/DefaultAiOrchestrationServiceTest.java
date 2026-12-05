@@ -1279,6 +1279,63 @@ class DefaultAiOrchestrationServiceTest {
                 .contains("What does remote access need?");
     }
 
+    // Demo walk-through, 2026-12-05: asked "what should I pack for Lisbon?" in Documents, the model
+    // called no tool and gave general advice, with a packing list for that trip indexed.
+    @Test
+    void testChat_inAnApp_givesWhatItsSourceFindsAndCitesIt() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setToolCallbackProvidersByBeanName(
+                Map.of("documentsToolCallbackProvider", mock(ToolCallbackProvider.class)));
+        java.util.List<java.util.List<String>> asked = new java.util.ArrayList<>();
+        com.knoden.pim.ai.routing.AppContextSource documents = appSource("documents", asked,
+                new com.knoden.pim.ai.routing.SourcePassage("Packing list, lines 1-2", "Lisbon: passport, rain jacket."));
+        com.knoden.pim.ai.routing.AppContextSource notes = appSource("notes", asked,
+                new com.knoden.pim.ai.routing.SourcePassage("A note", "not this"));
+        orchestrationService.setAppContextSources(java.util.List.of(notes, documents));
+        when(requestSpec.call().content()).thenReturn("Pack your passport and a rain jacket.");
+
+        String reply = orchestrationService.chat(conversationId, "What should I pack for Lisbon?", "documents");
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).contains("[Packing list, lines 1-2] Lisbon: passport, rain jacket.")
+                .contains("search with your tools").doesNotContain("not this");
+        assertThat(asked).containsExactly(java.util.List.of("What should I pack for Lisbon?"));
+        assertThat(reply).contains("Sources: Packing list, lines 1-2");
+    }
+
+    @Test
+    void testChat_inAnApp_aFailingSourceCostsNothing() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setAppContextSources(java.util.List.of(new com.knoden.pim.ai.routing.AppContextSource() {
+            @Override public String context() { return "documents"; }
+            @Override public java.util.List<com.knoden.pim.ai.routing.SourcePassage> lookUp(java.util.List<String> wordings) {
+                throw new IllegalStateException("index down");
+            }
+        }));
+
+        orchestrationService.chat(conversationId, "What should I pack for Lisbon?", "documents");
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(user.capture());
+        assertThat(user.getValue()).doesNotContain("What PIM found");
+    }
+
+    private static com.knoden.pim.ai.routing.AppContextSource appSource(String context, java.util.List<java.util.List<String>> asked,
+                                                                          com.knoden.pim.ai.routing.SourcePassage passage) {
+        return new com.knoden.pim.ai.routing.AppContextSource() {
+            @Override public String context() { return context; }
+            @Override public java.util.List<com.knoden.pim.ai.routing.SourcePassage> lookUp(java.util.List<String> wordings) {
+                asked.add(wordings);
+                return java.util.List.of(passage);
+            }
+        };
+    }
+
     @Test
     void testChat_withNoToolsWired_passesNoToolContextAndAddsNoSources() {
         UUID conversationId = UUID.randomUUID();
