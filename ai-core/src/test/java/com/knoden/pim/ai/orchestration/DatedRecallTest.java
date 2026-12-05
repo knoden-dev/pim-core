@@ -32,12 +32,14 @@ class DatedRecallTest {
     @Test
     void theRecordsDatedThen_areGivenAsTheWholeList() {
         String prompt = DefaultAiOrchestrationService.withDays("What is on my calendar next week?", NEXT_WEEK,
-                List.of(doc("a", "Appointment: Dentist appointment, 2026-12-08 10:00 to 11:00")), TODAY);
+                List.of(Document.builder().id("a").text("Appointment: Dentist appointment, 2026-12-08 10:00 to 11:00")
+                        .metadata(Map.of("firstDay", LocalDate.of(2026, 12, 8).toEpochDay(),
+                                "lastDay", LocalDate.of(2026, 12, 8).toEpochDay())).build()), TODAY);
 
         assertThat(prompt)
                 .contains("Everything in the user's calendar, tasks, diary and worklog dated 2026-12-07 (Monday) to 2026-12-13 (Sunday)")
                 .contains("today is 2026-12-05; 1 record)")
-                .contains("Appointment: Dentist appointment, 2026-12-08 10:00 to 11:00")
+                .contains("[2026-12-08 (Tuesday)] Appointment: Dentist appointment, 2026-12-08 10:00 to 11:00")
                 .contains("What isn't here isn't saved for then.");
     }
 

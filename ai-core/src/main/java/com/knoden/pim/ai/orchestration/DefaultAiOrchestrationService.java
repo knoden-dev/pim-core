@@ -866,13 +866,27 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                     + today + ". Nothing in them is dated then. If the question asks what is on, due or done then, say "
                     + "plainly that nothing is saved for that time; don't say you lack the information.)";
         }
-        String records = dated.stream().map(Document::getText).collect(Collectors.joining("\n"));
+        // Each with its day and weekday worked out here: left to work out the weekday, mistral-nemo
+        // put a Tuesday appointment on "Monday, December 8" (2026-12-05).
+        String records = dated.stream().map(record -> dayLabel(record) + record.getText()).collect(Collectors.joining("\n"));
         return message + "\n\nEverything in the user's calendar, tasks, diary and worklog dated " + when + " (today is "
                 + today + "; " + dated.size() + (dated.size() == 1 ? " record" : " records")
                 + (dated.size() >= DATED_LIMIT ? ", the first " + DATED_LIMIT + " only" : "") + "):\n---------------------\n"
                 + records + "\n---------------------\n"
                 + "For what is on, due or done in that time, answer from this list: give each that fits with its day "
                 + "and time, earliest first. Leave out any that falls outside " + when + ". What isn't here isn't saved for then.";
+    }
+
+    /** "[2026-12-08 (Tuesday)] " for a record about that day; empty for one without its days. */
+    static String dayLabel(Document record) {
+        Object first = record.getMetadata().get(MemoryDocument.FIELD_FIRST_DAY);
+        Object last = record.getMetadata().get(MemoryDocument.FIELD_LAST_DAY);
+        if (!(first instanceof Number firstDay)) {
+            return "";
+        }
+        LocalDate from = LocalDate.ofEpochDay(firstDay.longValue());
+        LocalDate to = last instanceof Number lastDay ? LocalDate.ofEpochDay(lastDay.longValue()) : from;
+        return "[" + new AskedDays.Range(from, to.isBefore(from) ? from : to).described() + "] ";
     }
 
     /** The user's last question in this conversation, or null when this is its first. */
