@@ -1,5 +1,6 @@
 package com.knoden.pim.ai.orchestration;
 
+import com.knoden.pim.ai.routing.AskedDays;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.conversation.ScopedConversationId;
@@ -455,6 +456,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             if (context == null && !outward && sorted != null) {
                 memories = withSaved(memories, lookUpSaved(wordings));
             }
+            // A question about days gets every app record dated in them, picked by date, not meaning
+            // (see AskedDays): asked "what's on my calendar next week?", recall alone found nothing.
+            AskedDays.Range days = context == null && !outward ? AskedDays.in(input, LocalDate.now()).orElse(null) : null;
+            List<Document> dated = days == null ? List.of() : datedWithin(days, input);
+            if (days != null) {
+                log.info("Conversation {}'s question asks about {} day(s); {} app record(s) dated then",
+                        conversationId, days.days(), dated.size());
+                memories = withDated(dated, memories);
+            }
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
             // Recalled text is material the answer was given, as a tool's would be: named in the
             // reply, when the reply draws on it, whether or not the model calls a tool (live,
@@ -471,6 +481,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             // to the guidelines we discussed" (2026-10-29).
             String withSaved = memories.isEmpty() && sorted != null && sorted.kind().smallTalk()
                     ? asked : withMemories(asked, memories, toolsWired);
+            if (days != null) {
+                withSaved = withDays(withSaved, days, dated, LocalDate.now());
+            }
             // The place may be in what the user saved, not the question: "what time is it where my
             // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
             // check a clock, 2026-10-29).
@@ -811,6 +824,69 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             }
         }
         return found.values().stream().limit(limit).toList();
+    }
+
+    /** How many app records a question about days is given at most. */
+    static final int DATED_LIMIT = 30;
+
+    /** The acting profile's app records about any of {@code days}; none when the store can't say. */
+    private List<Document> datedWithin(AskedDays.Range days, String question) {
+        try {
+            return vectorStoreService.datedWithin(days.first(), days.last(), question, DATED_LIMIT).stream()
+                    .map(MemoryDocument::toDocument)
+                    .toList();
+        } catch (RuntimeException e) {
+            log.warn("Couldn't pick the records dated in the days asked ({}); recall by meaning only",
+                    e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    /** The records dated in the days asked, then the recalled memories that aren't among them. */
+    static List<Document> withDated(List<Document> dated, List<Document> memories) {
+        if (dated.isEmpty()) {
+            return memories;
+        }
+        Map<String, Document> all = new java.util.LinkedHashMap<>();
+        dated.forEach(record -> all.put(record.getId(), record));
+        memories.forEach(memory -> all.putIfAbsent(memory.getId(), memory));
+        return List.copyOf(all.values());
+    }
+
+    /**
+     * {@code message} (the question with its memories) with what PIM has for the days it asks about.
+     * Those records are all there are for those days, unlike recall's closest few: told only "the
+     * closest few", the model would hedge on a day with nothing, or say it lacks the information when
+     * the calendar is simply free (live, 2026-12-05: "I don't have that information saved").
+     */
+    static String withDays(String message, AskedDays.Range days, List<Document> dated, LocalDate today) {
+        String when = days.described();
+        if (dated.isEmpty()) {
+            return message + "\n\n(PIM checked the user's calendar, tasks, diary and worklog for " + when + "; today is "
+                    + today + ". Nothing in them is dated then. If the question asks what is on, due or done then, say "
+                    + "plainly that nothing is saved for that time; don't say you lack the information.)";
+        }
+        // Each with its day and weekday worked out here: left to work out the weekday, mistral-nemo
+        // put a Tuesday appointment on "Monday, December 8" (2026-12-05).
+        String records = dated.stream().map(record -> dayLabel(record) + record.getText()).collect(Collectors.joining("\n"));
+        return message + "\n\nEverything in the user's calendar, tasks, diary and worklog dated " + when + " (today is "
+                + today + "; " + dated.size() + (dated.size() == 1 ? " record" : " records")
+                + (dated.size() >= DATED_LIMIT ? ", the first " + DATED_LIMIT + " only" : "") + "):\n---------------------\n"
+                + records + "\n---------------------\n"
+                + "For what is on, due or done in that time, answer from this list: give each that fits with its day "
+                + "and time, earliest first. Leave out any that falls outside " + when + ". What isn't here isn't saved for then.";
+    }
+
+    /** "[2026-12-08 (Tuesday)] " for a record about that day; empty for one without its days. */
+    static String dayLabel(Document record) {
+        Object first = record.getMetadata().get(MemoryDocument.FIELD_FIRST_DAY);
+        Object last = record.getMetadata().get(MemoryDocument.FIELD_LAST_DAY);
+        if (!(first instanceof Number firstDay)) {
+            return "";
+        }
+        LocalDate from = LocalDate.ofEpochDay(firstDay.longValue());
+        LocalDate to = last instanceof Number lastDay ? LocalDate.ofEpochDay(lastDay.longValue()) : from;
+        return "[" + new AskedDays.Range(from, to.isBefore(from) ? from : to).described() + "] ";
     }
 
     /** The user's last question in this conversation, or null when this is its first. */

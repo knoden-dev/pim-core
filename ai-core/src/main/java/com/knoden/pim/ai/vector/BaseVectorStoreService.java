@@ -205,6 +205,19 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     }
 
     @Override
+    public List<MemoryDocument> datedWithin(java.time.LocalDate first, java.time.LocalDate last, String query, int limit) {
+        var b = new FilterExpressionBuilder();
+        // About any of those days: it starts by the last of them and ends on or after the first.
+        var filter = b.and(
+                b.and(b.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId()),
+                        b.eq(MemoryDocument.FIELD_TYPE, MemoryDocument.MemoryType.APP_RECORD.name())),
+                b.and(b.lte(MemoryDocument.FIELD_FIRST_DAY, last.toEpochDay()),
+                        b.gte(MemoryDocument.FIELD_LAST_DAY, first.toEpochDay()))).build();
+        return doSearch(query == null || query.isBlank() ? "day" : query, limit,
+                SearchRequest.SIMILARITY_THRESHOLD_ACCEPT_ALL, filter);
+    }
+
+    @Override
     public List<MemoryDocument> allOfProfile(int limit) {
         // The stores can't list, only search: a search that accepts every score returns them all.
         var filter = new FilterExpressionBuilder()

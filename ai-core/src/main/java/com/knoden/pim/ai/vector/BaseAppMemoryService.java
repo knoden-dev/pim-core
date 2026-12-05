@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,12 +55,12 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
     }
 
     @Override
-    public void remember(String source, String key, String text) {
+    public void remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay) {
         VectorStoreService store = vectorStoreService.getIfAvailable();
         if (store == null || text == null || text.isBlank()) {
             return;
         }
-        store.store(record(source, key, text));
+        store.store(record(source, key, new Entry(text, firstDay, lastDay)));
         log.debug("Remembered a {} record", source);
     }
 
@@ -94,7 +95,7 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
     }
 
     @Override
-    public void catchUp(String source, int version, Map<String, String> records) {
+    public void catchUpDated(String source, int version, Map<String, Entry> records) {
         VectorStoreService store = vectorStoreService.getIfAvailable();
         if (store == null) {
             return;
@@ -102,8 +103,8 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
         String claim = claimKey(source, version);
         try {
             List<MemoryDocument> batch = new ArrayList<>(CATCH_UP_BATCH);
-            for (Map.Entry<String, String> entry : records.entrySet()) {
-                if (entry.getValue() == null || entry.getValue().isBlank()) {
+            for (Map.Entry<String, Entry> entry : records.entrySet()) {
+                if (entry.getValue() == null || entry.getValue().text() == null || entry.getValue().text().isBlank()) {
                     continue;
                 }
                 batch.add(record(source, entry.getKey(), entry.getValue()));
@@ -136,13 +137,22 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
         }
     }
 
-    private MemoryDocument record(String source, String key, String text) {
-        return MemoryDocument.builder()
+    private MemoryDocument record(String source, String key, Entry entry) {
+        MemoryDocument.Builder record = MemoryDocument.builder()
                 .id(documentId(source, key))
                 .type(MemoryDocument.MemoryType.APP_RECORD)
                 .source(source)
-                .text(text)
-                .build();
+                .text(entry.text());
+        LocalDate first = entry.firstDay() != null ? entry.firstDay() : entry.lastDay();
+        LocalDate last = entry.lastDay() != null ? entry.lastDay() : entry.firstDay();
+        if (first != null) {
+            if (last.isBefore(first)) {
+                last = first;
+            }
+            record.metadata(MemoryDocument.FIELD_FIRST_DAY, first.toEpochDay())
+                    .metadata(MemoryDocument.FIELD_LAST_DAY, last.toEpochDay());
+        }
+        return record.build();
     }
 
     /** Throws when no profile is acting (CurrentProfile's rule), so nothing is kept for nobody. */

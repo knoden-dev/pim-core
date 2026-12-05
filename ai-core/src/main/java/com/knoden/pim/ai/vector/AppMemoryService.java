@@ -1,5 +1,6 @@
 package com.knoden.pim.ai.vector;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -12,7 +13,19 @@ import java.util.Map;
 public interface AppMemoryService {
 
     /** Keeps {@code text} as record {@code key} of {@code source}, replacing an earlier version. */
-    void remember(String source, String key, String text);
+    default void remember(String source, String key, String text) {
+        remember(source, key, text, null, null);
+    }
+
+    /**
+     * As {@link #remember(String, String, String)}, with the days the record is about (both null for
+     * none), so a question about those days finds it (see MemoryDocument#FIELD_FIRST_DAY).
+     */
+    void remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay);
+
+    /** A record's text and the days it is about (both null for none), for {@link #catchUpDated}. */
+    record Entry(String text, LocalDate firstDay, LocalDate lastDay) {
+    }
 
     /** Drops these records of {@code source} for the acting profile. */
     void forget(String source, List<String> keys);
@@ -30,7 +43,14 @@ public interface AppMemoryService {
      * {@code source} at {@code version} as caught up for the acting profile. A failure part way
      * leaves it unmarked, so the next {@link #claimCatchUp} asks again.
      */
-    void catchUp(String source, int version, Map<String, String> records);
+    default void catchUp(String source, int version, Map<String, String> records) {
+        Map<String, Entry> entries = new java.util.LinkedHashMap<>();
+        records.forEach((key, text) -> entries.put(key, new Entry(text, null, null)));
+        catchUpDated(source, version, entries);
+    }
+
+    /** As {@link #catchUp}, each record with the days it is about. */
+    void catchUpDated(String source, int version, Map<String, Entry> records);
 
     /**
      * Drops everything in the acting profile's memory, not only app records, and any catch-up of

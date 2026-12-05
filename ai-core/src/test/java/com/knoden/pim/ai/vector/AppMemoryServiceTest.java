@@ -72,6 +72,45 @@ class AppMemoryServiceTest {
 
     // No shared buckets: the same app and key under another profile is another document.
     @Test
+    void aRecordAboutDays_carriesThemAsEpochDays_andOneWithoutDaysCarriesNone() {
+        AppMemoryService memory = service(store);
+
+        memory.remember("calendar", "1", "Appointment: Dentist, 2026-12-08 10:00 to 11:00",
+                java.time.LocalDate.of(2026, 12, 8), java.time.LocalDate.of(2026, 12, 8));
+        memory.remember("task", "2", "Task: renew passport (due 2026-12-11)", null, java.time.LocalDate.of(2026, 12, 11));
+        memory.remember("notes", "3", "Buy oat milk");
+
+        ArgumentCaptor<MemoryDocument> stored = ArgumentCaptor.forClass(MemoryDocument.class);
+        verify(store, times(3)).store(stored.capture());
+        List<MemoryDocument> all = stored.getAllValues();
+        long dec8 = java.time.LocalDate.of(2026, 12, 8).toEpochDay();
+        long dec11 = java.time.LocalDate.of(2026, 12, 11).toEpochDay();
+        assertThat(all.get(0).toDocument().getMetadata())
+                .containsEntry(MemoryDocument.FIELD_FIRST_DAY, dec8).containsEntry(MemoryDocument.FIELD_LAST_DAY, dec8);
+        assertThat(all.get(1).toDocument().getMetadata())
+                .containsEntry(MemoryDocument.FIELD_FIRST_DAY, dec11).containsEntry(MemoryDocument.FIELD_LAST_DAY, dec11);
+        assertThat(all.get(2).toDocument().getMetadata())
+                .doesNotContainKeys(MemoryDocument.FIELD_FIRST_DAY, MemoryDocument.FIELD_LAST_DAY);
+    }
+
+    @Test
+    void aCaughtUpRecord_keepsItsDays() {
+        AppMemoryService memory = service(store);
+        assertThat(memory.claimCatchUp("diary", 3)).isTrue();
+
+        java.util.Map<String, AppMemoryService.Entry> records = new java.util.LinkedHashMap<>();
+        records.put("e1", new AppMemoryService.Entry("Diary entry, Friday, December 4, 2026: a walk",
+                java.time.LocalDate.of(2026, 12, 4), java.time.LocalDate.of(2026, 12, 4)));
+        memory.catchUpDated("diary", 3, records);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MemoryDocument>> batches = ArgumentCaptor.forClass(List.class);
+        verify(store, org.mockito.Mockito.atLeastOnce()).storeAll(batches.capture());
+        assertThat(batches.getAllValues().getFirst().getFirst().toDocument().getMetadata())
+                .containsEntry(MemoryDocument.FIELD_FIRST_DAY, java.time.LocalDate.of(2026, 12, 4).toEpochDay());
+    }
+
+    @Test
     void anotherProfile_namesAnotherDocument_andNoProfileKeepsNothing() {
         AppMemoryService memory = service(store);
         memory.remember("diary", "entry-1", "Alice's.");

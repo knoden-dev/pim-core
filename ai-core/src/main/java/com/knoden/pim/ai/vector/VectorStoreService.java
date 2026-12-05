@@ -178,4 +178,11 @@ public interface VectorStoreService {
      * another PIM. Texts and metadata only; the embeddings are made again where they go.
      */
     List<MemoryDocument> allOfProfile(int limit);
+
+    /**
+     * The current profile's app records about any day from {@code first} to {@code last} (see
+     * MemoryDocument#FIELD_FIRST_DAY), at most {@code limit}, the closest to {@code query} first;
+     * every score accepted, since the day decides, not the meaning.
+     */
+    List<MemoryDocument> datedWithin(java.time.LocalDate first, java.time.LocalDate last, String query, int limit);
 }

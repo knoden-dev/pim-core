@@ -187,7 +187,7 @@ public class DefaultAiEventService extends BaseEventService {
     public void onRemember(MemoryMessage.Remember message) {
         if (!isActive()) return;
         try {
-            appMemoryService.remember(message.source(), message.key(), message.text());
+            appMemoryService.remember(message.source(), message.key(), message.text(), message.firstDay(), message.lastDay());
         } catch (Exception e) {
             // Not the message: it would name the record. The app's own copy is unaffected.
             log.warn("[Messenger] Couldn't remember a {} record ({})", message.source(), e.getClass().getSimpleName());
@@ -237,10 +237,11 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onCatchUp(MemoryMessage.CatchUp catchUp) {
         if (!isActive()) return;
-        Map<String, String> records = new LinkedHashMap<>();
-        catchUp.records().forEach(record -> records.put(record.key(), record.text()));
+        Map<String, AppMemoryService.Entry> records = new LinkedHashMap<>();
+        catchUp.records().forEach(record -> records.put(record.key(),
+                new AppMemoryService.Entry(record.text(), record.firstDay(), record.lastDay())));
         try {
-            appMemoryService.catchUp(catchUp.source(), catchUp.version(), records);
+            appMemoryService.catchUpDated(catchUp.source(), catchUp.version(), records);
         } catch (Exception e) {
             // Left unmarked: the next time the person opens the app, it is asked again.
             log.warn("[Messenger] Couldn't catch up the {} records in memory ({})", catchUp.source(), e.getClass().getSimpleName());
