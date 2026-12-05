@@ -1,5 +1,6 @@
 package com.knoden.pim.events.messages;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -25,8 +26,26 @@ public sealed interface MemoryMessage extends EventMessage
         permits MemoryMessage.Remember, MemoryMessage.Forget, MemoryMessage.CatchUpCheck,
                 MemoryMessage.CatchUpWanted, MemoryMessage.CatchUp {
 
-    /** Remember {@code text} as the record {@code key} of {@code source}, replacing an earlier one. */
-    record Remember(String source, String key, String text) implements MemoryMessage {}
+    /**
+     * Remember {@code text} as the record {@code key} of {@code source}, replacing an earlier one.
+     * {@code firstDay} and {@code lastDay} are the days it is about (an appointment's, a task's due
+     * date, a diary entry's), so a question about those days finds it; both null when it has none.
+     */
+    record Remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay) implements MemoryMessage {
+        public Remember {
+            if (firstDay == null || lastDay == null) {
+                firstDay = firstDay == null ? lastDay : firstDay;
+                lastDay = lastDay == null ? firstDay : lastDay;
+            } else if (lastDay.isBefore(firstDay)) {
+                lastDay = firstDay;
+            }
+        }
+
+        /** A record about no day in particular. */
+        public Remember(String source, String key, String text) {
+            this(source, key, text, null, null);
+        }
+    }
 
     /** Forget these records of {@code source}; keys never remembered are ignored. */
     record Forget(String source, List<String> keys) implements MemoryMessage {
@@ -48,6 +67,20 @@ public sealed interface MemoryMessage extends EventMessage
         }
     }
 
-    /** One record of a {@link CatchUp}: the app's key for it and the text to remember. */
-    record Record(String key, String text) {}
+    /** One record of a {@link CatchUp}: the app's key for it, the text to remember and its days (see {@link Remember}). */
+    record Record(String key, String text, LocalDate firstDay, LocalDate lastDay) {
+        public Record {
+            if (firstDay == null || lastDay == null) {
+                firstDay = firstDay == null ? lastDay : firstDay;
+                lastDay = lastDay == null ? firstDay : lastDay;
+            } else if (lastDay.isBefore(firstDay)) {
+                lastDay = firstDay;
+            }
+        }
+
+        /** A record about no day in particular. */
+        public Record(String key, String text) {
+            this(key, text, null, null);
+        }
+    }
 }

@@ -25,6 +25,8 @@ import java.util.UUID;
  *   <li>{@value #FIELD_SOURCE}          — free-form source label</li>
  *   <li>{@value #FIELD_CITATION}        — optional; how an answer names this text, e.g.
  *       {@code Lease, page 4} (an extra field, set with {@link Builder#metadata})</li>
+ *   <li>{@value #FIELD_FIRST_DAY}, {@value #FIELD_LAST_DAY} — optional; the days an app record is
+ *       about, as epoch days (extra fields)</li>
  * </ul>
  *
  * <h2>Construction</h2>
@@ -45,6 +47,12 @@ public final class MemoryDocument {
      * {@link MemoryType#DOCUMENT_FILE} passage only with one: an answer from a user's document must
      * say which document it came from. */
     public static final String FIELD_CITATION        = "citation";
+    /** The first and last day an {@link MemoryType#APP_RECORD} is about (an appointment's, a task's due
+     * date, a diary entry's), as {@link java.time.LocalDate#toEpochDay() epoch days}: numbers, which both
+     * stores' filters compare. Recall by meaning misses a question about days ("what's on next week?");
+     * PIM picks the records in those days by these instead (see VectorStoreService#datedWithin). */
+    public static final String FIELD_FIRST_DAY       = "firstDay";
+    public static final String FIELD_LAST_DAY        = "lastDay";
 
     // ── Memory types ───────────────────────────────────────────────────────────
 

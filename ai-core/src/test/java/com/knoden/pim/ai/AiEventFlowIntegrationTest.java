@@ -167,14 +167,15 @@ class AiEventFlowIntegrationTest {
 
     @Test
     void anAppsRecords_goToItsMemory_andAFailureStaysInTheAiModule() {
-        aiEventService.onRemember(new com.knoden.pim.events.messages.MemoryMessage.Remember("diary", "k1", "A walk."));
+        java.time.LocalDate dec4 = java.time.LocalDate.of(2026, 12, 4);
+        aiEventService.onRemember(new com.knoden.pim.events.messages.MemoryMessage.Remember("diary", "k1", "A walk.", dec4, null));
         aiEventService.onForget(new com.knoden.pim.events.messages.MemoryMessage.Forget("diary", java.util.List.of("k1")));
 
-        verify(appMemoryService).remember("diary", "k1", "A walk.");
+        verify(appMemoryService).remember("diary", "k1", "A walk.", dec4, dec4);
         verify(appMemoryService).forget("diary", java.util.List.of("k1"));
 
         org.mockito.Mockito.doThrow(new IllegalStateException("embedding model down"))
-                .when(appMemoryService).remember("diary", "k2", "Text.");
+                .when(appMemoryService).remember("diary", "k2", "Text.", null, null);
         aiEventService.onRemember(new com.knoden.pim.events.messages.MemoryMessage.Remember("diary", "k2", "Text."));
         org.mockito.Mockito.verifyNoInteractions(eventPublisher);
     }
@@ -189,12 +190,15 @@ class AiEventFlowIntegrationTest {
                 .publishEvent(new com.knoden.pim.events.messages.MemoryMessage.CatchUpWanted("notes", 1));
 
         aiEventService.onCatchUp(new com.knoden.pim.events.messages.MemoryMessage.CatchUp("notes", 1, java.util.List.of(
-                new com.knoden.pim.events.messages.MemoryMessage.Record("b", "Second."),
+                new com.knoden.pim.events.messages.MemoryMessage.Record("b", "Second.", java.time.LocalDate.of(2026, 12, 8), null),
                 new com.knoden.pim.events.messages.MemoryMessage.Record("a", "First."))));
         @SuppressWarnings("unchecked")
-        org.mockito.ArgumentCaptor<java.util.Map<String, String>> records = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
-        verify(appMemoryService).catchUp(org.mockito.ArgumentMatchers.eq("notes"), org.mockito.ArgumentMatchers.eq(1), records.capture());
+        org.mockito.ArgumentCaptor<java.util.Map<String, com.knoden.pim.ai.vector.AppMemoryService.Entry>> records =
+                org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        verify(appMemoryService).catchUpDated(org.mockito.ArgumentMatchers.eq("notes"), org.mockito.ArgumentMatchers.eq(1), records.capture());
         assertThat(records.getValue().keySet()).containsExactly("b", "a");
+        assertThat(records.getValue().get("b").lastDay()).isEqualTo(java.time.LocalDate.of(2026, 12, 8));
+        assertThat(records.getValue().get("a").firstDay()).isNull();
     }
 
     @Test
