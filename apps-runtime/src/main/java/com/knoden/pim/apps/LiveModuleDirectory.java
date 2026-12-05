@@ -1,5 +1,6 @@
 package com.knoden.pim.apps;
 
+import com.knoden.pim.events.AppDirectory;
 import com.knoden.pim.events.ContextHandler;
 import com.knoden.pim.events.form.FormField;
 import com.knoden.pim.events.PimModule;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,7 +38,7 @@ import java.util.stream.Collectors;
  * still works typed manually, it just doesn't auto-fill from this directory.
  */
 @Component
-public class LiveModuleDirectory {
+public class LiveModuleDirectory implements AppDirectory {
 
     /** "ai" always sorts first (the nav bar's far-left slot - see ModernHudView's index-0-selected
      * default), then the everyday apps alphabetically, then the administration apps
@@ -70,6 +72,18 @@ public class LiveModuleDirectory {
                 .filter(module -> module.getContextHandler().shownToCurrentProfile())
                 .sorted(Comparator.comparing((PimModule module) -> !module.getContextHandler().opensFirst()))
                 .map(this::describe)
+                .toList();
+    }
+
+    /** The everyday apps of {@link #all()}, named as the app menu names them (pim-ui's nav.js
+     * navLabel: the handler's own label, else the module id capitalized). */
+    @Override
+    public List<String> appsShown() {
+        return all().stream()
+                .filter(module -> !"ai".equals(module.moduleId()) && !Boolean.TRUE.equals(module.administration()))
+                .map(module -> module.navLabel().isEmpty()
+                        ? module.moduleId().substring(0, 1).toUpperCase(Locale.ROOT) + module.moduleId().substring(1)
+                        : module.navLabel())
                 .toList();
     }
 

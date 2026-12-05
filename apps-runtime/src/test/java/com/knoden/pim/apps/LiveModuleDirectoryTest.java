@@ -92,6 +92,25 @@ class LiveModuleDirectoryTest {
         assertEquals(List.of("setup", "ai", "notes"), modules.stream().map(ModuleDescriptor::moduleId).toList());
     }
 
+    @Test
+    void namesThePersonsEverydayAppsAsTheMenuDoes() {
+        ContextHandler administration = new MinimalHandler() {
+            @Override public boolean administration() { return true; }
+        };
+        ContextHandler hidden = new MinimalHandler() {
+            @Override public boolean shownToCurrentProfile() { return false; }
+        };
+        ContextHandler rss = new MinimalHandler() {
+            @Override public String navLabel() { return "RSS"; }
+        };
+
+        List<String> apps = new LiveModuleDirectory(List.of(module("notes", new MinimalHandler()),
+                module("accounts", administration), module("ai", new MinimalHandler()), module("rss", rss),
+                module("mail", hidden), module("calendar", new MinimalHandler()))).appsShown();
+
+        assertEquals(List.of("Calendar", "Notes", "RSS"), apps);
+    }
+
     private static PimModule module(String id, ContextHandler handler) {
         PimModule module = mock(PimModule.class);
         when(module.getModuleId()).thenReturn(id);
