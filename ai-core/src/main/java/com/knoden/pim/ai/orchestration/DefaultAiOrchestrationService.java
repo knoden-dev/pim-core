@@ -1,6 +1,7 @@
 package com.knoden.pim.ai.orchestration;
 
 import com.knoden.pim.ai.routing.AskedDays;
+import com.knoden.pim.events.AppDirectory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
 import com.knoden.pim.ai.conversation.ScopedConversationId;
@@ -213,6 +214,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Autowired(required = false)
     public void setReplySuggestions(List<ReplySuggestion> replySuggestions) {
         this.replySuggestions = List.copyOf(replySuggestions);
+    }
+
+    // The person's apps, from the edition's app menu (see AppDirectory); none in an edition without apps.
+    private AppDirectory appDirectory;
+
+    @Autowired(required = false)
+    public void setAppDirectory(AppDirectory appDirectory) {
+        this.appDirectory = appDirectory;
     }
 
     /** The question kinds an app in PIM may help with: the person's own things, things to do, how-tos. */
@@ -1173,6 +1182,36 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         return kept;
     }
 
+    /** The person's apps, or none when the edition has no app menu or can't say. */
+    private List<String> appsShown() {
+        if (appDirectory == null) {
+            return List.of();
+        }
+        try {
+            return appDirectory.appsShown();
+        } catch (RuntimeException e) {
+            // The list is an extra; it never costs the person their answer.
+            log.warn("Couldn't list the person's apps ({}); answering without them", e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    /**
+     * What general chat is told about the person's apps. Without it, asked "what apps do I have
+     * here?", the model said it had no information about the apps installed (demo walk-through,
+     * 2026-12-05). Empty when there are none.
+     */
+    static String appsNote(List<String> apps) {
+        if (apps.isEmpty()) {
+            return "";
+        }
+        return "\n\nYou are the AI in PIM, a personal information manager. The user's apps in PIM, each a button "
+                + "in its app menu: " + String.join(", ", apps) + ". Each keeps its own records, which the "
+                + "user adds, views and changes in that app; you see what they saved there. Asked which apps "
+                + "they have or what PIM can do, name these. Their settings are under MORE. Don't name apps "
+                + "they don't have.";
+    }
+
     private String buildContextSystemPrompt(String context, UUID conversationId, List<GeneralChatTools> usableGeneralTools) {
         if ("documents".equals(context)) {
             return dateContextPreamble() + """
@@ -1217,7 +1256,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             boolean looksUpTheUser = usableGeneralTools.stream().anyMatch(tools -> !tools.reachesOutside());
             String guidance = looksUpTheUser ? GENERAL_GUIDANCE.replace(OWN_LIFE_RULE, OWN_LIFE_RULE_WITH_TOOLS)
                     : GENERAL_GUIDANCE;
-            return personaPreamble + guidance + toolGuidance;
+            return personaPreamble + guidance + appsNote(appsShown()) + toolGuidance;
         }
         return null;
     }

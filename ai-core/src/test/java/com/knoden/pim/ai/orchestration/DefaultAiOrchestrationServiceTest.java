@@ -476,6 +476,36 @@ class DefaultAiOrchestrationServiceTest {
                 .doesNotContain(DefaultAiOrchestrationService.OWN_LIFE_RULE);
     }
 
+    // Demo walk-through, 2026-12-05: asked "what apps do I have here?", the model said it had no
+    // information about the apps installed.
+    @Test
+    void testChat_general_namesThePersonsApps() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setAppDirectory(() -> java.util.List.of("Calendar", "Notes"));
+
+        orchestrationService.chat(conversationId, "What apps do I have here?", null);
+
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).contains("in its app menu: Calendar, Notes.");
+    }
+
+    @Test
+    void testChat_general_answersWhenTheAppsCantBeListed() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        orchestrationService.setAppDirectory(() -> { throw new IllegalStateException("no profile"); });
+
+        orchestrationService.chat(conversationId, "What apps do I have here?", null);
+
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(system.capture());
+        assertThat(system.getValue()).doesNotContain("app menu");
+    }
+
     // Live, 2026-11-13: told to answer questions about the user "only from what they saved", gemma4
     // never called an MCP files server marked for them; with only outside tools, nothing changes.
     @Test
