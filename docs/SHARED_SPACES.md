@@ -1,0 +1,106 @@
+# Shared spaces - design
+
+> **Status: design, 2026-12-07.** Nothing built yet. First user: Knoden's law-firm product
+> (pim-law, private), where a space is a **matter** and the walls between matters are an ethical
+> requirement. PIM Multiuser can use the same thing for team spaces later.
+
+## Why households aren't enough
+
+A household (`pim-household`, `storage.household`) is already a shared tenant: its rows live in
+the ordinary tenant-scoped tables under `household:<uuid>`, Hibernate filters every query to it,
+only a member gets in (`HouseholdTenantScope`), and deleting it purges every table and its files.
+That is exactly the isolation a matter needs.
+
+What doesn't fit is the shape. A person is in **one** household ("you're already in a household or
+team"), and a household is a group of equals who invite each other. A lawyer is on dozens of
+matters at once, and a firm must be able to keep a named person **off** a matter (a screen),
+whatever anyone else does.
+
+So: a second kind of shared tenant, **space**, built on the same seam, with its own membership.
+Households are left exactly as they are.
+
+## Decisions (owner, 2026-12-07)
+
+1. Shared spaces are an engine feature in **open pim-core**, so the code that keeps matters apart
+   is public. Everything law-specific (matters, parties, conflict check, time) is in pim-law.
+
+## Proposed rules
+
+1. **A space is its own tenant: `space:<uuid>`.** Same tables, same code as personal data; a
+   space's rows can't appear in a personal query or another space's, because Hibernate won't let
+   them. `space:` is a reserved prefix like `household:` (storage refuses a profile id starting
+   with it).
+2. **Many spaces per person.** Membership is `space_member (space_id, profile_id, role,
+   added_by, added_at)`. Roles: `MEMBER` (reads and writes the space's data) and `MANAGER`
+   (also adds and removes members). The one who opens a space is its first manager.
+3. **Screens beat membership.** `space_screen (space_id, profile_id, reason, set_by, set_at)`:
+   a screened person can't be added, and setting a screen on a member removes them in the same
+   transaction. Who may set or lift a screen is the edition's decision (`SpacePolicy`, below);
+   by default nobody can, so an edition without the idea never gets one by accident.
+4. **The check is next to the data, every time.** `SpaceTenantScope` (storage) is the only entry:
+   no open transaction (Hibernate fixes the tenant when the session opens), and the current
+   profile must be a member and not screened, read from the tables at that moment. A space id on
+   an event is a claim, never trusted. Leaving, removal and screening take effect on the next
+   entry; nothing caches membership.
+5. **Not propagated.** Like households, the scope covers one explicit piece of work on one
+   thread. Messages that act on a space carry its `spaceId`; storage (and the AI, rule 6) enter
+   the scope themselves after the check.
+6. **Memory never crosses the wall.** Today the vector store keys memory by person
+   (`MemoryDocument.FIELD_USER_ID = profileId`). Anything remembered while acting in a space is
+   stored under the **space's** tenant id instead, and recalled only inside that space. A person's
+   own memory never receives a space's content, so removing or screening them leaves nothing of the
+   matter behind in their memory. General chat outside a space never searches any space. Memory
+   messages gain an optional `spaceId`; the AI module checks it with the same `SpaceDirectory`
+   before using it.
+7. **Files follow the tenant.** `BaseFileStorage` already writes under `TenantScope.active()`, so a
+   space's files go to `<files.dir>/space:<uuid>/<app>/...` (folder name sanitised as for
+   households) with no new code beyond accepting the new kind.
+8. **Closing and deleting are different.** *Closing* a space (a matter ends) makes it read-only and
+   keeps everything: firms must keep files for years. *Deleting* purges rows, files and memory, as
+   for a household, and only a manager may do it, with confirmation. A retention period is the
+   edition's setting, never a default deletion.
+9. **Every change is announced for audit.** Opening, closing, deleting, adding and removing
+   members, setting and lifting screens, and every **refused** entry produce a `SpaceMessage`
+   follow-up an edition's audit listener records (pim-server's `AuditService`). Contents never go
+   into those events, only ids, who and what.
+10. **Who sees what exists.** A person sees only the spaces they're in. A space's name may say
+    who the client is, so even the list of spaces is filtered by membership. A manager-level
+    "all spaces" view, needed for a conflict check, is the edition's (pim-law asks storage with
+    a firm-admin role the edition defines), not a general engine feature.
+
+## Placement (same as households)
+
+- `TenantScope` (`profile`): a second entry, `callAsSpace(UUID)`, prefix `space:`; entering a
+  different shared tenant from inside one still throws.
+- `SpaceDirectory` (capability interface), `Space`, `SpaceMember`, `SpaceMessage` (`events-core`).
+- Tables (each edition's migration creates them, as for households), `SpaceDatabaseHandler`,
+  `DefaultSpaceDirectory`, `SpaceTenantScope`, `SpaceDataPurger` (`storage-core`,
+  `storage.space`).
+- `SpacePolicy` (`events-core`, interface): `mayOpen`, `mayScreen`, with a default that allows
+  opening and refuses screening. pim-law supplies its own.
+- The memory change (rule 6) in `ai-core`.
+- No new optional module for v1: spaces have no typed commands or narration of their own. The
+  edition's app (pim-law's matters) sends `SpaceMessage` requests from its pages.
+
+## Phases
+
+1. **Tenant seam + membership + tests.** `TenantScope` space entry, the tables, directory,
+   handler, `SpaceTenantScope`, purge. Proven with real Hibernate + H2 like
+   `HouseholdTenantScopeIntegrationTest`: both isolation directions, two spaces apart, a
+   non-member and a screened member refused, removal effective on the next entry, a screen
+   removing a member in the same transaction, purge removing only the space's rows and files,
+   a profile id `space:...` refused, no entry mid-transaction. Each guard mutation-checked
+   (remove it, watch its test fail).
+2. **Memory (rule 6).** Space-keyed remember/recall, refused for non-members; a test that a
+   removed member's recall returns nothing from the space.
+3. **Audit events (rule 9)** and pim-server's listener.
+4. **Release** pim-core (minor version: new API) and pim-server, then pim-law builds matters on it.
+
+## Open questions
+
+- **Closing**: is read-only enforced in storage (every write refused in a closed space) or only in
+  the app? Storage is stronger; it needs a write check on the tenant, which nothing does today.
+- **Moving a person's data** (`.pim-export`): a space's data stays with the space, like a
+  household's. Exporting a whole space (a matter handed to another firm) is a later feature.
+- **Documents per matter**: pim-documents keeps documents per person; it needs to accept a
+  `spaceId` the same way. Separate change in pim-documents after phase 2.
