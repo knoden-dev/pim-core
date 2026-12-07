@@ -81,6 +81,12 @@ public final class TenantScope {
         return active().filter(TenantScope::isSpaceTenantId).orElse(profileId);
     }
 
+    /** The space this thread is acting as, if it is acting as one. */
+    public static Optional<UUID> activeSpace() {
+        return active().filter(TenantScope::isSpaceTenantId)
+                .map(id -> UUID.fromString(id.substring(SPACE_TENANT_PREFIX.length())));
+    }
+
     /** The shared tenant (household or space) this thread is currently acting as, if any. */
     public static Optional<String> active() {
         return Optional.ofNullable(ACTIVE.get());

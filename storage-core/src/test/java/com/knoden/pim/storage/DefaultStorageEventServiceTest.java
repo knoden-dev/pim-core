@@ -51,7 +51,7 @@ class DefaultStorageEventServiceTest {
     void setUp() {
         lenient().when(observers.orderedStream()).thenAnswer(invocation -> Stream.of(observer));
         service = new DefaultStorageEventService(
-                publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage, usageCounts);
+                publisher, environment, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage, usageCounts, null);
     }
 
     @Test
@@ -81,7 +81,7 @@ class DefaultStorageEventServiceTest {
     @Test
     void isActive_WhenEnvironmentIsNull_ShouldReturnTrue() {
         DefaultStorageEventService serviceWithoutEnv = new DefaultStorageEventService(
-                publisher, null, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage, usageCounts);
+                publisher, null, conversationRepository, markdownGenerator, transactionManager, observers, fileStorage, usageCounts, null);
         assertThat(serviceWithoutEnv.isActive()).isTrue();
     }
 

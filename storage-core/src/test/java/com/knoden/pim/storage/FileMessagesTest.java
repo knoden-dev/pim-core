@@ -44,7 +44,7 @@ class FileMessagesTest {
     @BeforeEach
     void setUp() {
         storage = new DefaultStorageEventService(publisher, null, conversationRepository, markdownGenerator,
-                transactionManager, observers, files, usageCounts);
+                transactionManager, observers, files, usageCounts, null);
     }
 
     private Object sent() {

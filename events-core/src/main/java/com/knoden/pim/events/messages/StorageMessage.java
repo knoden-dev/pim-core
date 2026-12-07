@@ -273,4 +273,39 @@ public interface StorageMessage extends EventMessage {
     record UsageRankFailed(UUID requestId, String reason) implements StorageMessage {
         @Override public String getContext() { return USAGE_CONTEXT; }
     }
+
+    /**
+     * A file request for a shared space's files (docs/SHARED_SPACES.md; a law firm's matter) rather
+     * than the person's: storage enters the space for {@code message} - checking, now, that the
+     * current person is on it, and auditing a refusal - and answers as usual, by request id. Refused,
+     * it answers with the request's failure. Only file requests: {@link ReadFile},
+     * {@link DeleteFile}, {@link ListFiles}, {@link DescribeFiles} and {@link FindFile}.
+     */
+    record InSpace(UUID spaceId, StorageMessage message) implements StorageMessage {
+        public InSpace {
+            java.util.Objects.requireNonNull(spaceId, "spaceId");
+            if (!(message instanceof ReadFile || message instanceof DeleteFile || message instanceof ListFiles
+                    || message instanceof DescribeFiles || message instanceof FindFile)) {
+                throw new IllegalArgumentException("Not a file request a space takes: " + message);
+            }
+        }
+
+        @Override public String getContext() { return message.getContext(); }
+    }
+
+    /**
+     * Copies one of the person's kept files ({@code folder}, found by its shown or stored name, as
+     * {@link FindFile}) into the same folder of a shared space's files, as the person - who must be
+     * on the space now. The person's copy stays: whether anything of theirs still uses it is their
+     * app's to decide. Answered by {@link FileFound} with the space's copy (null: the person has no
+     * such file) or {@link FileFindFailed}.
+     */
+    record CopyIntoSpace(UUID requestId, UUID spaceId, String context, String folder, String fileName)
+            implements StorageMessage {
+        public CopyIntoSpace {
+            java.util.Objects.requireNonNull(spaceId, "spaceId");
+        }
+
+        @Override public String getContext() { return context; }
+    }
 }

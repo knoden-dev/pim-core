@@ -130,4 +130,12 @@ class TenantScopeTest {
         org.assertj.core.api.Assertions.assertThat(TenantScope.callAs(java.util.UUID.randomUUID(),
                 () -> TenantScope.dataOwner("alice"))).isEqualTo("alice");
     }
+
+    @Test
+    void activeSpace_isOnlyEverASpace() {
+        java.util.UUID space = java.util.UUID.randomUUID();
+        org.assertj.core.api.Assertions.assertThat(TenantScope.activeSpace()).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(TenantScope.callAsSpace(space, TenantScope::activeSpace)).contains(space);
+        org.assertj.core.api.Assertions.assertThat(TenantScope.callAs(java.util.UUID.randomUUID(), TenantScope::activeSpace)).isEmpty();
+    }
 }

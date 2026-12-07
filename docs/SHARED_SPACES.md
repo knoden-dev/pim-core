@@ -76,6 +76,11 @@ Households are left exactly as they are.
 - Tables (each edition's migration creates them, as for households), `SpaceDatabaseHandler`,
   `DefaultSpaceDirectory`, `SpaceTenantScope`, `SpaceDataPurger` (`storage-core`,
   `storage.space`).
+- A space's files over the bus: `StorageMessage.InSpace` wraps a file request (read, delete,
+  list, describe, find) for the space's files, and `StorageMessage.CopyIntoSpace` copies one of the
+  person's kept files (an upload) into the space; storage enters the space for each with its own
+  checks, and a refusal is the request's failure, saying nothing about the space.
+  `TenantScope.activeSpace()` tells a sender which space it is acting in.
 - `SpaceEntry` (`events-core`, capability interface): storage work inside a space from a module
   without storage (pim-documents' catalog), with storage's own checks and audit; storage's
   `SpaceTenantScope` implements it. `TenantScope.dataOwner(person)`: who owns data kept outside
