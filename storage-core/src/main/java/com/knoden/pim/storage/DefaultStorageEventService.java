@@ -2,6 +2,7 @@ package com.knoden.pim.storage;
 
 import com.knoden.pim.events.BaseEventService;
 import com.knoden.pim.events.ConversationSaveObserver;
+import com.knoden.pim.events.SpaceEntry;
 import com.knoden.pim.events.StorageAvailable;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.storage.database.entity.ConversationRecord;
@@ -19,9 +20,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -35,6 +42,9 @@ import java.util.function.Supplier;
 @Service("storage")
 public class DefaultStorageEventService extends BaseEventService implements StorageAvailable {
 
+    /** A space's file request from someone not on it (or without spaces): says nothing about the space. */
+    public static final String NOT_ON_SPACE = "That isn't available to you.";
+
     private static final String USAGE_FAULT = "I couldn't read how much you use your apps.";
 
     private final ConversationRepository conversationRepository;
@@ -43,6 +53,7 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
     private final ObjectProvider<ConversationSaveObserver> saveObservers;
     private final FileStorage fileStorage;
     private final UsageCounts usageCounts;
+    private final ObjectProvider<SpaceEntry> spaces;
 
     public DefaultStorageEventService(
             ApplicationEventPublisher publisher,
@@ -52,7 +63,8 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
             PlatformTransactionManager transactionManager,
             ObjectProvider<ConversationSaveObserver> saveObservers,
             FileStorage fileStorage,
-            UsageCounts usageCounts) {
+            UsageCounts usageCounts,
+            ObjectProvider<SpaceEntry> spaces) {
 
         super(publisher, env);
         this.conversationRepository = conversationRepository;
@@ -61,6 +73,7 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
         this.saveObservers = saveObservers;
         this.fileStorage = fileStorage;
         this.usageCounts = usageCounts;
+        this.spaces = spaces;
     }
 
     // ── AI Conversation ───────────────────────────────────────────────────────
@@ -208,6 +221,94 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
                 location -> new StorageMessage.FileFound(query.requestId(), query.context(), location.orElse(null)),
                 reason -> new StorageMessage.FileFindFailed(query.requestId(), query.context(), reason),
                 "I couldn't look for that file.", "find", query.context(), query.folder());
+    }
+
+    /**
+     * A file request for a space's files: run as the space, entered with storage's own checks (and
+     * audit); refused - or without spaces - it is answered with the request's failure.
+     */
+    @EventListener
+    public void onFileRequestInSpace(StorageMessage.InSpace request) {
+        if (!isActive()) return;
+        StorageMessage message = request.message();
+        SpaceEntry entry = spaces.getIfAvailable();
+        try {
+            if (entry == null) {
+                throw new SpaceEntry.Refused(null, request.spaceId());
+            }
+            entry.runAs(request.spaceId(), () -> {
+                switch (message) {
+                    case StorageMessage.ReadFile read -> onReadFile(read);
+                    case StorageMessage.DeleteFile delete -> onDeleteFile(delete);
+                    case StorageMessage.ListFiles list -> onListFiles(list);
+                    case StorageMessage.DescribeFiles describe -> onDescribeFiles(describe);
+                    case StorageMessage.FindFile find -> onFindFile(find);
+                    default -> throw new IllegalArgumentException("Not a file request a space takes");
+                }
+            });
+        } catch (SpaceEntry.Refused e) {
+            send(refusedInSpace(message));
+        }
+    }
+
+    private static StorageMessage refusedInSpace(StorageMessage message) {
+        return switch (message) {
+            case StorageMessage.ReadFile read ->
+                    new StorageMessage.FileReadFailed(read.requestId(), read.context(), read.path(), NOT_ON_SPACE);
+            case StorageMessage.DeleteFile delete ->
+                    new StorageMessage.FileDeleteFailed(delete.requestId(), delete.context(), delete.path(), NOT_ON_SPACE);
+            case StorageMessage.ListFiles list ->
+                    new StorageMessage.FileListFailed(list.requestId(), list.context(), list.folder(), NOT_ON_SPACE);
+            case StorageMessage.DescribeFiles describe ->
+                    new StorageMessage.FileDescribeFailed(describe.requestId(), describe.context(), NOT_ON_SPACE);
+            case StorageMessage.FindFile find ->
+                    new StorageMessage.FileFindFailed(find.requestId(), find.context(), NOT_ON_SPACE);
+            default -> throw new IllegalArgumentException("Not a file request a space takes");
+        };
+    }
+
+    /**
+     * Copies one of the person's kept files into a space's files. The person's file is found and
+     * opened as the person, outside the space; the copy is kept inside it, entered with storage's
+     * own checks. The person's copy stays.
+     */
+    @EventListener
+    public void onCopyIntoSpace(StorageMessage.CopyIntoSpace command) {
+        if (!isActive()) return;
+        SpaceEntry entry = spaces.getIfAvailable();
+        if (entry == null) {
+            send(new StorageMessage.FileFindFailed(command.requestId(), command.context(), NOT_ON_SPACE));
+            return;
+        }
+        answer(() -> {
+                    Optional<String> location = fileStorage.findByShownName(command.context(), command.folder(), command.fileName());
+                    if (location.isEmpty()) {
+                        return Optional.<String>empty();
+                    }
+                    List<FileStorage.KeptFileInfo> found = fileStorage.describe(command.context(), List.of(location.get()));
+                    if (found.isEmpty()) {
+                        return Optional.<String>empty();
+                    }
+                    String shownName = found.getFirst().shownName();
+                    String stored = Path.of(location.get()).getFileName().toString();
+                    String extension = stored.substring(stored.lastIndexOf('.') + 1);
+                    try {
+                        return Optional.of(entry.callAs(command.spaceId(), () -> {
+                            try (InputStream content = Files.newInputStream(Path.of(location.get()))) {
+                                // Within the person's limits already: they kept it.
+                                return fileStorage.keep(command.context(), command.folder(), extension, shownName,
+                                        content, Long.MAX_VALUE, Long.MAX_VALUE).location();
+                            } catch (IOException e) {
+                                throw new UncheckedIOException(e);
+                            }
+                        }));
+                    } catch (SpaceEntry.Refused e) {
+                        throw new FileRefused(NOT_ON_SPACE);
+                    }
+                },
+                copy -> new StorageMessage.FileFound(command.requestId(), command.context(), copy.orElse(null)),
+                reason -> new StorageMessage.FileFindFailed(command.requestId(), command.context(), reason),
+                "I couldn't copy that file.", "copy", command.context(), command.folder());
     }
 
     /**

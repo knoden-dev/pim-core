@@ -6,6 +6,7 @@ import com.knoden.pim.events.SpaceDirectory;
 import com.knoden.pim.events.SpacePolicy;
 import com.knoden.pim.events.data.Space;
 import com.knoden.pim.events.messages.SpaceMessage;
+import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.profile.Profile;
 import com.knoden.pim.profile.ProfileContext;
 import com.knoden.pim.profile.ProfileContextPropagatingTaskDecorator;
@@ -433,6 +434,102 @@ class SpaceTenantScopeIntegrationTest {
         assertThatThrownBy(() -> files.deleteSpaceFiles()).isInstanceOf(FileRefused.class);
         assertThat(files.read("notes", "mine.txt")).containsExactly(1);
         assertThatThrownBy(() -> scope.callAs(matter, () -> files.deleteHouseholdFiles())).isInstanceOf(FileRefused.class);
+    }
+
+    // ── A space's files, asked for over the bus (pim-documents' matter documents) ──
+
+    private final List<Object> answers = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private com.knoden.pim.storage.DefaultStorageEventService storageMessenger() {
+        org.springframework.beans.factory.support.StaticListableBeanFactory beans =
+                new org.springframework.beans.factory.support.StaticListableBeanFactory(java.util.Map.of("scope", scope));
+        return new com.knoden.pim.storage.DefaultStorageEventService(answers::add, null, null, null,
+                new org.springframework.transaction.support.AbstractPlatformTransactionManager() {
+                    @Override protected Object doGetTransaction() { return new Object(); }
+                    @Override protected void doBegin(Object t, org.springframework.transaction.TransactionDefinition d) { }
+                    @Override protected void doCommit(org.springframework.transaction.support.DefaultTransactionStatus s) { }
+                    @Override protected void doRollback(org.springframework.transaction.support.DefaultTransactionStatus s) { }
+                }, null, files, null, beans.getBeanProvider(com.knoden.pim.events.SpaceEntry.class));
+    }
+
+    private void keepUpload(String person, String name, byte[] content) {
+        ProfileContext.set(person);
+        files.keep("documents", "uploads", "pdf", name, new java.io.ByteArrayInputStream(content), 1 << 20, 1 << 20);
+    }
+
+    private <T> T lastAnswer(Class<T> type) {
+        return answers.stream().filter(type::isInstance).map(type::cast).reduce((a, b) -> b).orElseThrow();
+    }
+
+    @Test
+    void aCopyIntoASpace_isTheSpaces_andOnlyItsMembersFindIt() {
+        keepUpload(alice, "brief.pdf", new byte[]{1, 2, 3});
+        String own = files.findByShownName("documents", "uploads", "brief.pdf").orElseThrow();
+
+        storageMessenger().onCopyIntoSpace(new StorageMessage.CopyIntoSpace(UUID.randomUUID(), matter,
+                "documents", "uploads", "brief.pdf"));
+
+        String copy = lastAnswer(StorageMessage.FileFound.class).location();
+        assertThat(copy).isNotNull().isNotEqualTo(own);
+        assertThat(files.findByShownName("documents", "uploads", "brief.pdf")).contains(own);
+        ProfileContext.set(bob);
+        assertThat(scope.callAs(matter, () -> files.findByShownName("documents", "uploads", "brief.pdf"))).contains(copy);
+        assertThat(files.findByShownName("documents", "uploads", "brief.pdf")).isEmpty();
+    }
+
+    @Test
+    void someoneNotOnASpace_cantCopyIntoIt() {
+        keepUpload(carol, "planted.pdf", new byte[]{9});
+
+        storageMessenger().onCopyIntoSpace(new StorageMessage.CopyIntoSpace(UUID.randomUUID(), matter,
+                "documents", "uploads", "planted.pdf"));
+
+        assertThat(lastAnswer(StorageMessage.FileFindFailed.class).reason())
+                .isEqualTo(com.knoden.pim.storage.DefaultStorageEventService.NOT_ON_SPACE);
+        ProfileContext.set(alice);
+        assertThat(scope.callAs(matter, () -> files.findByShownName("documents", "uploads", "planted.pdf"))).isEmpty();
+        assertThat(audited(Action.ENTRY)).isNotEmpty();
+    }
+
+    @Test
+    void aSpacesFileRequests_seeOnlyItsFiles_andRefuseWhoeverIsntOnIt() {
+        keepUpload(alice, "brief.pdf", new byte[]{1, 2, 3});
+        com.knoden.pim.storage.DefaultStorageEventService messenger = storageMessenger();
+        messenger.onCopyIntoSpace(new StorageMessage.CopyIntoSpace(UUID.randomUUID(), matter, "documents", "uploads", "brief.pdf"));
+        String copy = lastAnswer(StorageMessage.FileFound.class).location();
+
+        ProfileContext.set(bob);
+        messenger.onFindFile(new StorageMessage.FindFile(UUID.randomUUID(), "documents", "uploads", "brief.pdf"));
+        assertThat(lastAnswer(StorageMessage.FileFound.class).location()).isNull();
+        messenger.onFileRequestInSpace(new StorageMessage.InSpace(matter,
+                new StorageMessage.FindFile(UUID.randomUUID(), "documents", "uploads", "brief.pdf")));
+        assertThat(lastAnswer(StorageMessage.FileFound.class).location()).isEqualTo(copy);
+
+        ProfileContext.set(carol);
+        UUID asked = UUID.randomUUID();
+        messenger.onFileRequestInSpace(new StorageMessage.InSpace(matter,
+                new StorageMessage.DescribeFiles(asked, "documents", List.of(copy))));
+        assertThat(lastAnswer(StorageMessage.FileDescribeFailed.class).requestId()).isEqualTo(asked);
+        messenger.onFileRequestInSpace(new StorageMessage.InSpace(matter,
+                new StorageMessage.DeleteFile(UUID.randomUUID(), "documents", "uploads/" + Path.of(copy).getFileName())));
+        assertThat(lastAnswer(StorageMessage.FileDeleteFailed.class)).isNotNull();
+        ProfileContext.set(bob);
+        assertThat(scope.callAs(matter, () -> files.findByShownName("documents", "uploads", "brief.pdf"))).contains(copy);
+    }
+
+    @Test
+    void anotherSpacesMember_cantReachThisSpacesFiles() {
+        keepUpload(alice, "brief.pdf", new byte[]{1, 2, 3});
+        com.knoden.pim.storage.DefaultStorageEventService messenger = storageMessenger();
+        messenger.onCopyIntoSpace(new StorageMessage.CopyIntoSpace(UUID.randomUUID(), matter, "documents", "uploads", "brief.pdf"));
+        UUID other = UUID.randomUUID();
+        assertThat(handler.open(carol, other, "Other matter")).isNull();
+
+        ProfileContext.set(carol);
+        messenger.onFileRequestInSpace(new StorageMessage.InSpace(other,
+                new StorageMessage.FindFile(UUID.randomUUID(), "documents", "uploads", "brief.pdf")));
+
+        assertThat(lastAnswer(StorageMessage.FileFound.class).location()).isNull();
     }
 
     @Test
