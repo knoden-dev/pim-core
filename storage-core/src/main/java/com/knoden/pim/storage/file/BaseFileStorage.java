@@ -397,14 +397,22 @@ public abstract class BaseFileStorage implements FileStorage {
 
     @Override
     public int deleteHouseholdFiles() {
-        String owner = TenantScope.active().orElseThrow(() -> new FileRefused("Only a household's own files can be cleared out."));
+        String owner = TenantScope.active().filter(TenantScope::isHouseholdTenantId)
+                .orElseThrow(() -> new FileRefused("Only a household's own files can be cleared out."));
+        return deleteOwnerFolder(owner);
+    }
+
+    @Override
+    public int deleteSpaceFiles() {
+        String owner = TenantScope.active().filter(TenantScope::isSpaceTenantId)
+                .orElseThrow(() -> new FileRefused("Only a space's own files can be cleared out."));
         return deleteOwnerFolder(owner);
     }
 
     @Override
     public int deleteProfileFiles() {
         if (TenantScope.active().isPresent()) {
-            throw new FileRefused("A person's own files can't be cleared out while acting as a household.");
+            throw new FileRefused("A person's own files can't be cleared out while acting as a household or space.");
         }
         String owner = StorageOwner.current(currentProfile).orElseThrow(() -> new FileRefused(NOBODY));
         return deleteOwnerFolder(owner);
@@ -413,7 +421,7 @@ public abstract class BaseFileStorage implements FileStorage {
     @Override
     public Optional<Path> profileFolder() {
         if (TenantScope.active().isPresent()) {
-            throw new FileRefused("A person's own files can't be reached while acting as a household.");
+            throw new FileRefused("A person's own files can't be reached while acting as a household or space.");
         }
         if (root.isEmpty()) {
             return Optional.empty();

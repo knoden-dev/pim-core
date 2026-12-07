@@ -83,6 +83,16 @@ public interface FileStorage {
     int deleteHouseholdFiles();
 
     /**
+     * Deletes every file the space in scope kept, for every app - only while acting as a space
+     * (which storage's {@code SpaceTenantScope} enters only for one of its managers when deleting
+     * it), so nobody's own files and no household's can be reached this way. Links are deleted,
+     * never followed.
+     *
+     * @return the number of files deleted
+     */
+    int deleteSpaceFiles();
+
+    /**
      * Deletes every file the bound profile kept, for every app - only for a bound profile and never
      * while acting as a household, so nobody else's files can be reached this way. For erasing a
      * person whose account is being deleted. Links are deleted, never followed.

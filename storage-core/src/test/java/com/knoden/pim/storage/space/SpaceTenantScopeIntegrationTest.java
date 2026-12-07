@@ -1,0 +1,456 @@
+package com.knoden.pim.storage.space;
+
+import com.knoden.pim.events.SpaceDirectory;
+import com.knoden.pim.events.SpacePolicy;
+import com.knoden.pim.events.data.Space;
+import com.knoden.pim.events.messages.SpaceMessage;
+import com.knoden.pim.profile.Profile;
+import com.knoden.pim.profile.ProfileContext;
+import com.knoden.pim.profile.ProfileContextPropagatingTaskDecorator;
+import com.knoden.pim.profile.ProfileRoster;
+import com.knoden.pim.storage.config.TenantConfiguration;
+import com.knoden.pim.storage.database.TenantRowPurger;
+import com.knoden.pim.storage.file.DefaultFileStorage;
+import com.knoden.pim.storage.file.FileRefused;
+import com.knoden.pim.storage.file.FileStorage;
+import com.knoden.pim.storage.household.tenanttest.TenantProbeRecord;
+import com.knoden.pim.storage.household.tenanttest.TenantProbeRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Shared spaces (docs/SHARED_SPACES.md), proven against a real Hibernate session (H2) with storage's
+ * production {@link TenantConfiguration}: a space's rows and files are kept apart from personal data,
+ * from households' and from every other space's; only someone on it gets in, a screen keeps them out
+ * whatever else is true, a removal or screen counts from the very next entry, and deleting a space
+ * purges exactly what it kept. Same approach as HouseholdTenantScopeIntegrationTest.
+ */
+@SpringBootTest(classes = SpaceTenantScopeIntegrationTest.TestConfig.class)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:spacetenanttest;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.sql.init.mode=never",
+        "pim.profile.id=fallback-unused"
+})
+class SpaceTenantScopeIntegrationTest {
+
+    /** Who is on this installation, as the edition's roster says; each test adds its own people. */
+    static final Set<String> PEOPLE = ConcurrentHashMap.newKeySet();
+
+    static final Path FILES = createFilesFolder();
+
+    @Autowired
+    private TenantProbeRepository repository;
+
+    @Autowired
+    private SpaceTenantScope scope;
+
+    @Autowired
+    private SpaceDatabaseHandler handler;
+
+    @Autowired
+    private SpaceDirectory directory;
+
+    @Autowired
+    private SpacePersistenceEventService persistence;
+
+    @Autowired
+    private FileStorage files;
+
+    @Autowired
+    private SpaceDataPurger purger;
+
+    @Autowired
+    private TransactionTemplate transactions;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    // Fresh ids per test: the database is shared across this class's tests.
+    private final String alice = person("alice");
+    private final String bob = person("bob");
+    private final String carol = person("carol");
+    private final String admin = person("admin");
+    private UUID matter;
+
+    private static String person(String name) {
+        String id = name + "-" + UUID.randomUUID();
+        PEOPLE.add(id);
+        return id;
+    }
+
+    /** Alice opens a matter (its manager) and puts Bob on it. Carol is on the installation but not on it. */
+    @BeforeEach
+    void aliceAndBobAreOnAMatter() {
+        matter = UUID.randomUUID();
+        assertThat(handler.open(alice, matter, "Smith v. Jones")).isNull();
+        assertThat(handler.addMember(alice, matter, bob, false)).isNull();
+    }
+
+    @AfterEach
+    void clearProfile() {
+        ProfileContext.clear();
+    }
+
+    private List<String> labels() {
+        return repository.findAll().stream().map(TenantProbeRecord::getLabel).sorted().toList();
+    }
+
+    private List<String> matterLabels() {
+        return scope.callAs(matter, this::labels);
+    }
+
+    private void saveInMatter(String label) {
+        scope.runAs(matter, () -> repository.save(TenantProbeRecord.labelled(label)));
+    }
+
+    // ── Isolation ───────────────────────────────────────────────────────────
+
+    @Test
+    void spaceAndPersonalData_neverSeeEachOther() {
+        ProfileContext.set(alice);
+        repository.save(TenantProbeRecord.labelled("alice-personal"));
+        saveInMatter("motion");
+
+        assertThat(labels()).containsExactly("alice-personal");
+        assertThat(matterLabels()).containsExactly("motion");
+    }
+
+    @Test
+    void spaceRows_areStampedWithTheSpaceTenant_notThePerson() {
+        ProfileContext.set(alice);
+        TenantProbeRecord saved = scope.callAs(matter, () -> repository.save(TenantProbeRecord.labelled("motion")));
+
+        assertThat(saved.getProfileId()).isEqualTo("space:" + matter);
+    }
+
+    @Test
+    void twoMembers_shareTheSpace_butNeverEachOthersPersonalRows() {
+        ProfileContext.set(alice);
+        repository.save(TenantProbeRecord.labelled("alice-personal"));
+        saveInMatter("from-alice");
+        ProfileContext.set(bob);
+        repository.save(TenantProbeRecord.labelled("bob-personal"));
+        saveInMatter("from-bob");
+
+        assertThat(matterLabels()).containsExactly("from-alice", "from-bob");
+        assertThat(labels()).containsExactly("bob-personal");
+    }
+
+    @Test
+    void onePersonOnManySpaces_seesEachOnlyInsideIt() {
+        UUID other = UUID.randomUUID();
+        assertThat(handler.open(alice, other, "Estate of Brown")).isNull();
+        ProfileContext.set(alice);
+        saveInMatter("smith-file");
+        scope.runAs(other, () -> repository.save(TenantProbeRecord.labelled("brown-file")));
+
+        assertThat(matterLabels()).containsExactly("smith-file");
+        assertThat(scope.callAs(other, this::labels)).containsExactly("brown-file");
+        assertThat(directory.spacesOf(alice)).extracting(Space::name).containsExactly("Estate of Brown", "Smith v. Jones");
+        assertThat(directory.spacesOf(bob)).extracting(Space::name).containsExactly("Smith v. Jones");
+    }
+
+    @Test
+    void scopeEndsWithItsWork_evenWhenTheWorkThrows() {
+        ProfileContext.set(alice);
+        assertThatThrownBy(() -> scope.runAs(matter, () -> {
+            repository.save(TenantProbeRecord.labelled("motion"));
+            throw new IllegalArgumentException("boom");
+        })).hasMessage("boom");
+
+        repository.save(TenantProbeRecord.labelled("after"));
+        assertThat(labels()).containsExactly("after");
+    }
+
+    @Test
+    void workHandedToAnotherThread_runsAsThePerson_notTheSpace() {
+        ProfileContext.set(alice);
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            scope.runAs(matter, () -> CompletableFuture
+                    .runAsync(() -> repository.save(TenantProbeRecord.labelled("from-listener")),
+                            task -> executor.execute(new ProfileContextPropagatingTaskDecorator().decorate(task)))
+                    .join());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(labels()).containsExactly("from-listener");
+        assertThat(matterLabels()).isEmpty();
+    }
+
+    // ── Who gets in ─────────────────────────────────────────────────────────
+
+    @Test
+    void someoneNotOnIt_isRefused_evenWithTheRightId_andLearnsNothing() {
+        ProfileContext.set(alice);
+        saveInMatter("motion");
+        ProfileContext.set(carol);
+
+        assertThatThrownBy(this::matterLabels).isInstanceOf(SpaceEntryRefused.class);
+        assertThat(directory.space(matter, carol)).isEmpty();
+        assertThat(directory.spacesOf(carol)).isEmpty();
+        assertThat(handler.addMember(carol, matter, carol, true)).isEqualTo(SpaceDatabaseHandler.NOT_ON);
+        assertThat(handler.addMember(carol, UUID.randomUUID(), carol, true)).isEqualTo(SpaceDatabaseHandler.NOT_ON);
+    }
+
+    @Test
+    void aRemovedMember_isRefused_fromTheirNextEntry() {
+        ProfileContext.set(bob);
+        saveInMatter("from-bob");
+        assertThat(handler.removeMember(alice, matter, bob)).isNull();
+
+        assertThatThrownBy(this::matterLabels).isInstanceOf(SpaceEntryRefused.class);
+        ProfileContext.set(alice);
+        assertThat(matterLabels()).containsExactly("from-bob");
+    }
+
+    @Test
+    void aScreen_takesTheMemberOff_atOnce_andKeepsThemOff() {
+        assertThat(handler.screen(admin, matter, bob, "represented the other side")).isNull();
+
+        ProfileContext.set(bob);
+        assertThatThrownBy(this::matterLabels).isInstanceOf(SpaceEntryRefused.class);
+        assertThat(directory.spacesOf(bob)).isEmpty();
+        assertThat(handler.addMember(alice, matter, bob, false)).isEqualTo("they're screened from this space");
+        assertThat(directory.screensOf(matter, admin)).singleElement()
+                .satisfies(s -> assertThat(s.reason()).isEqualTo("represented the other side"));
+        assertThat(directory.screensOf(matter, alice)).as("screens are shown only to who may set them").isEmpty();
+    }
+
+    @Test
+    void aScreen_winsEvenIfAMembershipRowSomehowExists() {
+        assertThat(handler.screen(admin, matter, carol, null)).isNull();
+        // Past every rule: a membership row written straight into the table.
+        jdbc.update("insert into space_member (space_id, profile_id, manager, added_by, added_at) values (?, ?, false, ?, now())",
+                matter, carol, alice);
+
+        ProfileContext.set(carol);
+        assertThatThrownBy(this::matterLabels).isInstanceOf(SpaceEntryRefused.class);
+    }
+
+    @Test
+    void liftingAScreen_doesNotPutThemBack() {
+        assertThat(handler.screen(admin, matter, bob, null)).isNull();
+        assertThat(handler.liftScreen(admin, matter, bob)).isNull();
+
+        assertThat(directory.mayEnter(matter, bob)).isFalse();
+        assertThat(handler.addMember(alice, matter, bob, false)).isNull();
+        assertThat(directory.mayEnter(matter, bob)).isTrue();
+    }
+
+    @Test
+    void onlyWhoThePolicyAllows_maySetOrLiftScreens() {
+        assertThat(handler.screen(alice, matter, carol, null)).isEqualTo("you can't set screens here");
+        assertThat(handler.screen(admin, matter, carol, null)).isNull();
+        assertThat(handler.liftScreen(alice, matter, carol)).isEqualTo("you can't set screens here");
+    }
+
+    @Test
+    void aSpaceNeverLosesItsLastManager() {
+        assertThat(handler.leave(alice, matter)).startsWith("you're its last manager");
+        assertThat(handler.removeMember(alice, matter, alice)).startsWith("you're its last manager");
+        assertThat(handler.addMember(alice, matter, alice, false)).startsWith("it needs at least one manager");
+        assertThat(handler.screen(admin, matter, alice, null)).startsWith("they're its last manager");
+
+        assertThat(handler.addMember(alice, matter, bob, true)).isNull();
+        assertThat(handler.leave(alice, matter)).isNull();
+        assertThat(directory.space(matter, bob).orElseThrow().isManager(bob)).isTrue();
+    }
+
+    @Test
+    void onlyAManager_changesWhoIsOnIt() {
+        assertThat(handler.addMember(bob, matter, carol, false)).isEqualTo("only a manager can do that");
+        assertThat(handler.removeMember(bob, matter, alice)).isEqualTo("only a manager can do that");
+        assertThat(handler.close(bob, matter)).isEqualTo("only a manager can do that");
+        assertThat(handler.leave(bob, matter)).isNull();
+    }
+
+    @Test
+    void onlyPeopleOnTheInstallation_canBeAdded_neverAReservedId() {
+        assertThat(handler.addMember(alice, matter, "stranger", false)).isEqualTo("there's nobody here by that name");
+        PEOPLE.add("space:" + UUID.randomUUID());
+        String reserved = PEOPLE.stream().filter(p -> p.startsWith("space:")).findFirst().orElseThrow();
+        assertThat(handler.addMember(alice, matter, reserved, false)).isEqualTo("there's nobody here by that name");
+    }
+
+    @Test
+    void aProfileIdInTheSpaceNamespace_isNeverUsedAsATenant() {
+        ProfileContext.set("space:" + matter);
+
+        assertThatThrownBy(() -> repository.save(TenantProbeRecord.labelled("sneaky")))
+                .hasStackTraceContaining("reserved tenant namespace");
+    }
+
+    @Test
+    void enteringInsideAnOpenTransaction_isRefused() {
+        ProfileContext.set(alice);
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> saveInMatter("lost")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("before starting a transaction");
+    }
+
+    @Test
+    void closing_keepsEverything_andCanBeUndone() {
+        ProfileContext.set(alice);
+        saveInMatter("motion");
+        assertThat(handler.close(alice, matter)).isNull();
+
+        assertThat(directory.space(matter, bob).orElseThrow().isClosed()).isTrue();
+        assertThat(matterLabels()).containsExactly("motion");
+        assertThat(handler.reopen(alice, matter)).isNull();
+        assertThat(directory.space(matter, bob).orElseThrow().isClosed()).isFalse();
+    }
+
+    // ── Deleting ───────────────────────────────────────────────────────────
+
+    @Test
+    void deleting_needsConfirmation_andAManager() {
+        ProfileContext.set(alice);
+        saveInMatter("motion");
+
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, false));
+        ProfileContext.set(bob);
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, true));
+
+        ProfileContext.set(alice);
+        assertThat(matterLabels()).containsExactly("motion");
+    }
+
+    @Test
+    void deleting_purgesExactlyItsRowsAndFiles() {
+        UUID other = UUID.randomUUID();
+        assertThat(handler.open(alice, other, "Estate of Brown")).isNull();
+        ProfileContext.set(alice);
+        repository.save(TenantProbeRecord.labelled("alice-personal"));
+        files.store("notes", "mine.txt", new byte[]{1});
+        saveInMatter("motion");
+        scope.runAs(matter, () -> files.store("documents", "complaint.pdf", new byte[]{2}));
+        scope.runAs(other, () -> repository.save(TenantProbeRecord.labelled("brown-file")));
+        scope.runAs(other, () -> files.store("documents", "will.pdf", new byte[]{3}));
+
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, true));
+
+        assertThat(jdbc.queryForObject("select count(*) from tenant_probe where profile_id = ?", Integer.class,
+                "space:" + matter)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from tenant_probe_tags t join tenant_probe p on p.id = t.probe_id "
+                + "where p.profile_id = ?", Integer.class, "space:" + matter)).isZero();
+        assertThat(FILES.resolve("space-" + matter)).doesNotExist();
+        assertThat(jdbc.queryForObject("select count(*) from space_member where space_id = ?", Integer.class, matter)).isZero();
+        assertThat(directory.spacesOf(bob)).isEmpty();
+        assertThat(labels()).containsExactly("alice-personal");
+        assertThat(files.read("notes", "mine.txt")).containsExactly(1);
+        assertThat(scope.callAs(other, this::labels)).containsExactly("brown-file");
+        assertThat(scope.callAs(other, () -> files.read("documents", "will.pdf"))).containsExactly(3);
+    }
+
+    @Test
+    void aSealedSpace_isClosedToEveryone_untilTheDeleteIsFinished() {
+        assertThat(handler.sealForDeletion(alice, matter)).isNull();
+
+        ProfileContext.set(alice);
+        assertThatThrownBy(this::matterLabels).isInstanceOf(SpaceEntryRefused.class);
+        assertThat(directory.spacesOf(bob)).isEmpty();
+        assertThat(handler.addMember(alice, matter, carol, false)).isEqualTo(SpaceDatabaseHandler.NOT_ON);
+
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, true));
+        assertThat(jdbc.queryForObject("select count(*) from space where id = ?", Integer.class, matter)).isZero();
+    }
+
+    @Test
+    void purging_isRefused_untilAManagerConfirmedDeleting_andToAnyoneButAManager() {
+        ProfileContext.set(alice);
+        saveInMatter("motion");
+
+        assertThatThrownBy(() -> purger.purge(matter)).isInstanceOf(SpaceEntryRefused.class);
+        assertThat(handler.sealForDeletion(alice, matter)).isNull();
+        ProfileContext.set(bob);
+        assertThatThrownBy(() -> purger.purge(matter)).isInstanceOf(SpaceEntryRefused.class);
+        assertThat(jdbc.queryForObject("select count(*) from tenant_probe where profile_id = ?", Integer.class,
+                "space:" + matter)).isOne();
+    }
+
+    @Test
+    void spaceFiles_canOnlyBeClearedAsASpace() {
+        ProfileContext.set(alice);
+        files.store("notes", "mine.txt", new byte[]{1});
+
+        assertThatThrownBy(() -> files.deleteSpaceFiles()).isInstanceOf(FileRefused.class);
+        assertThat(files.read("notes", "mine.txt")).containsExactly(1);
+        assertThatThrownBy(() -> scope.callAs(matter, () -> files.deleteHouseholdFiles())).isInstanceOf(FileRefused.class);
+    }
+
+    @Test
+    void anErasedAccount_isOffEverySpace_butStaysScreened() {
+        assertThat(handler.screen(admin, matter, carol, null)).isNull();
+        handler.forget(bob);
+        handler.forget(carol);
+
+        assertThat(directory.mayEnter(matter, bob)).isFalse();
+        assertThat(directory.screensOf(matter, admin)).extracting(s -> s.profileId()).containsExactly(carol);
+    }
+
+    // -------------------------------------------------------------------------
+
+    private static Path createFilesFolder() {
+        try {
+            return Files.createTempDirectory("space-files");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @SpringBootApplication(scanBasePackages = {"com.knoden.pim.storage.space", "com.knoden.pim.profile"})
+    @EntityScan(basePackages = {"com.knoden.pim.storage.space", "com.knoden.pim.storage.household.tenanttest"})
+    @EnableJpaRepositories(basePackages = {"com.knoden.pim.storage.space", "com.knoden.pim.storage.household.tenanttest"})
+    @Import({TenantConfiguration.class, TenantRowPurger.class})
+    static class TestConfig {
+
+        @Bean
+        DefaultFileStorage fileStorage(com.knoden.pim.profile.CurrentProfile currentProfile) throws IOException {
+            return new DefaultFileStorage(FILES.toString(), 1024 * 1024, currentProfile);
+        }
+
+        @Bean
+        ProfileRoster roster() {
+            return () -> PEOPLE.stream().map(id -> new Profile(id, id)).toList();
+        }
+
+        /** Like a law firm: only its administrators set screens. */
+        @Bean
+        SpacePolicy policy() {
+            return new SpacePolicy() {
+                @Override
+                public boolean mayScreen(String profileId) {
+                    return profileId.startsWith("admin-");
+                }
+            };
+        }
+    }
+}

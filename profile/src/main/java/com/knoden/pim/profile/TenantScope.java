@@ -17,9 +17,13 @@ import java.util.function.Supplier;
  * (unlike ProfileContext's task decorator): a scope covers one explicit piece of work, never every
  * listener reacting to an event published from inside it.
  * <p>
- * Entry takes a household id, not a raw tenant string, so a scope can only ever target a
- * household tenant - never another person's profile. Callers don't use this directly: storage's
- * {@code HouseholdTenantScope} wraps it with the checks that must precede entry.
+ * Entry takes a household or space id, not a raw tenant string, so a scope can only ever target a
+ * shared tenant - never another person's profile. Callers don't use this directly: storage's
+ * {@code HouseholdTenantScope} and {@code SpaceTenantScope} wrap it with the checks that must
+ * precede entry.
+ * <p>
+ * Spaces (docs/SHARED_SPACES.md) are the second kind of shared tenant: many per person, each with
+ * its own members (a law firm's matters). They use the same seam, under {@code space:<uuid>}.
  */
 public final class TenantScope {
 
@@ -40,6 +44,17 @@ public final class TenantScope {
         return tenantId != null && tenantId.startsWith(HOUSEHOLD_TENANT_PREFIX);
     }
 
+    /** Reserved namespace for space tenant ids; refused as a profile id like the household one. */
+    public static final String SPACE_TENANT_PREFIX = "space:";
+
+    public static String spaceTenantId(UUID spaceId) {
+        return SPACE_TENANT_PREFIX + Objects.requireNonNull(spaceId, "spaceId");
+    }
+
+    public static boolean isSpaceTenantId(String tenantId) {
+        return tenantId != null && tenantId.startsWith(SPACE_TENANT_PREFIX);
+    }
+
     /** Reserved namespace for tenants that belong to no user. */
     public static final String SYSTEM_TENANT_PREFIX = "system:";
 
@@ -50,22 +65,44 @@ public final class TenantScope {
      */
     public static final String UNBOUND_TENANT_ID = SYSTEM_TENANT_PREFIX + "unbound";
 
-    /** Whether {@code id} is in a namespace no profile may use: household or system tenants. */
+    /** Whether {@code id} is in a namespace no profile may use: household, space or system tenants. */
     public static boolean isReservedTenantId(String id) {
-        return isHouseholdTenantId(id) || (id != null && id.startsWith(SYSTEM_TENANT_PREFIX));
+        return isHouseholdTenantId(id) || isSpaceTenantId(id) || (id != null && id.startsWith(SYSTEM_TENANT_PREFIX));
     }
 
-    /** The household tenant this thread is currently acting as, if any. */
+    /** The shared tenant (household or space) this thread is currently acting as, if any. */
     public static Optional<String> active() {
         return Optional.ofNullable(ACTIVE.get());
     }
 
     /** Runs {@code work} as the household, restoring the previous state afterwards (even on an
-     * exception). Re-entering the same household is a harmless no-op; entering a DIFFERENT
-     * household from inside one throws - that's never intended, and silently switching would mix
-     * two households' data in one operation. */
+     * exception). Re-entering the same household is a harmless no-op; entering a DIFFERENT shared
+     * tenant from inside one throws - that's never intended, and silently switching would mix two
+     * tenants' data in one operation. */
     public static <T> T callAs(UUID householdId, Supplier<T> work) {
-        String tenantId = householdTenantId(householdId);
+        return enter(householdTenantId(householdId), work);
+    }
+
+    public static void runAs(UUID householdId, Runnable work) {
+        callAs(householdId, () -> {
+            work.run();
+            return null;
+        });
+    }
+
+    /** As {@link #callAs}, for a space: the same rules, under the space's tenant id. */
+    public static <T> T callAsSpace(UUID spaceId, Supplier<T> work) {
+        return enter(spaceTenantId(spaceId), work);
+    }
+
+    public static void runAsSpace(UUID spaceId, Runnable work) {
+        callAsSpace(spaceId, () -> {
+            work.run();
+            return null;
+        });
+    }
+
+    private static <T> T enter(String tenantId, Supplier<T> work) {
         String previous = ACTIVE.get();
         if (previous != null && !previous.equals(tenantId)) {
             throw new IllegalStateException("Already acting as " + previous + " - can't enter " + tenantId + " inside it");
@@ -78,12 +115,5 @@ public final class TenantScope {
                 ACTIVE.remove();
             }
         }
-    }
-
-    public static void runAs(UUID householdId, Runnable work) {
-        callAs(householdId, () -> {
-            work.run();
-            return null;
-        });
     }
 }
