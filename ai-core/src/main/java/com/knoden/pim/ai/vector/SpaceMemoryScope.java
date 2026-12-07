@@ -66,6 +66,12 @@ public class SpaceMemoryScope {
         TenantScope.runAsSpace(spaceId, work);
     }
 
+    /** Whether the space no longer exists (deleted, or never was); never true without spaces. */
+    public boolean isGone(UUID spaceId) {
+        SpaceDirectory spaces = directory.getIfAvailable();
+        return spaces != null && spaceId != null && spaces.isGone(spaceId);
+    }
+
     /** Someone asked for a space's memory they may not have; the message is for logs only. */
     public static class SpaceMemoryRefused extends IllegalStateException {
 

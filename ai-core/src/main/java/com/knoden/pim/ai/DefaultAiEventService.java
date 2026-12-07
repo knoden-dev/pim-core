@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -295,6 +296,13 @@ public class DefaultAiEventService extends BaseEventService {
                     }
                 }
             });
+            // A write still under way when the space was deleted (embedding takes a while) can reach
+            // the store after the deletion's forget ran: now that it is down, forget again.
+            boolean wrote = inSpace.message() instanceof MemoryMessage.Remember
+                    || inSpace.message() instanceof MemoryMessage.CatchUp;
+            if (wrote && spaceMemory.isGone(inSpace.spaceId())) {
+                forgetDeletedSpace(inSpace.spaceId());
+            }
         } catch (SpaceMemoryScope.SpaceMemoryRefused e) {
             log.warn("[Messenger] Dropped a memory message for a space: {}", e.getMessage());
         }
@@ -304,12 +312,16 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onSpaceDeleted(SpaceMessage.Deleted deleted) {
         if (!isActive()) return;
+        forgetDeletedSpace(deleted.spaceId());
+    }
+
+    private void forgetDeletedSpace(UUID spaceId) {
         try {
-            spaceMemory.runAsDeleted(deleted.spaceId(), appMemoryService::forgetEverything);
-            log.info("[Messenger] Forgot the memory of deleted space {}", deleted.spaceId());
+            spaceMemory.runAsDeleted(spaceId, appMemoryService::forgetEverything);
+            log.info("[Messenger] Forgot the memory of deleted space {}", spaceId);
         } catch (RuntimeException e) {
             // Left behind under a tenant nobody can enter any more: unreachable, not exposed.
-            log.error("[Messenger] Couldn't forget the memory of deleted space {} ({})", deleted.spaceId(),
+            log.error("[Messenger] Couldn't forget the memory of deleted space {} ({})", spaceId,
                     e.getClass().getSimpleName());
         }
     }
