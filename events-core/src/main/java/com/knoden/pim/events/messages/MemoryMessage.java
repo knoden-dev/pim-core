@@ -2,6 +2,7 @@ package com.knoden.pim.events.messages;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * The assistant's long-term memory of an app's records, for apps that aren't the AI module. What
@@ -20,11 +21,15 @@ import java.util.List;
  * read nor remove another's. Apps never depend on the AI stack; without an AI module, or an edition
  * without a vector store, nothing answers and nothing is kept.
  * <p>
+ * Inside a shared space (docs/SHARED_SPACES.md, a law firm's matter) an app wraps the message in
+ * {@link InSpace}: the record is then the space's, kept and recalled only there, and never enters the
+ * person's own memory, so someone later taken off the space keeps nothing of it.
+ * <p>
  * Server-side only: none is client-sendable.
  */
 public sealed interface MemoryMessage extends EventMessage
         permits MemoryMessage.Remember, MemoryMessage.Forget, MemoryMessage.CatchUpCheck,
-                MemoryMessage.CatchUpWanted, MemoryMessage.CatchUp {
+                MemoryMessage.CatchUpWanted, MemoryMessage.CatchUp, MemoryMessage.InSpace {
 
     /**
      * Remember {@code text} as the record {@code key} of {@code source}, replacing an earlier one.
@@ -81,6 +86,22 @@ public sealed interface MemoryMessage extends EventMessage
         /** A record about no day in particular. */
         public Record(String key, String text) {
             this(key, text, null, null);
+        }
+    }
+
+    /**
+     * {@code message} for the shared space {@code spaceId} rather than the acting person: kept under
+     * the space, recalled only for work in it. The AI module first checks that the acting person may
+     * enter the space now ({@code SpaceDirectory#mayEnter}) and drops the message if not. A catch-up
+     * check is answered in kind: {@code InSpace(spaceId, CatchUpWanted)}.
+     */
+    record InSpace(UUID spaceId, MemoryMessage message) implements MemoryMessage {
+        public InSpace {
+            java.util.Objects.requireNonNull(spaceId, "spaceId");
+            if (!(message instanceof Remember || message instanceof Forget || message instanceof CatchUpCheck
+                    || message instanceof CatchUp || message instanceof CatchUpWanted)) {
+                throw new IllegalArgumentException("Not a message a space's memory takes: " + message);
+            }
         }
     }
 }

@@ -13,7 +13,7 @@ import java.util.UUID;
  * client-sendable.
  */
 public sealed interface SpaceMessage extends EventMessage
-        permits SpaceMessage.SpaceCommand, SpaceMessage.SpaceChanged {
+        permits SpaceMessage.SpaceCommand, SpaceMessage.SpaceChanged, SpaceMessage.Deleted {
 
     /** A change for storage to apply, answered by exactly one {@link SpaceChanged}. */
     sealed interface SpaceCommand extends SpaceMessage
@@ -65,4 +65,11 @@ public sealed interface SpaceMessage extends EventMessage
             return rejection == null;
         }
     }
+
+    /**
+     * Broadcast once a space is deleted, for modules that keep something of it outside storage's
+     * tables (the AI module its memory) to drop it. They check with
+     * {@code SpaceDirectory#isGone} first, so this never empties a space that still exists.
+     */
+    record Deleted(UUID spaceId) implements SpaceMessage {}
 }

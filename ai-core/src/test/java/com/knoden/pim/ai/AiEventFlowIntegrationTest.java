@@ -68,7 +68,7 @@ class AiEventFlowIntegrationTest {
         lenient().when(environment.getProperty(anyString())).thenReturn(null);
 
         conversationSkillGate = new ConversationSkillGate(() -> "alice");
-        aiEventService = new DefaultAiEventService(eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
+        aiEventService = new DefaultAiEventService(eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService, savedMemoryRecall, spaceMemoryScope());
     }
 
     @Test
@@ -205,7 +205,7 @@ class AiEventFlowIntegrationTest {
     void anEditionCanNameItsOwnEngineInTheUnreachableReply() {
         when(environment.getProperty("pim.ai.unreachable-reply")).thenReturn("Start Ollama, then try again.");
         DefaultAiEventService service = new DefaultAiEventService(
-                eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
+                eventPublisher, environment, aiService, conversationSkillGate, aislSkillAdapter, appMemoryService, savedMemoryRecall, spaceMemoryScope());
         when(aiService.processQuery(conversationId, "hello", null))
                 .thenThrow(new IllegalStateException(new UnknownHostException("ollama")));
 
@@ -238,7 +238,7 @@ class AiEventFlowIntegrationTest {
     void configuredDefaultPersonaAppliesWhenNoCommandIssued() {
         when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
         ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
-        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService, savedMemoryRecall, spaceMemoryScope());
         when(aiService.processQuery(conversationId, "Hello", null)).thenReturn("Let's dig into that...");
 
         service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "Hello"));
@@ -250,7 +250,7 @@ class AiEventFlowIntegrationTest {
     void personaCommandOverridesConfiguredDefault() {
         when(environment.getProperty("pim.ai.conversation.persona")).thenReturn("a gardener");
         ConversationSkillGate gate = new ConversationSkillGate(() -> "alice");
-        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService, savedMemoryRecall);
+        DefaultAiEventService service = new DefaultAiEventService(eventPublisher, environment, aiService, gate, aislSkillAdapter, appMemoryService, savedMemoryRecall, spaceMemoryScope());
 
         service.onAiMessageSubmit(new AiMessage.Submit(conversationId, "/persona a historian"));
 
@@ -421,5 +421,12 @@ class AiEventFlowIntegrationTest {
 
         verify(eventPublisher).publishEvent(new com.knoden.pim.events.messages.ProfileMessage.Erased(
                 correlation, "bob", com.knoden.pim.events.messages.ProfileMessage.Erased.MEMORY, "IllegalStateException"));
+    }
+
+    /** No spaces in this edition: nobody gets into one. */
+    private static com.knoden.pim.ai.vector.SpaceMemoryScope spaceMemoryScope() {
+        return new com.knoden.pim.ai.vector.SpaceMemoryScope(
+                new org.springframework.beans.factory.support.StaticListableBeanFactory()
+                        .getBeanProvider(com.knoden.pim.events.SpaceDirectory.class), () -> "alice");
     }
 }

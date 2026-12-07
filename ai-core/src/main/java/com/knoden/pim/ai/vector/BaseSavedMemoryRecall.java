@@ -44,7 +44,7 @@ public abstract class BaseSavedMemoryRecall implements SavedMemoryRecall {
                 .topK(LIMIT)
                 .similarityThreshold(SIMILARITY_THRESHOLD)
                 .filterExpression(filter.and(
-                        filter.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId()),
+                        filter.eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile)),
                         filter.ne(MemoryDocument.FIELD_TYPE, MemoryDocument.MemoryType.MEMORY_MARKER.name())).build())
                 .build());
         if (found == null) {

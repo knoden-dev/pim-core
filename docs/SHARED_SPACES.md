@@ -1,6 +1,6 @@
 # Shared spaces - design
 
-> **Status: phase 1 done 2026-12-07** (tenant seam, membership, screens, purge; not released). First user: Knoden's law-firm product
+> **Status: phases 1 and 2 done 2026-12-07** (tenant seam, membership, screens, purge; memory kept per space; not released). First user: Knoden's law-firm product
 > (pim-law, private), where a space is a **matter** and the walls between matters are an ethical
 > requirement. PIM Multiuser can use the same thing for team spaces later.
 
@@ -112,8 +112,28 @@ Households are left exactly as they are.
    deleting checks in `mayEnter`, the entry check, the no-transaction check, the reserved `space:`
    prefix, a screen removing the member, last-manager on leave, erasure forgetting spaces, and the
    purge entry's sealed and manager checks.
-2. **Memory (rule 6).** Space-keyed remember/recall, refused for non-members; a test that a
-   removed member's recall returns nothing from the space.
+2. **DONE (2026-12-07) - Memory (rule 6).**
+   - **One owner rule** (`ai.vector.MemoryOwner`): inside a space scope every store, recall and
+     delete is the space's (`space:<uuid>` as the memory's owner, ids derived from it); otherwise
+     the person's, as before. A household scope doesn't change it.
+   - **Apps wrap messages** in `MemoryMessage.InSpace(spaceId, Remember | Forget | CatchUpCheck |
+     CatchUp)`; the AI module enters `SpaceMemoryScope` (the same `SpaceDirectory.mayEnter` check,
+     read at each message) and drops the message if refused, never falling back to the person's own
+     memory. A catch-up check is answered `InSpace(spaceId, CatchUpWanted)`.
+   - **Skills:** `SkillMessage.InvokeInSpace(spaceId, invoke)` runs the whole skill as the space, so
+     its `saved` memories are the space's only; refused with a reply saying so.
+   - **Deleting:** storage broadcasts `SpaceMessage.Deleted` after a delete; the AI module forgets
+     that space's memory, only once `SpaceDirectory.isGone` says it no longer exists.
+   - **Moving a person's memory** (`MemoryPorter`) is refused inside any space or household scope.
+   - Not yet: general chat (`AiMessage.Submit`) has no space form; outside a space it never searches
+     one. A matter's own chat comes with pim-law.
+   Proven by `SpaceMemoryIsolationTest` (12 cases on Spring AI's `SimpleVectorStore`, which really
+   filters, with the real memory services and Messenger): kept apart from the person's own memory
+   and from other spaces, shared by everyone on the space, refused to someone not on it, nothing
+   reachable or left behind after a removal, forget and catch-up kept per space, a space skill given
+   the space's memories and not the person's, a deleted space's memory gone and a live one's kept.
+   Seven guards mutation-checked, each caught. Storage: a delete announces `Deleted` and `isGone`
+   turns true only then.
 3. **Audit events (rule 9)** and pim-server's listener.
 4. **Release** pim-core (minor version: new API) and pim-server, then pim-law builds matters on it.
 

@@ -129,7 +129,7 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
 
     @Override
     public void forgetEverything() {
-        String claimsOfProfile = currentProfile.profileId() + "\u0000";
+        String claimsOfProfile = MemoryOwner.of(currentProfile) + "\u0000";
         claims.keySet().removeIf(claim -> claim.startsWith(claimsOfProfile));
         VectorStoreService store = vectorStoreService.getIfAvailable();
         if (store != null) {
@@ -165,11 +165,11 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
     }
 
     private String claimKey(String source, int version) {
-        return currentProfile.profileId() + "\u0000" + caughtUp(source, version);
+        return MemoryOwner.of(currentProfile) + "\u0000" + caughtUp(source, version);
     }
 
     private String nameUuid(String kind, String source, String key) {
-        String name = kind + "\u0000" + currentProfile.profileId() + "\u0000" + source + "\u0000" + key;
+        String name = kind + "\u0000" + MemoryOwner.of(currentProfile) + "\u0000" + source + "\u0000" + key;
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
     }
 

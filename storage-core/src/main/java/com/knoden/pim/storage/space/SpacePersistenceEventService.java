@@ -100,6 +100,9 @@ public class SpacePersistenceEventService extends BaseEventService {
             }
         }
         answer(action.correlationId(), spaceId, rejection);
+        if (rejection == null) {
+            send(new SpaceMessage.Deleted(spaceId));
+        }
     }
 
     private void answer(UUID correlationId, UUID spaceId, String rejection) {
