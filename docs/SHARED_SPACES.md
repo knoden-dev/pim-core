@@ -1,6 +1,6 @@
 # Shared spaces - design
 
-> **Status: phases 1 and 2 done 2026-12-07** (tenant seam, membership, screens, purge; memory kept per space; not released). First user: Knoden's law-firm product
+> **Status: phases 1-3 done 2026-12-07** (tenant seam, membership, screens, purge; memory kept per space; audit and read-only closed spaces; not released). First user: Knoden's law-firm product
 > (pim-law, private), where a space is a **matter** and the walls between matters are an ethical
 > requirement. PIM Multiuser can use the same thing for team spaces later.
 
@@ -134,13 +134,31 @@ Households are left exactly as they are.
    the space's memories and not the person's, a deleted space's memory gone and a live one's kept.
    Seven guards mutation-checked, each caught. Storage: a delete announces `Deleted` and `isGone`
    turns true only then.
-3. **Audit events (rule 9)** and pim-server's listener.
+3. **DONE (2026-12-07) - Audit (rule 9) and read-only closed spaces (rule 8).**
+   - **`SpaceAuditObserver`** (events-core), called the way `ConversationSaveObserver` is: every
+     change from `SpaceDatabaseHandler` inside the transaction applying it (an observer that throws
+     undoes the change), and every refusal: a change refused, an entry refused (`SpaceTenantScope`,
+     `SpaceMemoryScope`), a write into a closed space, an account erased off its spaces. Entries
+     carry action, actor, space id, subject, applied and a short detail; never the space's name or a
+     screen's reason. A refused change commits its entry (the transaction commits with nothing
+     changed). pim-server's `AuditingSpaceAuditObserver` writes them to the hash-chained log as
+     `space.<action>` (`space.add_member`, `space.entry`, ...), DENIED for refusals.
+   - **Closed spaces are read-only in storage:** `ClosedSpaceWriteGuard`, the session factory's
+     interceptor (registered by `TenantConfiguration`, which refuses to start if an edition set its
+     own), refuses every insert, update, delete and collection change flushed while acting in a
+     closed space, and in a space it can't find. A space being deleted can still be purged. Bulk
+     JPQL/SQL updates don't pass an interceptor; nothing in a space uses them.
+   Proven by `SpaceTenantScopeIntegrationTest` (8 more cases: changes and refusals audited with ids
+   only, a change whose entry can't be stored doesn't happen, refused entry audited, open and
+   delete audited, erasure audited, a closed space readable but every kind of write refused and
+   audited, reopening allows writes, a closed space can still be deleted), `SpaceMemoryIsolationTest`
+   (memory refusals audited) and pim-server's `AuditingSpaceAuditObserverTest` (4). Eight guards
+   mutation-checked, each caught.
 4. **Release** pim-core (minor version: new API) and pim-server, then pim-law builds matters on it.
 
 ## Open questions
 
-- **Closing**: is read-only enforced in storage (every write refused in a closed space) or only in
-  the app? Storage is stronger; it needs a write check on the tenant, which nothing does today.
+- ~~**Closing**~~: decided 2026-12-07, enforced in storage (phase 3).
 - **Moving a person's data** (`.pim-export`): a space's data stays with the space, like a
   household's. Exporting a whole space (a matter handed to another firm) is a later feature.
 - **Documents per matter**: pim-documents keeps documents per person; it needs to accept a

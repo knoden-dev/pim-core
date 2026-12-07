@@ -1,5 +1,6 @@
 package com.knoden.pim.storage.space;
 
+import com.knoden.pim.events.SpaceAuditObserver;
 import com.knoden.pim.events.SpaceDirectory;
 import com.knoden.pim.profile.CurrentProfile;
 import com.knoden.pim.profile.TenantScope;
@@ -28,22 +29,46 @@ public class SpaceTenantScope {
     private final SpaceRepository spaces;
     private final SpaceMemberRepository members;
     private final CurrentProfile currentProfile;
+    private final SpaceAudit audit;
 
     public SpaceTenantScope(SpaceDirectory directory, SpaceRepository spaces, SpaceMemberRepository members,
-                            CurrentProfile currentProfile) {
+                            CurrentProfile currentProfile, SpaceAudit audit) {
         this.directory = directory;
         this.spaces = spaces;
         this.members = members;
         this.currentProfile = currentProfile;
+        this.audit = audit;
     }
 
+    /**
+     * Runs {@code work} as the space. A refused entry, and a write the work tried in a closed space
+     * ({@link ClosedSpaceWriteGuard}, whose transaction has rolled back by the time it arrives here),
+     * are audited before the exception goes on.
+     */
     public <T> T callAs(UUID spaceId, Supplier<T> work) {
         requireNoTransaction();
         String profileId = currentProfile.profileId();
         if (!directory.mayEnter(spaceId, profileId)) {
+            audit.record(SpaceAuditObserver.Action.ENTRY, profileId, spaceId, null, "refused", null);
             throw new SpaceEntryRefused(profileId, spaceId);
         }
-        return TenantScope.callAsSpace(spaceId, work);
+        try {
+            return TenantScope.callAsSpace(spaceId, work);
+        } catch (RuntimeException e) {
+            if (closedWrite(e)) {
+                audit.record(SpaceAuditObserver.Action.WRITE_CLOSED, profileId, spaceId, null, "refused", null);
+            }
+            throw e;
+        }
+    }
+
+    private static boolean closedWrite(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ClosedSpaceWriteGuard.ClosedSpaceWriteRefused) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void runAs(UUID spaceId, Runnable work) {

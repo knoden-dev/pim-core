@@ -1,5 +1,6 @@
 package com.knoden.pim.storage.space;
 
+import com.knoden.pim.events.SpaceAuditObserver.Action;
 import com.knoden.pim.events.SpacePolicy;
 import com.knoden.pim.profile.Profile;
 import com.knoden.pim.profile.ProfileRoster;
@@ -41,17 +42,77 @@ public class SpaceDatabaseHandler {
     private final SpaceScreenRepository screens;
     private final ObjectProvider<SpacePolicy> policy;
     private final ObjectProvider<ProfileRoster> roster;
+    private final SpaceAudit audit;
 
     public SpaceDatabaseHandler(SpaceRepository spaces, SpaceMemberRepository members, SpaceScreenRepository screens,
-                                ObjectProvider<SpacePolicy> policy, ObjectProvider<ProfileRoster> roster) {
+                                ObjectProvider<SpacePolicy> policy, ObjectProvider<ProfileRoster> roster,
+                                SpaceAudit audit) {
         this.spaces = spaces;
         this.members = members;
         this.screens = screens;
         this.policy = policy;
         this.roster = roster;
+        this.audit = audit;
     }
 
+    // ── Changes, each audited in its own transaction (SpaceAuditObserver) ────
+
     public String open(String actor, UUID spaceId, String name) {
+        return audited(Action.OPEN, actor, spaceId, null, null, applyOpen(actor, spaceId, name));
+    }
+
+    /** Adds someone, or changes whether they manage it if they're on it already. */
+    public String addMember(String actor, UUID spaceId, String profileId, boolean manager) {
+        return audited(Action.ADD_MEMBER, actor, spaceId, profileId, manager ? "manager" : "member",
+                applyAddMember(actor, spaceId, profileId, manager));
+    }
+
+    public String removeMember(String actor, UUID spaceId, String profileId) {
+        return audited(Action.REMOVE_MEMBER, actor, spaceId, profileId, null, applyRemoveMember(actor, spaceId, profileId));
+    }
+
+    public String leave(String actor, UUID spaceId) {
+        return audited(Action.LEAVE, actor, spaceId, null, null, applyLeave(actor, spaceId));
+    }
+
+    /** Screens {@code profileId}, taking them off the space in the same transaction. The reason is kept
+     * with the screen, never put in the audit entry. */
+    public String screen(String actor, UUID spaceId, String profileId, String reason) {
+        return audited(Action.SCREEN, actor, spaceId, profileId, null, applyScreen(actor, spaceId, profileId, reason));
+    }
+
+    /** Lifts a screen; it doesn't put them back on the space. */
+    public String liftScreen(String actor, UUID spaceId, String profileId) {
+        return audited(Action.LIFT_SCREEN, actor, spaceId, profileId, null, applyLiftScreen(actor, spaceId, profileId));
+    }
+
+    public String close(String actor, UUID spaceId) {
+        return audited(Action.CLOSE, actor, spaceId, null, null, applyClose(actor, spaceId));
+    }
+
+    public String reopen(String actor, UUID spaceId) {
+        return audited(Action.REOPEN, actor, spaceId, null, null, applyReopen(actor, spaceId));
+    }
+
+    /** First step of deleting: from now on nobody enters the space except to purge it. Repeating it on
+     * a space already sealed is allowed, so an interrupted delete can be finished. Audited only when
+     * refused; the delete is audited once it is done ({@link #deleteSealed}). */
+    public String sealForDeletion(String actor, UUID spaceId) {
+        String rejection = applySeal(actor, spaceId);
+        return rejection == null ? null : audited(Action.DELETE, actor, spaceId, null, "seal", rejection);
+    }
+
+    /** Last step of deleting, after {@link SpaceDataPurger}: the membership, the screens and the space itself. */
+    public String deleteSealed(String actor, UUID spaceId) {
+        return audited(Action.DELETE, actor, spaceId, null, null, applyDeleteSealed(actor, spaceId));
+    }
+
+    private String audited(Action action, String actor, UUID spaceId, String subject, String detail, String rejection) {
+        audit.record(action, actor, spaceId, subject, rejection, detail);
+        return rejection;
+    }
+
+    private String applyOpen(String actor, UUID spaceId, String name) {
         if (!policy().mayOpen(actor)) {
             return "you can't open spaces here";
         }
@@ -67,8 +128,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    /** Adds someone, or changes whether they manage it if they're on it already. */
-    public String addMember(String actor, UUID spaceId, String profileId, boolean manager) {
+    private String applyAddMember(String actor, UUID spaceId, String profileId, boolean manager) {
         Optional<SpaceRecord> space = managedLive(actor, spaceId);
         if (space.isEmpty()) {
             return managerRefusal(actor, spaceId);
@@ -95,9 +155,9 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    public String removeMember(String actor, UUID spaceId, String profileId) {
+    private String applyRemoveMember(String actor, UUID spaceId, String profileId) {
         if (actor.equals(profileId)) {
-            return leave(actor, spaceId);
+            return applyLeave(actor, spaceId);
         }
         if (managedLive(actor, spaceId).isEmpty()) {
             return managerRefusal(actor, spaceId);
@@ -113,7 +173,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    public String leave(String actor, UUID spaceId) {
+    private String applyLeave(String actor, UUID spaceId) {
         Optional<SpaceRecord> space = spaces.lockById(spaceId).filter(s -> s.getDeletingSince() == null);
         Optional<SpaceMemberRecord> member = members.findBySpaceIdAndProfileId(spaceId, actor);
         if (space.isEmpty() || member.isEmpty()) {
@@ -126,8 +186,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    /** Screens {@code profileId}, taking them off the space in the same transaction. */
-    public String screen(String actor, UUID spaceId, String profileId, String reason) {
+    private String applyScreen(String actor, UUID spaceId, String profileId, String reason) {
         if (!policy().mayScreen(actor)) {
             return "you can't set screens here";
         }
@@ -156,8 +215,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    /** Lifts a screen; it doesn't put them back on the space. */
-    public String liftScreen(String actor, UUID spaceId, String profileId) {
+    private String applyLiftScreen(String actor, UUID spaceId, String profileId) {
         if (!policy().mayScreen(actor)) {
             return "you can't set screens here";
         }
@@ -172,7 +230,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    public String close(String actor, UUID spaceId) {
+    private String applyClose(String actor, UUID spaceId) {
         Optional<SpaceRecord> space = managedLive(actor, spaceId);
         if (space.isEmpty()) {
             return managerRefusal(actor, spaceId);
@@ -184,7 +242,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    public String reopen(String actor, UUID spaceId) {
+    private String applyReopen(String actor, UUID spaceId) {
         Optional<SpaceRecord> space = managedLive(actor, spaceId);
         if (space.isEmpty()) {
             return managerRefusal(actor, spaceId);
@@ -196,9 +254,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    /** First step of deleting: from now on nobody enters the space except to purge it. Repeating it on
-     * a space already sealed is allowed, so an interrupted delete can be finished. */
-    public String sealForDeletion(String actor, UUID spaceId) {
+    private String applySeal(String actor, UUID spaceId) {
         Optional<SpaceRecord> space = spaces.lockById(spaceId);
         boolean manager = members.findBySpaceIdAndProfileId(spaceId, actor).map(SpaceMemberRecord::isManager).orElse(false);
         if (space.isEmpty() || !manager) {
@@ -211,8 +267,7 @@ public class SpaceDatabaseHandler {
         return null;
     }
 
-    /** Last step of deleting, after {@link SpaceDataPurger}: the membership, the screens and the space itself. */
-    public String deleteSealed(String actor, UUID spaceId) {
+    private String applyDeleteSealed(String actor, UUID spaceId) {
         Optional<SpaceRecord> space = spaces.lockById(spaceId);
         boolean manager = members.findBySpaceIdAndProfileId(spaceId, actor).map(SpaceMemberRecord::isManager).orElse(false);
         if (space.isEmpty() || !manager || space.get().getDeletingSince() == null) {
@@ -231,6 +286,7 @@ public class SpaceDatabaseHandler {
      */
     public void forget(String profileId) {
         members.deleteByProfileId(profileId);
+        audit.record(Action.ACCOUNT_ERASED, profileId, null, profileId, null, null);
     }
 
     // ── Rules shared by the changes ─────────────────────────────────────────

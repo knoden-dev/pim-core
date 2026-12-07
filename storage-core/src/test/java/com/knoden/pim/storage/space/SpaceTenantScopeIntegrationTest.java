@@ -1,5 +1,7 @@
 package com.knoden.pim.storage.space;
 
+import com.knoden.pim.events.SpaceAuditObserver;
+import com.knoden.pim.events.SpaceAuditObserver.Action;
 import com.knoden.pim.events.SpaceDirectory;
 import com.knoden.pim.events.SpacePolicy;
 import com.knoden.pim.events.data.Space;
@@ -68,6 +70,10 @@ class SpaceTenantScopeIntegrationTest {
 
     static final Path FILES = createFilesFolder();
 
+    /** What the edition's audit log was told, in order; {@code failNext} makes the next entry fail to store. */
+    static final List<SpaceAuditObserver.Entry> AUDITED = new java.util.concurrent.CopyOnWriteArrayList<>();
+    static final java.util.concurrent.atomic.AtomicBoolean FAIL_NEXT = new java.util.concurrent.atomic.AtomicBoolean();
+
     @Autowired
     private TenantProbeRepository repository;
 
@@ -114,6 +120,12 @@ class SpaceTenantScopeIntegrationTest {
         matter = UUID.randomUUID();
         assertThat(handler.open(alice, matter, "Smith v. Jones")).isNull();
         assertThat(handler.addMember(alice, matter, bob, false)).isNull();
+        AUDITED.clear();
+        FAIL_NEXT.set(false);
+    }
+
+    private List<SpaceAuditObserver.Entry> audited(Action action) {
+        return AUDITED.stream().filter(e -> e.action() == action && matter.equals(e.spaceId())).toList();
     }
 
     @AfterEach
@@ -433,6 +445,128 @@ class SpaceTenantScopeIntegrationTest {
         assertThat(directory.screensOf(matter, admin)).extracting(s -> s.profileId()).containsExactly(carol);
     }
 
+    // ── Audit ──────────────────────────────────────────────────────────────
+
+    @Test
+    void everyChangeAndRefusal_isAudited_withIdsOnly_neverTheNameOrAScreensReason() {
+        assertThat(handler.addMember(alice, matter, carol, true)).isNull();
+        assertThat(handler.addMember(bob, matter, admin, false)).isNotNull();
+        assertThat(handler.screen(admin, matter, bob, "represented the other side")).isNull();
+        assertThat(handler.close(alice, matter)).isNull();
+
+        assertThat(audited(Action.ADD_MEMBER)).extracting(SpaceAuditObserver.Entry::actor, SpaceAuditObserver.Entry::subject,
+                        SpaceAuditObserver.Entry::applied)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(alice, carol, true),
+                        org.assertj.core.groups.Tuple.tuple(bob, admin, false));
+        assertThat(audited(Action.ADD_MEMBER).get(1).detail()).contains("only a manager");
+        assertThat(audited(Action.SCREEN)).singleElement().satisfies(e -> {
+            assertThat(e.actor()).isEqualTo(admin);
+            assertThat(e.subject()).isEqualTo(bob);
+            assertThat(e.applied()).isTrue();
+        });
+        assertThat(audited(Action.CLOSE)).hasSize(1);
+        assertThat(AUDITED).allSatisfy(e -> assertThat(String.valueOf(e.detail()))
+                .doesNotContain("other side").doesNotContain("Smith").doesNotContain("Jones"));
+    }
+
+    @Test
+    void aChangeWhoseAuditEntryCantBeStored_doesNotHappen() {
+        FAIL_NEXT.set(true);
+
+        assertThatThrownBy(() -> handler.addMember(alice, matter, carol, false)).hasMessageContaining("audit store down");
+
+        assertThat(directory.mayEnter(matter, carol)).isFalse();
+    }
+
+    @Test
+    void aRefusedEntry_isAudited() {
+        ProfileContext.set(carol);
+        assertThatThrownBy(this::matterLabels).isInstanceOf(SpaceEntryRefused.class);
+
+        assertThat(audited(Action.ENTRY)).singleElement().satisfies(e -> {
+            assertThat(e.actor()).isEqualTo(carol);
+            assertThat(e.applied()).isFalse();
+        });
+    }
+
+    @Test
+    void openingAndDeleting_areAudited() {
+        UUID other = UUID.randomUUID();
+        assertThat(handler.open(alice, other, "Estate of Brown")).isNull();
+        ProfileContext.set(alice);
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, true));
+        ProfileContext.set(bob);
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), other, true));
+
+        assertThat(AUDITED).filteredOn(e -> e.action() == Action.OPEN).singleElement()
+                .satisfies(e -> assertThat(e.spaceId()).isEqualTo(other));
+        assertThat(audited(Action.DELETE)).singleElement().satisfies(e -> assertThat(e.applied()).isTrue());
+        assertThat(AUDITED).filteredOn(e -> e.action() == Action.DELETE && other.equals(e.spaceId())).singleElement()
+                .satisfies(e -> assertThat(e.applied()).isFalse());
+    }
+
+    @Test
+    void anErasedAccount_isAudited() {
+        handler.forget(bob);
+
+        assertThat(AUDITED).filteredOn(e -> e.action() == Action.ACCOUNT_ERASED)
+                .singleElement().satisfies(e -> assertThat(e.subject()).isEqualTo(bob));
+    }
+
+    // ── Closed spaces are read-only ─────────────────────────────────────────
+
+    @Test
+    void aClosedSpace_canBeRead_butNothingInItWritten_whateverTheKindOfWrite() {
+        ProfileContext.set(alice);
+        TenantProbeRecord kept = scope.callAs(matter, () -> repository.save(TenantProbeRecord.labelled("motion")));
+        assertThat(handler.close(alice, matter)).isNull();
+
+        assertThatThrownBy(() -> saveInMatter("late filing")).hasStackTraceContaining("is closed");
+        assertThatThrownBy(() -> scope.runAs(matter, () -> {
+            TenantProbeRecord row = repository.findById(kept.getId()).orElseThrow();
+            row.setLabel("edited");
+            repository.save(row);
+        })).hasStackTraceContaining("is closed");
+        assertThatThrownBy(() -> scope.runAs(matter, () -> {
+            TenantProbeRecord row = repository.findById(kept.getId()).orElseThrow();
+            row.getTags().add("more");
+            repository.save(row);
+        })).hasStackTraceContaining("is closed");
+        assertThatThrownBy(() -> scope.runAs(matter, () -> repository.deleteById(kept.getId())))
+                .hasStackTraceContaining("is closed");
+
+        assertThat(matterLabels()).containsExactly("motion");
+        assertThat(scope.callAs(matter, () -> repository.findById(kept.getId()).orElseThrow().getTags()))
+                .containsExactly("motion-tag");
+        assertThat(audited(Action.WRITE_CLOSED)).hasSize(4).allSatisfy(e -> assertThat(e.actor()).isEqualTo(alice));
+    }
+
+    @Test
+    void reopening_allowsWritesAgain_andPersonalDataIsNeverAffected() {
+        assertThat(handler.close(alice, matter)).isNull();
+        ProfileContext.set(alice);
+        repository.save(TenantProbeRecord.labelled("alice-personal"));
+        assertThat(handler.reopen(alice, matter)).isNull();
+
+        saveInMatter("after reopening");
+
+        assertThat(matterLabels()).containsExactly("after reopening");
+        assertThat(labels()).containsExactly("alice-personal");
+    }
+
+    @Test
+    void aClosedSpace_canStillBeDeleted() {
+        ProfileContext.set(alice);
+        saveInMatter("motion");
+        assertThat(handler.close(alice, matter)).isNull();
+
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, true));
+
+        assertThat(jdbc.queryForObject("select count(*) from tenant_probe where profile_id = ?", Integer.class,
+                "space:" + matter)).isZero();
+        assertThat(directory.isGone(matter)).isTrue();
+    }
+
     // -------------------------------------------------------------------------
 
     private static Path createFilesFolder() {
@@ -457,6 +591,16 @@ class SpaceTenantScopeIntegrationTest {
         @Bean
         ProfileRoster roster() {
             return () -> PEOPLE.stream().map(id -> new Profile(id, id)).toList();
+        }
+
+        @Bean
+        SpaceAuditObserver auditLog() {
+            return entry -> {
+                if (FAIL_NEXT.getAndSet(false)) {
+                    throw new IllegalStateException("audit store down");
+                }
+                AUDITED.add(entry);
+            };
         }
 
         /** Like a law firm: only its administrators set screens. */

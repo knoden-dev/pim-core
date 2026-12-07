@@ -64,6 +64,7 @@ class SpaceMemoryIsolationTest {
     private final UUID matter = UUID.randomUUID();
     private final UUID otherMatter = UUID.randomUUID();
 
+    private final List<com.knoden.pim.events.SpaceAuditObserver.Entry> audited = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
     private final AislSkillAdapter adapter = mock(AislSkillAdapter.class);
 
@@ -81,7 +82,9 @@ class SpaceMemoryIsolationTest {
         beans.addBean("spaceDirectory", spaces);
         DefaultAppMemoryService memory = new DefaultAppMemoryService(beans.getBeanProvider(VectorStoreService.class), currentProfile);
         recall = new DefaultSavedMemoryRecall(beans.getBeanProvider(VectorStoreService.class), currentProfile);
-        scope = new SpaceMemoryScope(beans.getBeanProvider(SpaceDirectory.class), currentProfile);
+        beans.addBean("audit", (com.knoden.pim.events.SpaceAuditObserver) audited::add);
+        scope = new SpaceMemoryScope(beans.getBeanProvider(SpaceDirectory.class), currentProfile,
+                beans.getBeanProvider(com.knoden.pim.events.SpaceAuditObserver.class));
         ai = new DefaultAiEventService(publisher, new MockEnvironment(), mock(AiService.class), mock(ConversationSkillGate.class),
                 adapter, memory, recall, scope);
         spaces.put(matter, "alice", "bob");
@@ -150,6 +153,13 @@ class SpaceMemoryIsolationTest {
         assertThatThrownBy(() -> recallInSpaceAs("carol", matter, "settlement")).isInstanceOf(SpaceMemoryScope.SpaceMemoryRefused.class);
         assertThat(recallInSpaceAs("alice", matter, "carol was here")).doesNotContain("carol");
         assertThat(recallAs("carol", "carol was here")).as("a refused message never falls back to the person's own memory").isEmpty();
+        assertThat(audited).as("every refusal is audited, naming who and which space")
+                .hasSize(2).allSatisfy(e -> {
+                    assertThat(e.action()).isEqualTo(com.knoden.pim.events.SpaceAuditObserver.Action.MEMORY_ENTRY);
+                    assertThat(e.actor()).isEqualTo("carol");
+                    assertThat(e.spaceId()).isEqualTo(matter);
+                    assertThat(e.applied()).isFalse();
+                });
     }
 
     @Test
