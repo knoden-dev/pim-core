@@ -16,7 +16,8 @@ import java.util.UUID;
  * a space is refused if that space is closed, whichever app or code path asked. The one exception is a
  * space being deleted, whose data must be purged. A space that can't be found is refused too.
  * <p>
- * Registered as the session factory's interceptor ({@code TenantConfiguration}). Bulk JPQL or SQL
+ * Registered as the session factory's interceptor ({@code TenantConfiguration}); the file storage
+ * asks it too before each write, so a closed space's files are read-only as well. Bulk JPQL or SQL
  * updates don't pass through an interceptor; nothing in a space uses them.
  */
 public class ClosedSpaceWriteGuard implements Interceptor {
@@ -61,6 +62,16 @@ public class ClosedSpaceWriteGuard implements Interceptor {
     }
 
     private void check() {
+        checkActiveSpace();
+    }
+
+    /**
+     * Refuses a write while this thread acts in a closed space (or one that can't be found); does
+     * nothing outside a space. Also what keeps a closed space's files read-only ({@code DefaultFileStorage}).
+     *
+     * @throws ClosedSpaceWriteRefused if the space acted in is closed
+     */
+    public void checkActiveSpace() {
         Optional<String> tenant = TenantScope.active().filter(TenantScope::isSpaceTenantId);
         if (tenant.isEmpty()) {
             return;

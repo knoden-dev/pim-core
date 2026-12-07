@@ -81,6 +81,9 @@ Households are left exactly as they are.
   person's kept files (an upload) into the space; storage enters the space for each with its own
   checks, and a refusal is the request's failure, saying nothing about the space.
   `TenantScope.activeSpace()` tells a sender which space it is acting in.
+- A closed space's files are read-only as its rows are: `DefaultFileStorage` asks
+  `ClosedSpaceWriteGuard` before every store, keep and delete, and a refused file write is audited
+  (`WRITE_CLOSED`) like a refused row write.
 - `SpaceEntry` (`events-core`, capability interface): storage work inside a space from a module
   without storage (pim-documents' catalog), with storage's own checks and audit; storage's
   `SpaceTenantScope` implements it. `TenantScope.dataOwner(person)`: who owns data kept outside

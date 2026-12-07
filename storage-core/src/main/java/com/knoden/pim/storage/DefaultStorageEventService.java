@@ -10,6 +10,7 @@ import com.knoden.pim.storage.database.repository.ConversationRepository;
 import com.knoden.pim.storage.file.ConversationMarkdownGenerator;
 import com.knoden.pim.storage.file.FileRefused;
 import com.knoden.pim.storage.file.FileStorage;
+import com.knoden.pim.storage.space.ClosedSpaceWriteGuard;
 import com.knoden.pim.storage.usage.UsageCounts;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -44,6 +45,8 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
 
     /** A space's file request from someone not on it (or without spaces): says nothing about the space. */
     public static final String NOT_ON_SPACE = "That isn't available to you.";
+    /** A file write into a closed space. */
+    public static final String CLOSED_SPACE = "That's closed: nothing in it can be changed.";
 
     private static final String USAGE_FAULT = "I couldn't read how much you use your apps.";
 
@@ -248,6 +251,8 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
             });
         } catch (SpaceEntry.Refused e) {
             send(refusedInSpace(message));
+        } catch (ClosedSpaceWriteGuard.ClosedSpaceWriteRefused e) {
+            // Answered already, and audited by the space's entry.
         }
     }
 
@@ -280,35 +285,39 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
             send(new StorageMessage.FileFindFailed(command.requestId(), command.context(), NOT_ON_SPACE));
             return;
         }
-        answer(() -> {
-                    Optional<String> location = fileStorage.findByShownName(command.context(), command.folder(), command.fileName());
-                    if (location.isEmpty()) {
-                        return Optional.<String>empty();
-                    }
-                    List<FileStorage.KeptFileInfo> found = fileStorage.describe(command.context(), List.of(location.get()));
-                    if (found.isEmpty()) {
-                        return Optional.<String>empty();
-                    }
-                    String shownName = found.getFirst().shownName();
-                    String stored = Path.of(location.get()).getFileName().toString();
-                    String extension = stored.substring(stored.lastIndexOf('.') + 1);
-                    try {
-                        return Optional.of(entry.callAs(command.spaceId(), () -> {
-                            try (InputStream content = Files.newInputStream(Path.of(location.get()))) {
-                                // Within the person's limits already: they kept it.
-                                return fileStorage.keep(command.context(), command.folder(), extension, shownName,
-                                        content, Long.MAX_VALUE, Long.MAX_VALUE).location();
-                            } catch (IOException e) {
-                                throw new UncheckedIOException(e);
-                            }
-                        }));
-                    } catch (SpaceEntry.Refused e) {
-                        throw new FileRefused(NOT_ON_SPACE);
-                    }
-                },
-                copy -> new StorageMessage.FileFound(command.requestId(), command.context(), copy.orElse(null)),
-                reason -> new StorageMessage.FileFindFailed(command.requestId(), command.context(), reason),
-                "I couldn't copy that file.", "copy", command.context(), command.folder());
+        try {
+            answer(() -> {
+                        Optional<String> location = fileStorage.findByShownName(command.context(), command.folder(), command.fileName());
+                        if (location.isEmpty()) {
+                            return Optional.<String>empty();
+                        }
+                        List<FileStorage.KeptFileInfo> found = fileStorage.describe(command.context(), List.of(location.get()));
+                        if (found.isEmpty()) {
+                            return Optional.<String>empty();
+                        }
+                        String shownName = found.getFirst().shownName();
+                        String stored = Path.of(location.get()).getFileName().toString();
+                        String extension = stored.substring(stored.lastIndexOf('.') + 1);
+                        try {
+                            return Optional.of(entry.callAs(command.spaceId(), () -> {
+                                try (InputStream content = Files.newInputStream(Path.of(location.get()))) {
+                                    // Within the person's limits already: they kept it.
+                                    return fileStorage.keep(command.context(), command.folder(), extension, shownName,
+                                            content, Long.MAX_VALUE, Long.MAX_VALUE).location();
+                                } catch (IOException e) {
+                                    throw new UncheckedIOException(e);
+                                }
+                            }));
+                        } catch (SpaceEntry.Refused e) {
+                            throw new FileRefused(NOT_ON_SPACE);
+                        }
+                    },
+                    copy -> new StorageMessage.FileFound(command.requestId(), command.context(), copy.orElse(null)),
+                    reason -> new StorageMessage.FileFindFailed(command.requestId(), command.context(), reason),
+                    "I couldn't copy that file.", "copy", command.context(), command.folder());
+        } catch (ClosedSpaceWriteGuard.ClosedSpaceWriteRefused e) {
+            // A closed space: answered already, and audited by its entry.
+        }
     }
 
     /**
@@ -326,6 +335,10 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
         } catch (FileRefused e) {
             log.info("File {} refused for app '{}' path '{}': {}", action, app, shown, e.reason());
             followUp = failed.apply(e.reason());
+        } catch (ClosedSpaceWriteGuard.ClosedSpaceWriteRefused e) {
+            // Answered here; thrown on so the space's entry (SpaceTenantScope) audits the attempt.
+            send(failed.apply(CLOSED_SPACE));
+            throw e;
         } catch (RuntimeException e) {
             log.error("File {} failed for app '{}' path '{}'", action, app, shown, e);
             followUp = failed.apply(fault);

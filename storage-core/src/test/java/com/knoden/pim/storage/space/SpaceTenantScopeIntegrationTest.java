@@ -533,6 +533,32 @@ class SpaceTenantScopeIntegrationTest {
     }
 
     @Test
+    void aClosedSpacesFiles_canBeRead_butNotChanged_andTheAttemptIsAudited() {
+        keepUpload(alice, "brief.pdf", new byte[]{1, 2, 3});
+        com.knoden.pim.storage.DefaultStorageEventService messenger = storageMessenger();
+        messenger.onCopyIntoSpace(new StorageMessage.CopyIntoSpace(UUID.randomUUID(), matter, "documents", "uploads", "brief.pdf"));
+        String copy = lastAnswer(StorageMessage.FileFound.class).location();
+        keepUpload(alice, "later.pdf", new byte[]{4, 5});
+        assertThat(handler.close(alice, matter)).isNull();
+        AUDITED.clear();
+
+        messenger.onFileRequestInSpace(new StorageMessage.InSpace(matter,
+                new StorageMessage.DeleteFile(UUID.randomUUID(), "documents", "uploads/" + Path.of(copy).getFileName())));
+        assertThat(lastAnswer(StorageMessage.FileDeleteFailed.class).reason())
+                .isEqualTo(com.knoden.pim.storage.DefaultStorageEventService.CLOSED_SPACE);
+        messenger.onCopyIntoSpace(new StorageMessage.CopyIntoSpace(UUID.randomUUID(), matter, "documents", "uploads", "later.pdf"));
+        assertThat(lastAnswer(StorageMessage.FileFindFailed.class).reason())
+                .isEqualTo(com.knoden.pim.storage.DefaultStorageEventService.CLOSED_SPACE);
+        assertThatThrownBy(() -> scope.runAs(matter, () -> files.store("notes", "new.txt", new byte[]{1})))
+                .isInstanceOf(ClosedSpaceWriteGuard.ClosedSpaceWriteRefused.class);
+
+        assertThat(scope.callAs(matter, () -> files.findByShownName("documents", "uploads", "brief.pdf"))).contains(copy);
+        assertThat(scope.callAs(matter, () -> files.findByShownName("documents", "uploads", "later.pdf"))).isEmpty();
+        assertThat(audited(Action.WRITE_CLOSED)).hasSize(3);
+        files.store("notes", "mine.txt", new byte[]{1});
+    }
+
+    @Test
     void anErasedAccount_isOffEverySpace_butStaysScreened() {
         assertThat(handler.screen(admin, matter, carol, null)).isNull();
         handler.forget(bob);
@@ -681,8 +707,9 @@ class SpaceTenantScopeIntegrationTest {
     static class TestConfig {
 
         @Bean
-        DefaultFileStorage fileStorage(com.knoden.pim.profile.CurrentProfile currentProfile) throws IOException {
-            return new DefaultFileStorage(FILES.toString(), 1024 * 1024, currentProfile);
+        DefaultFileStorage fileStorage(com.knoden.pim.profile.CurrentProfile currentProfile,
+                                       org.springframework.beans.factory.ObjectProvider<JdbcTemplate> jdbc) throws IOException {
+            return new DefaultFileStorage(FILES.toString(), 1024 * 1024, currentProfile, jdbc);
         }
 
         @Bean
