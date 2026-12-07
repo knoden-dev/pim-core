@@ -223,6 +223,8 @@ class SkillInvokeTest {
     private static com.knoden.pim.ai.vector.SpaceMemoryScope spaceMemoryScope() {
         return new com.knoden.pim.ai.vector.SpaceMemoryScope(
                 new org.springframework.beans.factory.support.StaticListableBeanFactory()
-                        .getBeanProvider(com.knoden.pim.events.SpaceDirectory.class), () -> "alice");
+                        .getBeanProvider(com.knoden.pim.events.SpaceDirectory.class), () -> "alice",
+                new org.springframework.beans.factory.support.StaticListableBeanFactory()
+                        .getBeanProvider(com.knoden.pim.events.SpaceAuditObserver.class));
     }
 }

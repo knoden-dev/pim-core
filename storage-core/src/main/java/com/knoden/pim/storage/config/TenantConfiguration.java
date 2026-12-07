@@ -1,5 +1,9 @@
 package com.knoden.pim.storage.config;
 
+import com.knoden.pim.storage.space.ClosedSpaceWriteGuard;
+import org.hibernate.cfg.AvailableSettings;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
 import com.knoden.pim.profile.CurrentProfile;
 import com.knoden.pim.profile.TenantScope;
 import org.hibernate.cfg.MultiTenancySettings;
@@ -39,6 +43,22 @@ public class TenantConfiguration {
             CurrentTenantIdentifierResolver<String> resolver) {
         return hibernateProperties ->
                 hibernateProperties.put(MultiTenancySettings.MULTI_TENANT_IDENTIFIER_RESOLVER, resolver);
+    }
+
+    /**
+     * Closed spaces are read-only where data is written ({@link ClosedSpaceWriteGuard}). It takes the
+     * session factory's one interceptor; an edition that sets its own is refused rather than silently
+     * losing the guard.
+     */
+    @Bean
+    public HibernatePropertiesCustomizer closedSpaceWriteGuardCustomizer(ObjectProvider<JdbcTemplate> jdbc) {
+        return hibernateProperties -> {
+            if (hibernateProperties.get(AvailableSettings.INTERCEPTOR) != null) {
+                throw new IllegalStateException("A Hibernate interceptor is already set; storage needs that slot "
+                        + "for its closed-space guard");
+            }
+            hibernateProperties.put(AvailableSettings.INTERCEPTOR, new ClosedSpaceWriteGuard(jdbc));
+        };
     }
 
     private record ProfileTenantIdentifierResolver(

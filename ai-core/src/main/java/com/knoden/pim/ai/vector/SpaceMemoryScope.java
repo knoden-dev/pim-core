@@ -1,5 +1,6 @@
 package com.knoden.pim.ai.vector;
 
+import com.knoden.pim.events.SpaceAuditObserver;
 import com.knoden.pim.events.SpaceDirectory;
 import com.knoden.pim.profile.CurrentProfile;
 import com.knoden.pim.profile.TenantScope;
@@ -16,6 +17,8 @@ import java.util.function.Supplier;
  * screened, not being deleted), read at each entry, so a removal or a screen counts from the next
  * message. Without a {@link SpaceDirectory} (an edition with no spaces) nobody gets in.
  * <p>
+ * A refusal is told to the edition's {@link SpaceAuditObserver}s (its audit log).
+ * <p>
  * Not propagated to other threads, like every {@link TenantScope}.
  */
 @Component
@@ -23,16 +26,22 @@ public class SpaceMemoryScope {
 
     private final ObjectProvider<SpaceDirectory> directory;
     private final CurrentProfile currentProfile;
+    private final ObjectProvider<SpaceAuditObserver> audit;
 
-    public SpaceMemoryScope(ObjectProvider<SpaceDirectory> directory, CurrentProfile currentProfile) {
+    public SpaceMemoryScope(ObjectProvider<SpaceDirectory> directory, CurrentProfile currentProfile,
+                            ObjectProvider<SpaceAuditObserver> audit) {
         this.directory = directory;
         this.currentProfile = currentProfile;
+        this.audit = audit;
     }
 
     public <T> T callAs(UUID spaceId, Supplier<T> work) {
         SpaceDirectory spaces = directory.getIfAvailable();
         String profileId = currentProfile.profileId();
         if (spaces == null || spaceId == null || !spaces.mayEnter(spaceId, profileId)) {
+            SpaceAuditObserver.Entry entry = new SpaceAuditObserver.Entry(SpaceAuditObserver.Action.MEMORY_ENTRY,
+                    profileId, spaceId, null, false, "refused");
+            audit.orderedStream().forEach(o -> o.recorded(entry));
             throw new SpaceMemoryRefused(profileId, spaceId);
         }
         return TenantScope.callAsSpace(spaceId, work);
