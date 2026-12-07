@@ -57,7 +57,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.sql.init.mode=never",
         "pim.profile.id=fallback-unused"
 })
+@org.springframework.test.context.event.RecordApplicationEvents
 class SpaceTenantScopeIntegrationTest {
+
+    @Autowired
+    private org.springframework.test.context.event.ApplicationEvents events;
 
     /** Who is on this installation, as the edition's roster says; each test adds its own people. */
     static final Set<String> PEOPLE = ConcurrentHashMap.newKeySet();
@@ -368,6 +372,19 @@ class SpaceTenantScopeIntegrationTest {
         assertThat(files.read("notes", "mine.txt")).containsExactly(1);
         assertThat(scope.callAs(other, this::labels)).containsExactly("brown-file");
         assertThat(scope.callAs(other, () -> files.read("documents", "will.pdf"))).containsExactly(3);
+    }
+
+    @Test
+    void aDeletedSpace_isAnnounced_andGone_onlyOnceItIsDeleted() {
+        ProfileContext.set(alice);
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, false));
+        assertThat(events.stream(SpaceMessage.Deleted.class)).isEmpty();
+        assertThat(directory.isGone(matter)).isFalse();
+
+        persistence.onDelete(new SpaceMessage.DeleteAction(UUID.randomUUID(), matter, true));
+
+        assertThat(events.stream(SpaceMessage.Deleted.class)).containsExactly(new SpaceMessage.Deleted(matter));
+        assertThat(directory.isGone(matter)).isTrue();
     }
 
     @Test

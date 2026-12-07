@@ -6,6 +6,7 @@ import com.knoden.pim.ai.skill.ConversationSkillGate;
 import com.knoden.pim.ai.skill.SkillOutputException;
 import com.knoden.pim.ai.vector.AppMemoryService;
 import com.knoden.pim.ai.vector.SavedMemoryRecall;
+import com.knoden.pim.ai.vector.SpaceMemoryScope;
 import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.pim.events.data.FormRequest;
 import com.knoden.pim.events.BaseEventService;
@@ -15,6 +16,7 @@ import com.knoden.pim.events.messages.MemoryMessage;
 import com.knoden.pim.events.messages.ProfileMessage;
 import com.knoden.pim.profile.ProfileContext;
 import com.knoden.pim.events.messages.SkillMessage;
+import com.knoden.pim.events.messages.SpaceMessage;
 import com.knoden.pim.events.messages.StorageMessage;
 import com.knoden.pim.events.messages.UiMessage;
 import lombok.extern.slf4j.Slf4j;
@@ -65,6 +67,7 @@ public class DefaultAiEventService extends BaseEventService {
     private final AislSkillAdapter aislSkillAdapter;
     private final AppMemoryService appMemoryService;
     private final SavedMemoryRecall savedMemoryRecall;
+    private final SpaceMemoryScope spaceMemory;
     private final String unreachableReply;
     private final String modelMissingReply;
 
@@ -74,13 +77,15 @@ public class DefaultAiEventService extends BaseEventService {
                                  ConversationSkillGate conversationSkillGate,
                                  AislSkillAdapter aislSkillAdapter,
                                  AppMemoryService appMemoryService,
-                                 SavedMemoryRecall savedMemoryRecall) {
+                                 SavedMemoryRecall savedMemoryRecall,
+                                 SpaceMemoryScope spaceMemory) {
         super(publisher, env);
         this.aiService = aiService;
         this.conversationSkillGate = conversationSkillGate;
         this.aislSkillAdapter = aislSkillAdapter;
         this.appMemoryService = appMemoryService;
         this.savedMemoryRecall = savedMemoryRecall;
+        this.spaceMemory = spaceMemory;
         conversationSkillGate.configureDefaultPersona(env.getProperty("pim.ai.conversation.persona"));
         this.unreachableReply = unreachableReply(env);
         String configuredMissing = env.getProperty("pim.ai.model-missing-reply");
@@ -186,6 +191,10 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onRemember(MemoryMessage.Remember message) {
         if (!isActive()) return;
+        remember(message);
+    }
+
+    private void remember(MemoryMessage.Remember message) {
         try {
             appMemoryService.remember(message.source(), message.key(), message.text(), message.firstDay(), message.lastDay());
         } catch (Exception e) {
@@ -197,6 +206,10 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onForget(MemoryMessage.Forget message) {
         if (!isActive()) return;
+        forget(message);
+    }
+
+    private void forget(MemoryMessage.Forget message) {
         try {
             appMemoryService.forget(message.source(), message.keys());
         } catch (Exception e) {
@@ -224,12 +237,17 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onCatchUpCheck(MemoryMessage.CatchUpCheck check) {
         if (!isActive()) return;
+        if (catchUpWanted(check)) {
+            send(new MemoryMessage.CatchUpWanted(check.source(), check.version()));
+        }
+    }
+
+    private boolean catchUpWanted(MemoryMessage.CatchUpCheck check) {
         try {
-            if (appMemoryService.claimCatchUp(check.source(), check.version())) {
-                send(new MemoryMessage.CatchUpWanted(check.source(), check.version()));
-            }
+            return appMemoryService.claimCatchUp(check.source(), check.version());
         } catch (Exception e) {
             log.warn("[Messenger] Couldn't check the {} records in memory ({})", check.source(), e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -237,6 +255,10 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onCatchUp(MemoryMessage.CatchUp catchUp) {
         if (!isActive()) return;
+        catchUp(catchUp);
+    }
+
+    private void catchUp(MemoryMessage.CatchUp catchUp) {
         Map<String, AppMemoryService.Entry> records = new LinkedHashMap<>();
         catchUp.records().forEach(record -> records.put(record.key(),
                 new AppMemoryService.Entry(record.text(), record.firstDay(), record.lastDay())));
@@ -245,6 +267,50 @@ public class DefaultAiEventService extends BaseEventService {
         } catch (Exception e) {
             // Left unmarked: the next time the person opens the app, it is asked again.
             log.warn("[Messenger] Couldn't catch up the {} records in memory ({})", catchUp.source(), e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * A memory message for a shared space (see {@link MemoryMessage.InSpace}): handled exactly as the
+     * person's own would be, but as the space, so the record is kept and recalled only there. Dropped
+     * when the person may not enter the space now; never falls back to their own memory.
+     */
+    @EventListener
+    public void onMemoryInSpace(MemoryMessage.InSpace inSpace) {
+        if (!isActive()) return;
+        try {
+            spaceMemory.runAs(inSpace.spaceId(), () -> {
+                switch (inSpace.message()) {
+                    case MemoryMessage.Remember remember -> remember(remember);
+                    case MemoryMessage.Forget forget -> forget(forget);
+                    case MemoryMessage.CatchUp catchUp -> catchUp(catchUp);
+                    case MemoryMessage.CatchUpCheck check -> {
+                        if (catchUpWanted(check)) {
+                            send(new MemoryMessage.InSpace(inSpace.spaceId(),
+                                    new MemoryMessage.CatchUpWanted(check.source(), check.version())));
+                        }
+                    }
+                    default -> {
+                        // CatchUpWanted is the AI module's own answer; nothing to do with it here.
+                    }
+                }
+            });
+        } catch (SpaceMemoryScope.SpaceMemoryRefused e) {
+            log.warn("[Messenger] Dropped a memory message for a space: {}", e.getMessage());
+        }
+    }
+
+    /** A deleted space's memory goes with it. */
+    @EventListener
+    public void onSpaceDeleted(SpaceMessage.Deleted deleted) {
+        if (!isActive()) return;
+        try {
+            spaceMemory.runAsDeleted(deleted.spaceId(), appMemoryService::forgetEverything);
+            log.info("[Messenger] Forgot the memory of deleted space {}", deleted.spaceId());
+        } catch (RuntimeException e) {
+            // Left behind under a tenant nobody can enter any more: unreachable, not exposed.
+            log.error("[Messenger] Couldn't forget the memory of deleted space {} ({})", deleted.spaceId(),
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -286,6 +352,28 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onSkillInvoke(SkillMessage.Invoke request) {
         if (!isActive()) return;
+        runSkill(request);
+    }
+
+    /**
+     * An app's skill for work in a shared space (see {@link SkillMessage.InvokeInSpace}): run as the
+     * space, so its {@code saved} memories are the space's only, never the person's own. Refused with a
+     * reply when the person may not enter the space now.
+     */
+    @EventListener
+    public void onSkillInvokeInSpace(SkillMessage.InvokeInSpace inSpace) {
+        if (!isActive()) return;
+        SkillMessage.Invoke request = inSpace.invoke();
+        try {
+            spaceMemory.runAs(inSpace.spaceId(), () -> runSkill(request));
+        } catch (SpaceMemoryScope.SpaceMemoryRefused e) {
+            log.warn("[Messenger] Refused skill '{}' in a space: {}", request.skill(), e.getMessage());
+            send(new SkillMessage.Reply(request.conversationId(), request.skill(),
+                    "You're not on that space, so I can't work on it.", List.of(), false));
+        }
+    }
+
+    private void runSkill(SkillMessage.Invoke request) {
         Map<String, String> params = withSaved(request);
         try {
             AislSkillAdapter.SkillOutput output = aislSkillAdapter.invokeWithJson(request.skill(), request.conversationHistory(), params);

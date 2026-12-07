@@ -30,4 +30,10 @@ public interface SpaceDirectory {
 
     /** The space's screens, only for someone the edition's {@link SpacePolicy} lets set them; otherwise empty. */
     List<SpaceScreen> screensOf(UUID spaceId, String profileId);
+
+    /**
+     * Whether no space {@code spaceId} exists (deleted, or never was): for cleaning up what a deleted
+     * space left outside storage. Says nothing about who is on one that exists.
+     */
+    boolean isGone(UUID spaceId);
 }

@@ -76,6 +76,11 @@ public class DefaultSpaceDirectory implements SpaceDirectory {
                 .toList();
     }
 
+    @Override
+    public boolean isGone(UUID spaceId) {
+        return spaceId != null && !spaces.existsById(spaceId);
+    }
+
     private Space toSpace(SpaceRecord space) {
         List<SpaceMember> on = members.findBySpaceIdOrderByAddedAtAscIdAsc(space.getId()).stream()
                 .map(m -> new SpaceMember(m.getProfileId(), m.isManager(), m.getAddedBy(), m.getAddedAt()))

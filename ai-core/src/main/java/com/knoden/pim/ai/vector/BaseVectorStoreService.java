@@ -64,7 +64,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     public void store(MemoryDocument document) {
         // Always overwrite, never trust/merge a caller-supplied userId - no call site can get
         // this wrong, and every document in the store is scoped to whoever is running right now.
-        MemoryDocument scoped = document.toBuilder().userId(currentProfile.profileId()).build();
+        MemoryDocument scoped = document.toBuilder().userId(MemoryOwner.of(currentProfile)).build();
         log.debug("Storing memory document: {}", scoped);
         getVectorStore().add(List.of(scoped.toDocument()));
     }
@@ -74,7 +74,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
         if (documents == null || documents.isEmpty()) return;
         log.debug("Storing {} memory documents", documents.size());
         List<Document> docs = documents.stream()
-                .map(d -> d.toBuilder().userId(currentProfile.profileId()).build())
+                .map(d -> d.toBuilder().userId(MemoryOwner.of(currentProfile)).build())
                 .map(MemoryDocument::toDocument)
                 .toList();
         getVectorStore().add(docs);
@@ -107,7 +107,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
         // A filter delete, so nothing has to be searched (and embedded) first; the filter is the
         // current profile's, so it never reaches anyone else's memories.
         getVectorStore().delete(new FilterExpressionBuilder()
-                .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                .eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile))
                 .build());
         log.info("Deleted every memory of the current profile");
     }
@@ -117,7 +117,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     @Override
     public List<MemoryDocument> search(String query, int topK, double similarityThreshold) {
         var filter = new FilterExpressionBuilder()
-                .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                .eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile))
                 .build();
         return doSearch(query, topK, similarityThreshold, filter);
     }
@@ -130,7 +130,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
         var b = new FilterExpressionBuilder();
         var filter = b.and(
                 b.eq(MemoryDocument.FIELD_CONVERSATION_ID, conversationId.toString()),
-                b.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                b.eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile))
         ).build();
         return doSearch(query, topK, DEFAULT_SIMILARITY_THRESHOLD, filter);
     }
@@ -142,7 +142,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
         var b = new FilterExpressionBuilder();
         var filter = b.and(
                 b.eq(MemoryDocument.FIELD_TYPE, type.name()),
-                b.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                b.eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile))
         ).build();
         return doSearch(query, topK, DEFAULT_SIMILARITY_THRESHOLD, filter);
     }
@@ -152,7 +152,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
                                                         String metadataValue, String query, int topK) {
         var b = new FilterExpressionBuilder();
         var filter = b.and(b.and(b.eq(MemoryDocument.FIELD_TYPE, type.name()), b.eq(metadataKey, metadataValue)),
-                b.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())).build();
+                b.eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile))).build();
         return doSearch(query, topK, DEFAULT_SIMILARITY_THRESHOLD, filter);
     }
 
@@ -209,7 +209,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
         var b = new FilterExpressionBuilder();
         // About any of those days: it starts by the last of them and ends on or after the first.
         var filter = b.and(
-                b.and(b.eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId()),
+                b.and(b.eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile)),
                         b.eq(MemoryDocument.FIELD_TYPE, MemoryDocument.MemoryType.APP_RECORD.name())),
                 b.and(b.lte(MemoryDocument.FIELD_FIRST_DAY, last.toEpochDay()),
                         b.gte(MemoryDocument.FIELD_LAST_DAY, first.toEpochDay()))).build();
@@ -221,7 +221,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     public List<MemoryDocument> allOfProfile(int limit) {
         // The stores can't list, only search: a search that accepts every score returns them all.
         var filter = new FilterExpressionBuilder()
-                .eq(MemoryDocument.FIELD_USER_ID, currentProfile.profileId())
+                .eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile))
                 .build();
         return doSearch("memory", limit, SearchRequest.SIMILARITY_THRESHOLD_ACCEPT_ALL, filter);
     }
@@ -232,7 +232,7 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
         
         // One document per (profile, conversation): saving again replaces it, like an app record
         // (AppMemoryService), instead of adding a second transcript that recall returns beside it.
-        String name = "conversation\u0000" + currentProfile.profileId() + "\u0000" + conversationId;
+        String name = "conversation\u0000" + MemoryOwner.of(currentProfile) + "\u0000" + conversationId;
         MemoryDocument memoryDoc = MemoryDocument.builder()
                 .id(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString())
                 .text(conversationText)

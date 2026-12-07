@@ -48,7 +48,7 @@ class SkillInvokeTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultAiEventService(publisher, new MockEnvironment(), aiService, gate, adapter, appMemoryService, savedMemoryRecall);
+        service = new DefaultAiEventService(publisher, new MockEnvironment(), aiService, gate, adapter, appMemoryService, savedMemoryRecall, spaceMemoryScope());
     }
 
     private SkillMessage.Reply reply() {
@@ -217,5 +217,12 @@ class SkillInvokeTest {
         service.onSkillInvoke(new SkillMessage.Invoke(conversationId, "missingSkill", history, Map.of()));
 
         assertThat(reply().text()).contains("try again");
+    }
+
+    /** No spaces in this edition: nobody gets into one. */
+    private static com.knoden.pim.ai.vector.SpaceMemoryScope spaceMemoryScope() {
+        return new com.knoden.pim.ai.vector.SpaceMemoryScope(
+                new org.springframework.beans.factory.support.StaticListableBeanFactory()
+                        .getBeanProvider(com.knoden.pim.events.SpaceDirectory.class), () -> "alice");
     }
 }

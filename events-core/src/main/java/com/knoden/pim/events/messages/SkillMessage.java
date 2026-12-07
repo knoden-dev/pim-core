@@ -17,7 +17,7 @@ import java.util.UUID;
  * Server-side only: none of these is client-sendable.
  */
 public sealed interface SkillMessage extends EventMessage
-        permits SkillMessage.Invoke, SkillMessage.Reply, SkillMessage.SkillChanged {
+        permits SkillMessage.Invoke, SkillMessage.InvokeInSpace, SkillMessage.Reply, SkillMessage.SkillChanged {
 
     /**
      * Run {@code skill} (the generated skill bean's name, e.g. "diaristSkill") on the conversation
@@ -27,6 +27,19 @@ public sealed interface SkillMessage extends EventMessage
      */
     record Invoke(UUID conversationId, String skill, List<ConversationTurn> conversationHistory,
                   Map<String, String> params) implements SkillMessage {}
+
+    /**
+     * {@code invoke} for work in the shared space {@code spaceId} (a law firm's matter): the skill's
+     * {@code saved} memories come from the space's memory only, never the person's own, so nothing
+     * private to them is put into the space's work. Refused, with a {@link Reply} saying so, when the
+     * acting person may not enter the space now.
+     */
+    record InvokeInSpace(UUID spaceId, Invoke invoke) implements SkillMessage {
+        public InvokeInSpace {
+            java.util.Objects.requireNonNull(spaceId, "spaceId");
+            java.util.Objects.requireNonNull(invoke, "invoke");
+        }
+    }
 
     /**
      * The skill's answer in the shared skill envelope: {@code text} for the user, up to a few

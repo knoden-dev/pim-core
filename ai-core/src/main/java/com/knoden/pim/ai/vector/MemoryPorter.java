@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.knoden.pim.profile.CurrentProfile;
+import com.knoden.pim.profile.TenantScope;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -69,6 +70,7 @@ public class MemoryPorter {
 
     /** Writes the current profile's memory into {@code folder}. */
     public int exportTo(Path folder) {
+        requirePersonal();
         VectorStoreService store = vectorStore.getIfAvailable();
         List<MemoryDocument> documents = store == null ? List.of() : store.allOfProfile(maxDocuments + 1);
         if (documents.size() > maxDocuments) {
@@ -105,6 +107,7 @@ public class MemoryPorter {
      * @throws MemoryImportRefused with words for the person
      */
     public Imported importFrom(Path folder) {
+        requirePersonal();
         Path file = folder.resolve(FILE);
         if (!Files.isRegularFile(folder.resolve(SUMMARY)) || !Files.isRegularFile(file)) {
             return new Imported(0, List.of()); // an export without memory, or from a PIM that keeps none
@@ -262,6 +265,13 @@ public class MemoryPorter {
             return Instant.parse(value.asText());
         } catch (java.time.format.DateTimeParseException e) {
             throw new MemoryImportRefused("This file is damaged or incomplete.");
+        }
+    }
+
+    /** Moving memory is a person's own: never while acting in a space or household, whose memory isn't theirs to take. */
+    private static void requirePersonal() {
+        if (TenantScope.active().isPresent()) {
+            throw new IllegalStateException("Move a person's memory outside any space or household scope");
         }
     }
 }
