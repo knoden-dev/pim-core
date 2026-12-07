@@ -76,6 +76,10 @@ Households are left exactly as they are.
 - Tables (each edition's migration creates them, as for households), `SpaceDatabaseHandler`,
   `DefaultSpaceDirectory`, `SpaceTenantScope`, `SpaceDataPurger` (`storage-core`,
   `storage.space`).
+- `SpaceEntry` (`events-core`, capability interface): storage work inside a space from a module
+  without storage (pim-documents' catalog), with storage's own checks and audit; storage's
+  `SpaceTenantScope` implements it. `TenantScope.dataOwner(person)`: who owns data kept outside
+  the tenant columns (memories, indexed passages, caches) - the space inside one, else the person.
 - `SpacePolicy` (`events-core`, interface): `mayOpen`, `mayScreen`, with a default that allows
   opening and refuses screening. pim-law supplies its own.
 - The memory change (rule 6) in `ai-core`.

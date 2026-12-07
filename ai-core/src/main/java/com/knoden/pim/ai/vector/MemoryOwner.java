@@ -19,7 +19,6 @@ final class MemoryOwner {
 
     /** Throws when no profile is acting (CurrentProfile's rule), even inside a space: nothing is kept for nobody. */
     static String of(CurrentProfile currentProfile) {
-        String person = currentProfile.profileId();
-        return TenantScope.active().filter(TenantScope::isSpaceTenantId).orElse(person);
+        return TenantScope.dataOwner(currentProfile.profileId());
     }
 }
