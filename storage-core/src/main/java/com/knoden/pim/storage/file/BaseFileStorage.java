@@ -70,13 +70,22 @@ public abstract class BaseFileStorage implements FileStorage {
     /** Serializes a kept file's space check with its move into place and its name, so two can't both fit the last space or take one name. */
     private final Object keepLock = new Object();
 
+    /** Run before every write: refuses one into a closed space ({@code ClosedSpaceWriteGuard}). */
+    private final Runnable writeCheck;
+
+    /** As the full constructor, with no check before writes. */
+    protected BaseFileStorage(Optional<Path> root, long maxBytes, CurrentProfile currentProfile) {
+        this(root, maxBytes, currentProfile, () -> { });
+    }
+
     /**
      * @param root           the storage folder, absolute; empty when the installation has none, in
      *                       which case every request is refused
      * @param maxBytes       the largest file stored or read
      * @param currentProfile who owns the work in flight
+     * @param writeCheck     run before every write; throws to refuse it
      */
-    protected BaseFileStorage(Optional<Path> root, long maxBytes, CurrentProfile currentProfile) {
+    protected BaseFileStorage(Optional<Path> root, long maxBytes, CurrentProfile currentProfile, Runnable writeCheck) {
         root.ifPresent(r -> {
             if (!r.isAbsolute()) {
                 throw new IllegalArgumentException("pim.storage.files.dir must be an absolute path");
@@ -88,10 +97,12 @@ public abstract class BaseFileStorage implements FileStorage {
         this.root = root.map(Path::normalize);
         this.maxBytes = maxBytes;
         this.currentProfile = currentProfile;
+        this.writeCheck = writeCheck;
     }
 
     @Override
     public long store(String context, String path, byte[] content) {
+        writeCheck.run();
         if (content == null) {
             throw new FileRefused("There's nothing to keep.");
         }
@@ -143,6 +154,7 @@ public abstract class BaseFileStorage implements FileStorage {
 
     @Override
     public void delete(String context, String path) {
+        writeCheck.run();
         Path target = resolveFile(context, path);
         try {
             if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
@@ -169,6 +181,7 @@ public abstract class BaseFileStorage implements FileStorage {
     @Override
     public KeptFile keep(String context, String folder, String extension, String shownName, InputStream content,
                          long maxFileBytes, long maxFolderBytes) {
+        writeCheck.run();
         if (extension == null || !EXTENSION.matcher(extension).matches()) {
             throw new FileRefused("That file type can't be kept.");
         }
