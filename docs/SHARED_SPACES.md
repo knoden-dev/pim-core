@@ -154,6 +154,18 @@ Households are left exactly as they are.
    audited, reopening allows writes, a closed space can still be deleted), `SpaceMemoryIsolationTest`
    (memory refusals audited) and pim-server's `AuditingSpaceAuditObserverTest` (4). Eight guards
    mutation-checked, each caught.
+   **Checked on a running server (2026-12-07):** PIM Multiuser built with
+   `-PpimDevCheckouts=../pim-core,../pim-server`, its database made by its own `database.sql` on
+   PostgreSQL 18 (owner and app roles), the tables from `V5__spaces.sql` (branch `spaces` there).
+   A temporary runner (not committed) played a matter through the real bus and beans: open, add,
+   a member refused adding, rows shared in the matter and absent from both people's own data, an
+   outsider refused data and memory, memory recalled in the matter and in nobody's own, a screen
+   shutting a member out of data and memory and blocking re-adding, close, a write refused, reads
+   kept, delete. 20 of 20 checks passed; the audit chain verified intact; the 12 `space.*` entries
+   carried the right outcome and reason and no matter name or screen reason; nothing of the matter
+   was left in the rows or the vector store; the app role could insert but not truncate space
+   tables, nor change or delete audit entries. pim-core's space and erasure tests also passed
+   against PostgreSQL 18.6 (43 cases).
 4. **Release** pim-core (minor version: new API) and pim-server, then pim-law builds matters on it.
 
 ## Open questions
