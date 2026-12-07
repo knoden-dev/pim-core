@@ -1,6 +1,6 @@
 # Shared spaces - design
 
-> **Status: phases 1-3 done 2026-12-07** (tenant seam, membership, screens, purge; memory kept per space; audit and read-only closed spaces; not released). First user: Knoden's law-firm product
+> **Status: phases 1-3 done, released in pim-core 0.71.0 (2026-12-07)** (tenant seam, membership, screens, purge; memory kept per space; audit and read-only closed spaces). First user: Knoden's law-firm product
 > (pim-law, private), where a space is a **matter** and the walls between matters are an ethical
 > requirement. PIM Multiuser can use the same thing for team spaces later.
 
