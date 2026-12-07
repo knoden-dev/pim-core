@@ -11,7 +11,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Whose data the work in flight reads and writes: the household's tenant inside a
+ * Whose data the work in flight reads and writes: the household's or space's tenant inside a
  * {@link TenantScope}, otherwise the bound profile's. One rule for every kind of storage, so a
  * database row and a stored file of the same work always belong to the same owner.
  * <p>
@@ -49,7 +49,7 @@ public final class StorageOwner {
      * The folder an owner's files are kept in, under the storage folder: {@code profile-<id>} for a
      * profile id of lower case letters, digits, {@code -} and {@code _}; {@code profile~<sha-256 of
      * the id>} for any other (so ids differing only in case, or holding characters a file system
-     * refuses, never share a folder); {@code household-<uuid>} for a household's tenant id.
+     * refuses, never share a folder); {@code household-<uuid>} for a household's tenant id; {@code space-<uuid>} for a space's.
      */
     public static String folderName(String owner) {
         if (TenantScope.isHouseholdTenantId(owner)) {
@@ -58,6 +58,13 @@ public final class StorageOwner {
                 throw new IllegalStateException("Household tenant id is not a UUID");
             }
             return "household-" + householdId;
+        }
+        if (TenantScope.isSpaceTenantId(owner)) {
+            String spaceId = owner.substring(TenantScope.SPACE_TENANT_PREFIX.length());
+            if (!UUID_TEXT.matcher(spaceId).matches()) {
+                throw new IllegalStateException("Space tenant id is not a UUID");
+            }
+            return "space-" + spaceId;
         }
         if (SAFE_PROFILE_ID.matcher(owner).matches()) {
             return "profile-" + owner;

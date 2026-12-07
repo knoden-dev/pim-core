@@ -1,6 +1,6 @@
 # Shared spaces - design
 
-> **Status: design, 2026-12-07.** Nothing built yet. First user: Knoden's law-firm product
+> **Status: phase 1 done 2026-12-07** (tenant seam, membership, screens, purge; not released). First user: Knoden's law-firm product
 > (pim-law, private), where a space is a **matter** and the walls between matters are an ethical
 > requirement. PIM Multiuser can use the same thing for team spaces later.
 
@@ -84,13 +84,34 @@ Households are left exactly as they are.
 
 ## Phases
 
-1. **Tenant seam + membership + tests.** `TenantScope` space entry, the tables, directory,
+1. **DONE (2026-12-07) - Tenant seam + membership + tests.** `TenantScope` space entry, the tables, directory,
    handler, `SpaceTenantScope`, purge. Proven with real Hibernate + H2 like
    `HouseholdTenantScopeIntegrationTest`: both isolation directions, two spaces apart, a
    non-member and a screened member refused, removal effective on the next entry, a screen
    removing a member in the same transaction, purge removing only the space's rows and files,
    a profile id `space:...` refused, no entry mid-transaction. Each guard mutation-checked
    (remove it, watch its test fail).
+   Built as designed, plus:
+   - **Every change locks the space row first** (`SpaceRepository.lockById`), so two managers
+     removing each other at once can't both pass the "last manager" check. A space never loses
+     its last manager: leaving, removal, demotion and a screen are all refused for them.
+   - **Not on it and doesn't exist get the same answer** ("you're not on that space"), so trying
+     ids reveals nothing. Someone the policy lets screen is told more, since screening doesn't need
+     membership.
+   - **Who can be added** is the edition's `ProfileRoster`; without one (Desktop) nobody else can.
+   - **Erasing an account** (`ProfileDataEraser`) takes the person off every space first, so an
+     account given the same id later can't inherit a matter; their screens stay for the same
+     reason, and what they wrote stays with the space.
+   - **Tables:** each edition adds `docs/spaces-migration.sql` as its next migration when it takes
+     this release (checked on PostgreSQL 18: applies, row lock works, app role DML only).
+   - Not yet: closed spaces are recorded and shown, but storage doesn't refuse writes in them
+     (open question below); spaces have no memory of their own until phase 2.
+   Proven by `SpaceTenantScopeIntegrationTest` (24 cases, real Hibernate + H2 + production
+   `TenantConfiguration`), `ProfileErasureIntegrationTest` (a case for spaces), `TenantScopeTest`
+   (3 for spaces). Eleven guards mutation-checked, each caught: the screen, membership and
+   deleting checks in `mayEnter`, the entry check, the no-transaction check, the reserved `space:`
+   prefix, a screen removing the member, last-manager on leave, erasure forgetting spaces, and the
+   purge entry's sealed and manager checks.
 2. **Memory (rule 6).** Space-keyed remember/recall, refused for non-members; a test that a
    removed member's recall returns nothing from the space.
 3. **Audit events (rule 9)** and pim-server's listener.

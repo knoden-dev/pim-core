@@ -58,6 +58,9 @@ class ProfileErasureIntegrationTest {
     @Autowired private FileStorage files;
     @Autowired private TransactionTemplate transactions;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.knoden.pim.storage.space.SpaceDatabaseHandler spaceHandler;
+    @Autowired private com.knoden.pim.storage.space.SpaceTenantScope spaceScope;
+    @Autowired private com.knoden.pim.events.SpaceDirectory spaceDirectory;
 
     // Fresh ids per test: the in-memory database and the files folder are shared by this class's tests.
     private final String alice = "alice-" + UUID.randomUUID();
@@ -98,6 +101,27 @@ class ProfileErasureIntegrationTest {
 
     private UUID householdOf(String profileId) {
         return directory.householdOf(profileId).orElseThrow().id();
+    }
+
+    // An account given the same id later must not inherit a matter: erasing takes the person off
+    // every space, while what they wrote there stays with it.
+    @Test
+    void erasing_takesThePersonOffEverySpace_andLeavesTheSpacesData() {
+        UUID matter = UUID.randomUUID();
+        assertThat(spaceHandler.open(bob, matter, "Smith v. Jones")).isNull();
+        jdbc.update("insert into space_member (space_id, profile_id, manager, added_by, added_at) values (?, ?, false, ?, now())",
+                matter, alice, bob);
+        ProfileContext.set(alice);
+        spaceScope.runAs(matter, () -> repository.save(TenantProbeRecord.labelled("alice-in-matter")));
+        ProfileContext.clear();
+
+        eraser.erase(alice);
+
+        assertThat(spaceDirectory.mayEnter(matter, alice)).isFalse();
+        assertThat(spaceDirectory.spacesOf(alice)).isEmpty();
+        ProfileContext.set(bob);
+        assertThat(spaceScope.callAs(matter, () -> repository.findAll().stream().map(TenantProbeRecord::getLabel).toList()))
+                .containsExactly("alice-in-matter");
     }
 
     @Test
@@ -229,7 +253,12 @@ class ProfileErasureIntegrationTest {
     }
 
     // -------------------------------------------------------------------------
-    @SpringBootApplication(scanBasePackages = {"com.knoden.pim.storage.household", "com.knoden.pim.profile"})
+    @SpringBootApplication(scanBasePackages = {"com.knoden.pim.storage.household", "com.knoden.pim.storage.space",
+            "com.knoden.pim.profile"})
+    @org.springframework.boot.persistence.autoconfigure.EntityScan(basePackages = {"com.knoden.pim.storage.household",
+            "com.knoden.pim.storage.space"})
+    @org.springframework.data.jpa.repository.config.EnableJpaRepositories(basePackages = {
+            "com.knoden.pim.storage.household", "com.knoden.pim.storage.space"})
     @Import({TenantConfiguration.class, TenantRowPurger.class, ProfileDataEraser.class})
     static class TestConfig {
 

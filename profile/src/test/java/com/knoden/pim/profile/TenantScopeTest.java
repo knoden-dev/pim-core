@@ -80,4 +80,44 @@ class TenantScopeTest {
         assertThat(TenantScope.isReservedTenantId("alice-1a2b")).isFalse();
         assertThat(TenantScope.isReservedTenantId(null)).isFalse();
     }
+
+    // ── Spaces ──────────────────────────────────────────────────────────────
+
+    private static final UUID SPACE = UUID.fromString("00000000-0000-0000-0000-00000000000c");
+    private static final UUID OTHER_SPACE = UUID.fromString("00000000-0000-0000-0000-00000000000d");
+
+    @Test
+    void callAsSpace_isActiveOnlyForTheWork_underTheSpaceTenant() {
+        String seen = TenantScope.callAsSpace(SPACE, () -> TenantScope.active().orElseThrow());
+
+        assertThat(seen).isEqualTo("space:" + SPACE);
+        assertThat(TenantScope.active()).isEmpty();
+    }
+
+    @Test
+    void enteringAnotherSharedTenantInsideOne_throws_whateverTheKinds() {
+        TenantScope.runAsSpace(SPACE, () -> {
+            assertThatThrownBy(() -> TenantScope.runAsSpace(OTHER_SPACE, () -> { }))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> TenantScope.runAs(HOUSEHOLD, () -> { }))
+                    .isInstanceOf(IllegalStateException.class);
+            TenantScope.runAsSpace(SPACE, () -> { });
+            assertThat(TenantScope.active()).as("inner exit must not clear the outer scope").isPresent();
+        });
+        TenantScope.runAs(HOUSEHOLD, () -> assertThatThrownBy(() -> TenantScope.runAsSpace(SPACE, () -> { }))
+                .isInstanceOf(IllegalStateException.class));
+        assertThat(TenantScope.active()).isEmpty();
+    }
+
+    @Test
+    void spaceTenantIds_areReserved_andNeverAHouseholds() {
+        String tenant = TenantScope.spaceTenantId(SPACE);
+        assertThat(TenantScope.isSpaceTenantId(tenant)).isTrue();
+        assertThat(TenantScope.isHouseholdTenantId(tenant)).isFalse();
+        assertThat(TenantScope.isSpaceTenantId(TenantScope.householdTenantId(HOUSEHOLD))).isFalse();
+        assertThat(TenantScope.isReservedTenantId(tenant)).isTrue();
+        assertThat(TenantScope.isReservedTenantId("space:anything")).isTrue();
+        assertThat(TenantScope.isSpaceTenantId(null)).isFalse();
+        assertThatThrownBy(() -> TenantScope.spaceTenantId(null)).isInstanceOf(NullPointerException.class);
+    }
 }
