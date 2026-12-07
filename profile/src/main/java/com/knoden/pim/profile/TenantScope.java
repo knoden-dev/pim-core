@@ -70,6 +70,17 @@ public final class TenantScope {
         return isHouseholdTenantId(id) || isSpaceTenantId(id) || (id != null && id.startsWith(SYSTEM_TENANT_PREFIX));
     }
 
+    /**
+     * Who owns what is written now for {@code profileId}: the space, while this thread acts in one
+     * (its tenant id, {@code space:<uuid>}), otherwise the person. The one rule for data kept outside
+     * the database's tenant columns - memories, indexed passages, in-memory caches - so a space's
+     * never lands with a person and a person's never with a space. A household scope doesn't change
+     * it: households keep nothing of their own outside their rows.
+     */
+    public static String dataOwner(String profileId) {
+        return active().filter(TenantScope::isSpaceTenantId).orElse(profileId);
+    }
+
     /** The shared tenant (household or space) this thread is currently acting as, if any. */
     public static Optional<String> active() {
         return Optional.ofNullable(ACTIVE.get());

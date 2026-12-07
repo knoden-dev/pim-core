@@ -120,4 +120,14 @@ class TenantScopeTest {
         assertThat(TenantScope.isSpaceTenantId(null)).isFalse();
         assertThatThrownBy(() -> TenantScope.spaceTenantId(null)).isInstanceOf(NullPointerException.class);
     }
+
+    @Test
+    void dataOwner_isTheSpaceInsideOne_andThePersonOtherwise_evenInAHousehold() {
+        java.util.UUID space = java.util.UUID.randomUUID();
+        org.assertj.core.api.Assertions.assertThat(TenantScope.dataOwner("alice")).isEqualTo("alice");
+        org.assertj.core.api.Assertions.assertThat(TenantScope.callAsSpace(space, () -> TenantScope.dataOwner("alice")))
+                .isEqualTo("space:" + space);
+        org.assertj.core.api.Assertions.assertThat(TenantScope.callAs(java.util.UUID.randomUUID(),
+                () -> TenantScope.dataOwner("alice"))).isEqualTo("alice");
+    }
 }

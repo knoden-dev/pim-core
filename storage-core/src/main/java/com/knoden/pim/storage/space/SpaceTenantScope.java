@@ -2,6 +2,7 @@ package com.knoden.pim.storage.space;
 
 import com.knoden.pim.events.SpaceAuditObserver;
 import com.knoden.pim.events.SpaceDirectory;
+import com.knoden.pim.events.SpaceEntry;
 import com.knoden.pim.profile.CurrentProfile;
 import com.knoden.pim.profile.TenantScope;
 import org.springframework.stereotype.Component;
@@ -23,7 +24,7 @@ import java.util.function.Supplier;
  * Callers wrap the call INTO their {@code @Transactional} handler method, never code inside one.
  */
 @Component
-public class SpaceTenantScope {
+public class SpaceTenantScope implements SpaceEntry {
 
     private final SpaceDirectory directory;
     private final SpaceRepository spaces;
@@ -45,6 +46,7 @@ public class SpaceTenantScope {
      * ({@link ClosedSpaceWriteGuard}, whose transaction has rolled back by the time it arrives here),
      * are audited before the exception goes on.
      */
+    @Override
     public <T> T callAs(UUID spaceId, Supplier<T> work) {
         requireNoTransaction();
         String profileId = currentProfile.profileId();
