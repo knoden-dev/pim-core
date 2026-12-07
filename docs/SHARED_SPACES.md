@@ -125,6 +125,10 @@ Households are left exactly as they are.
    - **Deleting:** storage broadcasts `SpaceMessage.Deleted` after a delete; the AI module forgets
      that space's memory, only once `SpaceDirectory.isGone` says it no longer exists.
    - **Moving a person's memory** (`MemoryPorter`) is refused inside any space or household scope.
+   - **A write in flight when the space is deleted** (embedding takes about a second on a local
+     model) could reach the store after the deletion's forget, under a space nobody can enter. After
+     every write into a space's memory the AI module checks whether the space is gone and, if so,
+     forgets again (found 2026-12-07 by the law app's check on a running server with Ollama).
    - Not yet: general chat (`AiMessage.Submit`) has no space form; outside a space it never searches
      one. A matter's own chat comes with pim-law.
    Proven by `SpaceMemoryIsolationTest` (12 cases on Spring AI's `SimpleVectorStore`, which really

@@ -72,10 +72,12 @@ class SpaceMemoryIsolationTest {
     private DefaultSavedMemoryRecall recall;
     private SpaceMemoryScope scope;
     private DefaultAiEventService ai;
+    private WordEmbeddings embeddings;
 
     @BeforeEach
     void aliceAndBobAreOnTheMatter_carolIsNot() {
-        SimpleVectorStore vectors = SimpleVectorStore.builder(new WordEmbeddings()).build();
+        embeddings = new WordEmbeddings();
+        SimpleVectorStore vectors = SimpleVectorStore.builder(embeddings).build();
         store = new DefaultVectorStoreService(vectors, currentProfile);
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("vectorStoreService", store);
@@ -272,6 +274,30 @@ class SpaceMemoryIsolationTest {
         assertThat(recallInSpaceAs("alice", otherMatter, "estate inventory")).contains("estate");
     }
 
+    @Test
+    void aMemoryStillBeingWritten_whenTheSpaceIsDeleted_doesntOutliveIt() throws Exception {
+        // Embedding takes a while (a second on a local model): the space is deleted, and its memory
+        // forgotten, on another thread before this write reaches the store.
+        embeddings.whileEmbedding = () -> {
+            Thread deleting = new Thread(() -> {
+                spaces.delete(matter);
+                profile.set("alice");
+                ai.onSpaceDeleted(new SpaceMessage.Deleted(matter));
+            });
+            deleting.start();
+            try {
+                deleting.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        rememberInMatter("alice", "m1", "settlement offer forty thousand");
+        embeddings.whileEmbedding = null;
+
+        spaces.put(matter, "alice");
+        assertThat(recallInSpaceAs("alice", matter, "settlement offer")).isEmpty();
+    }
+
     // -------------------------------------------------------------------------
 
     private static org.springframework.beans.factory.ObjectProvider<VectorStoreService> beansWith(VectorStoreService service) {
@@ -317,8 +343,14 @@ class SpaceMemoryIsolationTest {
      * are close; texts sharing none score 0, below every recall threshold.
      */
     private static final class WordEmbeddings implements EmbeddingModel {
+        /** Runs once, the next time something is embedded: what happens meanwhile elsewhere. */
+        volatile Runnable whileEmbedding;
+
         @Override
         public EmbeddingResponse call(EmbeddingRequest request) {
+            Runnable meanwhile = whileEmbedding;
+            whileEmbedding = null;
+            if (meanwhile != null) meanwhile.run();
             List<Embedding> out = new ArrayList<>();
             for (String text : request.getInstructions()) {
                 out.add(new Embedding(embedText(text), out.size()));
@@ -328,6 +360,9 @@ class SpaceMemoryIsolationTest {
 
         @Override
         public float[] embed(Document document) {
+            Runnable meanwhile = whileEmbedding;
+            whileEmbedding = null;
+            if (meanwhile != null) meanwhile.run();
             return embedText(document.getText());
         }
 
