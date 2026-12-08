@@ -22,6 +22,24 @@ customer's own machine, and a determined person can patch any Java program. The 
 name, shown in the app, do the rest. We don't add obfuscation, hardware binding or call-home checks:
 each costs privacy or reliability and stops no one who wants to cheat.
 
+## Where the model needs more
+
+The model above is the default for every paid pimi. Three cases need more on top of it:
+
+1. **The pimi relies on a service Knoden runs and pays for** (hosted sync, AI quota Knoden
+   pays for, a paid third-party API behind Knoden's key). The pimi's code follows the licence as
+   usual, but the service is a real subscription: it stops when payment stops, through the
+   service's own `accounts` entitlement, checked by that online service, never by a licence file.
+   A pimi that uses the customer's own key or local AI has no such cost and needs no split.
+2. **Government and larger organisations** often want their own terms: a perpetual licence plus a
+   maintenance contract, a site licence, or a fixed term set by procurement. The licence file
+   covers all of these: a distant `updates-until` date, a large `seats`, or several ids in
+   `pimi`. Only the contract differs; the edition's check is the same.
+3. **The pimi's value is content that goes stale** (rule sets, tax tables, form templates). After a
+   lapse the customer keeps working software with outdated content. That's acceptable, but
+   the pimi must show its content date (for example "rules as of March 2027") wherever the content is
+   used, so nobody relies on stale rules without knowing.
+
 ## The licence file
 
 A UTF-8 properties file with a detached signature, the same shape as the pimi catalog:
