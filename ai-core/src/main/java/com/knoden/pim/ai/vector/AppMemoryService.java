@@ -21,10 +21,27 @@ public interface AppMemoryService {
      * As {@link #remember(String, String, String)}, with the days the record is about (both null for
      * none), so a question about those days finds it (see MemoryDocument#FIELD_FIRST_DAY).
      */
-    void remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay);
+    default void remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay) {
+        remember(source, key, text, firstDay, lastDay, List.of());
+    }
 
-    /** A record's text and the days it is about (both null for none), for {@link #catchUpDated}. */
-    record Entry(String text, LocalDate firstDay, LocalDate lastDay) {
+    /**
+     * As {@link #remember(String, String, String, LocalDate, LocalDate)}, with who the record is about
+     * besides the user (names and email addresses; empty for none), so a question naming one of them
+     * finds every record about them (see MemoryDocument#FIELD_PEOPLE).
+     */
+    void remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay, List<String> people);
+
+    /** A record's text, the days it is about (both null for none) and its people, for {@link #catchUpDated}. */
+    record Entry(String text, LocalDate firstDay, LocalDate lastDay, List<String> people) {
+        public Entry {
+            people = people == null ? List.of() : List.copyOf(people);
+        }
+
+        /** A record about no one in particular. */
+        public Entry(String text, LocalDate firstDay, LocalDate lastDay) {
+            this(text, firstDay, lastDay, List.of());
+        }
     }
 
     /** Drops these records of {@code source} for the acting profile. */

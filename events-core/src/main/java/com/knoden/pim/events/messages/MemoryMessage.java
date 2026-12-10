@@ -35,8 +35,12 @@ public sealed interface MemoryMessage extends EventMessage
      * Remember {@code text} as the record {@code key} of {@code source}, replacing an earlier one.
      * {@code firstDay} and {@code lastDay} are the days it is about (an appointment's, a task's due
      * date, a diary entry's), so a question about those days finds it; both null when it has none.
+     * {@code people} are who it is about other than the user, as the app knows them: names and email
+     * addresses ("Marta Lindstrom", "marta@example.org"; an email's other people, an appointment's
+     * attendees), so a question naming one of them finds every record about them; empty for none.
      */
-    record Remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay) implements MemoryMessage {
+    record Remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay,
+                    List<String> people) implements MemoryMessage {
         public Remember {
             if (firstDay == null || lastDay == null) {
                 firstDay = firstDay == null ? lastDay : firstDay;
@@ -44,9 +48,15 @@ public sealed interface MemoryMessage extends EventMessage
             } else if (lastDay.isBefore(firstDay)) {
                 lastDay = firstDay;
             }
+            people = MemoryMessage.cleanPeople(people);
         }
 
-        /** A record about no day in particular. */
+        /** A record about no one in particular. */
+        public Remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay) {
+            this(source, key, text, firstDay, lastDay, List.of());
+        }
+
+        /** A record about no day and no one in particular. */
         public Remember(String source, String key, String text) {
             this(source, key, text, null, null);
         }
@@ -72,8 +82,8 @@ public sealed interface MemoryMessage extends EventMessage
         }
     }
 
-    /** One record of a {@link CatchUp}: the app's key for it, the text to remember and its days (see {@link Remember}). */
-    record Record(String key, String text, LocalDate firstDay, LocalDate lastDay) {
+    /** One record of a {@link CatchUp}: the app's key for it, the text to remember, its days and its people (see {@link Remember}). */
+    record Record(String key, String text, LocalDate firstDay, LocalDate lastDay, List<String> people) {
         public Record {
             if (firstDay == null || lastDay == null) {
                 firstDay = firstDay == null ? lastDay : firstDay;
@@ -81,12 +91,29 @@ public sealed interface MemoryMessage extends EventMessage
             } else if (lastDay.isBefore(firstDay)) {
                 lastDay = firstDay;
             }
+            people = MemoryMessage.cleanPeople(people);
+        }
+
+        /** A record about no one in particular. */
+        public Record(String key, String text, LocalDate firstDay, LocalDate lastDay) {
+            this(key, text, firstDay, lastDay, List.of());
         }
 
         /** A record about no day in particular. */
         public Record(String key, String text) {
             this(key, text, null, null);
         }
+    }
+
+    /** At most this many people per record, each at most {@value #PERSON_CHARS} characters, blanks dropped. */
+    int MAX_PEOPLE = 50;
+    int PERSON_CHARS = 320;
+
+    private static List<String> cleanPeople(List<String> people) {
+        return people == null ? List.of() : people.stream()
+                .filter(java.util.Objects::nonNull).map(String::strip).filter(person -> !person.isEmpty())
+                .map(person -> person.length() > PERSON_CHARS ? person.substring(0, PERSON_CHARS) : person)
+                .distinct().limit(MAX_PEOPLE).toList();
     }
 
     /**

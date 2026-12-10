@@ -185,4 +185,11 @@ public interface VectorStoreService {
      * every score accepted, since the day decides, not the meaning.
      */
     List<MemoryDocument> datedWithin(java.time.LocalDate first, java.time.LocalDate last, String query, int limit);
+
+    /**
+     * The current profile's app records about anyone known by one of {@code words} (see
+     * MemoryDocument#FIELD_PEOPLE and PeopleWords), at most {@code limit}, the closest to
+     * {@code query} first; every score accepted, since the person decides, not the meaning.
+     */
+    List<MemoryDocument> about(java.util.Collection<String> words, String query, int limit);
 }

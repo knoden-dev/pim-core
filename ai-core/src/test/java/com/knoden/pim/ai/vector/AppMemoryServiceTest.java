@@ -111,6 +111,21 @@ class AppMemoryServiceTest {
     }
 
     @Test
+    void aRecordsPeople_areKeptAsTheWordsTheyAreFoundBy() {
+        AppMemoryService memory = service(store);
+
+        memory.remember("mail", "5:abc", "Email I sent to Marta Lindstrom", null, null,
+                List.of("Marta Lindstrom <marta@example.org>"));
+        memory.remember("notes", "n1", "Buy milk.");
+
+        ArgumentCaptor<MemoryDocument> stored = ArgumentCaptor.forClass(MemoryDocument.class);
+        verify(store, times(2)).store(stored.capture());
+        assertThat(stored.getAllValues().getFirst().toDocument().getMetadata())
+                .containsEntry(MemoryDocument.FIELD_PEOPLE, List.of("marta@example.org", "marta", "lindstrom"));
+        assertThat(stored.getAllValues().getLast().toDocument().getMetadata()).doesNotContainKey(MemoryDocument.FIELD_PEOPLE);
+    }
+
+    @Test
     void anotherProfile_namesAnotherDocument_andNoProfileKeepsNothing() {
         AppMemoryService memory = service(store);
         memory.remember("diary", "entry-1", "Alice's.");
