@@ -2,6 +2,7 @@ package com.knoden.pim.ai.orchestration;
 
 import com.knoden.pim.ai.routing.AppContextSource;
 import com.knoden.pim.ai.routing.AskedDays;
+import com.knoden.pim.ai.routing.AskedPeople;
 import com.knoden.pim.events.AppDirectory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
@@ -487,6 +488,16 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                         conversationId, days.days(), dated.size());
                 memories = withDated(dated, memories);
             }
+            // A question naming someone gets every app record about them, picked by person, newest
+            // first (see AskedPeople): asked "what do I email Marta about?", recall alone gave older
+            // emails and missed the one sent that day.
+            List<String> named = context == null && !outward ? AskedPeople.in(input) : List.of();
+            List<Document> involving = named.isEmpty() ? List.of() : involving(named, input);
+            if (!involving.isEmpty()) {
+                log.info("Conversation {}'s question names someone; {} app record(s) about them", conversationId, involving.size());
+                java.util.Set<String> listed = involving.stream().map(Document::getId).collect(Collectors.toSet());
+                memories = memories.stream().filter(memory -> !listed.contains(memory.getId())).toList();
+            }
             log.info("{} saved memories match conversation {}'s question", memories.size(), conversationId);
             // Recalled text is material the answer was given, as a tool's would be: named in the
             // reply, when the reply draws on it, whether or not the model calls a tool (live,
@@ -501,10 +512,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             // Small talk with nothing saved matching goes alone: given the "nothing saved matches" note,
             // "thanks!" was answered "I will use all the saved details I have while adhering strictly
             // to the guidelines we discussed" (2026-10-29).
-            String withSaved = memories.isEmpty() && sorted != null && sorted.kind().smallTalk()
+            // With records about the person named, an empty closest-few needs no "nothing saved matches".
+            String withSaved = memories.isEmpty() && (!involving.isEmpty() || sorted != null && sorted.kind().smallTalk())
                     ? asked : withMemories(asked, memories, toolsWired);
             if (days != null) {
                 withSaved = withDays(withSaved, days, dated, LocalDate.now());
+            }
+            if (!involving.isEmpty()) {
+                withSaved = withPeople(withSaved, named, involving);
             }
             // The place may be in what the user saved, not the question: "what time is it where my
             // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
@@ -846,6 +861,68 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             }
         }
         return found.values().stream().limit(limit).toList();
+    }
+
+    /** How many app records about the people a question names are searched, then given at most, and how
+     * much of each: a list of what went on with them, which the closest few by meaning give in full. */
+    static final int PEOPLE_SEARCH = 60;
+    static final int PEOPLE_LIMIT = 10;
+    static final int PEOPLE_RECORD_CHARS = 300;
+
+    /** The acting profile's app records about anyone the question names, newest first; none when the store can't say. */
+    private List<Document> involving(List<String> named, String question) {
+        try {
+            return newestFirst(vectorStoreService.about(named, question, PEOPLE_SEARCH).stream()
+                    .map(MemoryDocument::toDocument).toList(), PEOPLE_LIMIT);
+        } catch (RuntimeException e) {
+            log.warn("Couldn't pick the records about the people named ({}); recall by meaning only",
+                    e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    /** The newest {@code limit} of {@code records} by the last day each is about, those without a day last. */
+    static List<Document> newestFirst(List<Document> records, int limit) {
+        return records.stream()
+                .sorted(java.util.Comparator.comparingLong((Document record) ->
+                        record.getMetadata().get(MemoryDocument.FIELD_LAST_DAY) instanceof Number day ? day.longValue() : Long.MIN_VALUE)
+                        .reversed())
+                .limit(limit)
+                .toList();
+    }
+
+    /**
+     * {@code message} with the records about the people it names: newest first, each with its day
+     * and cut to {@value #PEOPLE_RECORD_CHARS} characters. Unlike recall's closest few, these are
+     * picked by who they are about, so the model is told they are the newest about them, not all.
+     */
+    static String withPeople(String message, List<String> named, List<Document> involving) {
+        java.util.Set<String> theirs = new java.util.HashSet<>();
+        involving.forEach(record -> {
+            if (record.getMetadata().get(MemoryDocument.FIELD_PEOPLE) instanceof java.util.Collection<?> people) {
+                people.forEach(person -> theirs.add(String.valueOf(person)));
+            }
+        });
+        String who = named.stream().filter(theirs::contains).map(DefaultAiOrchestrationService::capitalized)
+                .collect(Collectors.joining(", "));
+        String records = involving.stream()
+                .map(record -> dayLabel(record) + shortened(record.getText()))
+                .collect(Collectors.joining("\n"));
+        return message + "\n\nThe newest of what the user's apps saved about " + (who.isEmpty() ? "the people named" : who)
+                + " (" + involving.size() + (involving.size() == 1 ? " record" : " records") + ", newest first, each cut short):\n"
+                + "---------------------\n" + records + "\n---------------------\n"
+                + "For what the user has had going on with them - what they wrote, asked, agreed or have coming up - "
+                + "answer from this list, newest first. If the records are about different people of that name, say "
+                + "which one each answer is about.";
+    }
+
+    private static String shortened(String text) {
+        String flat = text == null ? "" : text.strip().replaceAll("\\s+", " ");
+        return flat.length() <= PEOPLE_RECORD_CHARS ? flat : flat.substring(0, PEOPLE_RECORD_CHARS).strip() + "...";
+    }
+
+    private static String capitalized(String word) {
+        return word.contains("@") || word.isEmpty() ? word : Character.toUpperCase(word.charAt(0)) + word.substring(1);
     }
 
     /** How many app records a question about days is given at most. */

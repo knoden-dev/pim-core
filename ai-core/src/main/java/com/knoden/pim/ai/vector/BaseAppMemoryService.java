@@ -55,12 +55,12 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
     }
 
     @Override
-    public void remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay) {
+    public void remember(String source, String key, String text, LocalDate firstDay, LocalDate lastDay, List<String> people) {
         VectorStoreService store = vectorStoreService.getIfAvailable();
         if (store == null || text == null || text.isBlank()) {
             return;
         }
-        store.store(record(source, key, new Entry(text, firstDay, lastDay)));
+        store.store(record(source, key, new Entry(text, firstDay, lastDay, people)));
         log.debug("Remembered a {} record", source);
     }
 
@@ -151,6 +151,10 @@ public abstract class BaseAppMemoryService implements AppMemoryService {
             }
             record.metadata(MemoryDocument.FIELD_FIRST_DAY, first.toEpochDay())
                     .metadata(MemoryDocument.FIELD_LAST_DAY, last.toEpochDay());
+        }
+        List<String> people = PeopleWords.of(entry.people());
+        if (!people.isEmpty()) {
+            record.metadata(MemoryDocument.FIELD_PEOPLE, people);
         }
         return record.build();
     }

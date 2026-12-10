@@ -27,6 +27,8 @@ import java.util.UUID;
  *       {@code Lease, page 4} (an extra field, set with {@link Builder#metadata})</li>
  *   <li>{@value #FIELD_FIRST_DAY}, {@value #FIELD_LAST_DAY} — optional; the days an app record is
  *       about, as epoch days (extra fields)</li>
+ *   <li>{@value #FIELD_PEOPLE} — optional; who an app record is about, as {@link PeopleWords} (an
+ *       extra field)</li>
  * </ul>
  *
  * <h2>Construction</h2>
@@ -53,6 +55,12 @@ public final class MemoryDocument {
      * PIM picks the records in those days by these instead (see VectorStoreService#datedWithin). */
     public static final String FIELD_FIRST_DAY       = "firstDay";
     public static final String FIELD_LAST_DAY        = "lastDay";
+    /** Who an {@link MemoryType#APP_RECORD} is about besides the user, as {@link PeopleWords}: a list of
+     * lowercased name words and email addresses. Recall by meaning misses "what do I email Marta
+     * about?" (a name is a few words of a long text); PIM picks every record about the people a
+     * question names by this instead (see VectorStoreService#about). Both stores' filters match a
+     * list field when any of its words equals the one asked for. */
+    public static final String FIELD_PEOPLE          = "people";
 
     // ── Memory types ───────────────────────────────────────────────────────────
 

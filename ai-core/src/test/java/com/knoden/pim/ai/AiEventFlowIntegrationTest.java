@@ -171,11 +171,11 @@ class AiEventFlowIntegrationTest {
         aiEventService.onRemember(new com.knoden.pim.events.messages.MemoryMessage.Remember("diary", "k1", "A walk.", dec4, null));
         aiEventService.onForget(new com.knoden.pim.events.messages.MemoryMessage.Forget("diary", java.util.List.of("k1")));
 
-        verify(appMemoryService).remember("diary", "k1", "A walk.", dec4, dec4);
+        verify(appMemoryService).remember("diary", "k1", "A walk.", dec4, dec4, java.util.List.of());
         verify(appMemoryService).forget("diary", java.util.List.of("k1"));
 
         org.mockito.Mockito.doThrow(new IllegalStateException("embedding model down"))
-                .when(appMemoryService).remember("diary", "k2", "Text.", null, null);
+                .when(appMemoryService).remember("diary", "k2", "Text.", null, null, java.util.List.of());
         aiEventService.onRemember(new com.knoden.pim.events.messages.MemoryMessage.Remember("diary", "k2", "Text."));
         org.mockito.Mockito.verifyNoInteractions(eventPublisher);
     }

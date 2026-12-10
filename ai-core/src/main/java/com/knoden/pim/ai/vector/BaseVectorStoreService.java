@@ -218,6 +218,20 @@ public abstract class BaseVectorStoreService implements VectorStoreService {
     }
 
     @Override
+    public List<MemoryDocument> about(java.util.Collection<String> words, String query, int limit) {
+        if (words.isEmpty()) {
+            return List.of();
+        }
+        var b = new FilterExpressionBuilder();
+        var filter = b.and(
+                b.and(b.eq(MemoryDocument.FIELD_USER_ID, MemoryOwner.of(currentProfile)),
+                        b.eq(MemoryDocument.FIELD_TYPE, MemoryDocument.MemoryType.APP_RECORD.name())),
+                b.in(MemoryDocument.FIELD_PEOPLE, List.copyOf(words).toArray())).build();
+        return doSearch(query == null || query.isBlank() ? "person" : query, limit,
+                SearchRequest.SIMILARITY_THRESHOLD_ACCEPT_ALL, filter);
+    }
+
+    @Override
     public List<MemoryDocument> allOfProfile(int limit) {
         // The stores can't list, only search: a search that accepts every score returns them all.
         var filter = new FilterExpressionBuilder()

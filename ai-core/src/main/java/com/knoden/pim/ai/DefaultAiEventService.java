@@ -197,7 +197,8 @@ public class DefaultAiEventService extends BaseEventService {
 
     private void remember(MemoryMessage.Remember message) {
         try {
-            appMemoryService.remember(message.source(), message.key(), message.text(), message.firstDay(), message.lastDay());
+            appMemoryService.remember(message.source(), message.key(), message.text(), message.firstDay(), message.lastDay(),
+                    message.people());
         } catch (Exception e) {
             // Not the message: it would name the record. The app's own copy is unaffected.
             log.warn("[Messenger] Couldn't remember a {} record ({})", message.source(), e.getClass().getSimpleName());
@@ -262,7 +263,7 @@ public class DefaultAiEventService extends BaseEventService {
     private void catchUp(MemoryMessage.CatchUp catchUp) {
         Map<String, AppMemoryService.Entry> records = new LinkedHashMap<>();
         catchUp.records().forEach(record -> records.put(record.key(),
-                new AppMemoryService.Entry(record.text(), record.firstDay(), record.lastDay())));
+                new AppMemoryService.Entry(record.text(), record.firstDay(), record.lastDay(), record.people())));
         try {
             appMemoryService.catchUpDated(catchUp.source(), catchUp.version(), records);
         } catch (Exception e) {
