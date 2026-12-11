@@ -1,8 +1,9 @@
 # Paid pimi licences - design
 
-> **Status: proposed 2026-12-07, not built.** The owner decided how paid pimi are sold: annual
-> subscriptions, and the customer keeps what they received if they stop paying. This document says how
-> an edition checks that, offline. Prices are not part of it.
+> **Status: pim-core's part built 2026-12-11** (`workspaces`, package `catalog`); the editions'
+> part (catalog fields, the Import licence page, audit) isn't yet. The owner decided how paid pimi are
+> sold: annual subscriptions, and the customer keeps what they received if they stop paying. This
+> document says how an edition checks that, offline. Prices are not part of it.
 
 ## The model
 
@@ -90,9 +91,15 @@ paid pimi to everyone.
 
 ## Kernel and editions
 
-- `workspaces` (the pimi loader layer, never the kernel) gets the primitives: `PimiLicence`
-  (parse), `PimiLicenceVerifier` (signature), `PimiLicenceStore` (owner-only files beside the
-  catalog store, as `OwnerOnlyFiles` does) and the installer check. No price, customer list or
+- `workspaces` (the pimi loader layer, never the kernel) has the primitives: `PimiLicence`
+  (parse), `PimiLicenceVerifier` (signature, sharing `P256Signatures` with the catalog's),
+  `PimiLicenceStore` (one owner-only `<licence.id>.licence` file per licence, in the signed form the
+  issuer sends) and the installer check. `PimiLicenceSigner` (`keygen`, `sign`) is the issuer's tool.
+  An edition turns licences on with `pim.workspaces.licence.public-keys` and `pim.workspaces.licence.dir`;
+  without a licence key there is no store and the installer refuses every paid pimi.
+  `PimiCatalogSigner` refuses to sign a catalog with a paid entry that has no `released` date, and
+  the catalog refuses a `licence` that is neither `paid` nor `free`, so a typo can't make a paid
+  pimi free. No price, customer list or
   Stripe code ever goes into pim-core.
 - Editions add the screen: an "Import licence" page that shows the licensee, pimi and
   updates-until date for each licence, plus a line in About. Editions also configure the licence public key(s), as they do the
@@ -117,14 +124,12 @@ strictly would mean refusing a lawyer at the worst moment, which isn't worth wha
    entitlement, and the accounts server signs a licence with the licence key it holds and sends it to the customer.
    The edition checks the file the same way. Stripe is only how the money arrives.
 
-## Open questions - the owner's to decide
+## Decided 2026-12-11
 
-- **Security fixes after a lapse.** Strict: no new builds at all. Kind: a catalog flag lets a
-  security-only build install for anyone who ever held a licence for that pimi. The kind option costs a
-  backport line per pimi.
-- **Trials.** A licence with a short `updates-until` can't express a trial: since nothing switches
-  off, a trial would mean a free pimi forever. Either no trials, or a demo build that
-  is a different (free) pimi.
-- **Revocation** (refunds, chargebacks). Since nothing switches off, revoking only matters for
-  future installs; a `revoked` list in the signed catalog would do it. Probably not worth it
-  before the first chargeback.
+- **Security fixes after a lapse: strict.** No build released after `updates-until` installs, fixes
+  included; the customer keeps the builds they have and renews to get fixes. A security-only
+  exception can be added later without changing licences.
+- **Trials: none at launch.** The free app a paid pimi builds on is the
+  way to try it.
+- **Revocation: not yet.** Add a signed `revoked` list to the catalog after the first refund or
+  chargeback actually needs one.

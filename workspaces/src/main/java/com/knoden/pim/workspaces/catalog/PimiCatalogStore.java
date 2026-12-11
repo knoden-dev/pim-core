@@ -76,10 +76,12 @@ public final class PimiCatalogStore {
         return signed;
     }
 
-    private record Signed(byte[] signature, byte[] catalog) {
+    /** A file in signed form, split into its signature line and the signed bytes after it. */
+    record Signed(byte[] signature, byte[] catalog) {
     }
 
-    private static Optional<Signed> split(byte[] signed) {
+    /** Splits a file in signed form; empty if it has no signature line. */
+    static Optional<Signed> split(byte[] signed) {
         int newline = indexOf(signed, (byte) '\n');
         if (newline < 0) {
             return Optional.empty();

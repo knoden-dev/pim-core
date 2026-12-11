@@ -75,4 +75,37 @@ class PimiCatalogConfigurationTest {
 
         assertThatThrownBy(() -> start(environment).close()).hasRootCauseInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void withALicenceKey_paidPimisCanBeInstalledUnderImportedLicences() {
+        MockEnvironment environment = withFolders()
+                .withProperty("pim.workspaces.catalog.public-keys[0]", CatalogKeys.p256().publicKey())
+                .withProperty("pim.workspaces.licence.public-keys[0]", CatalogKeys.p256().publicKey())
+                .withProperty("pim.workspaces.licence.dir", dir.resolve("licences").toString());
+
+        try (AnnotationConfigApplicationContext context = start(environment)) {
+            assertThat(context.getBeansOfType(PimiLicenceStore.class)).hasSize(1);
+            assertThat(context.getBeansOfType(PimiInstaller.class)).hasSize(1);
+        }
+    }
+
+    @Test
+    void withoutALicenceKey_thereIsNoLicenceStore() {
+        MockEnvironment environment = withFolders()
+                .withProperty("pim.workspaces.catalog.public-keys[0]", CatalogKeys.p256().publicKey());
+
+        try (AnnotationConfigApplicationContext context = start(environment)) {
+            assertThat(context.getBeansOfType(PimiLicenceStore.class)).isEmpty();
+        }
+    }
+
+    @Test
+    void aLicenceKeyWithoutItsFolder_stopsTheStart() {
+        MockEnvironment environment = withFolders()
+                .withProperty("pim.workspaces.catalog.public-keys[0]", CatalogKeys.p256().publicKey())
+                .withProperty("pim.workspaces.licence.public-keys[0]", CatalogKeys.p256().publicKey());
+
+        assertThatThrownBy(() -> start(environment).close()).rootCause()
+                .hasMessageContaining("pim.workspaces.licence.dir must be set");
+    }
 }
