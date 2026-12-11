@@ -195,6 +195,104 @@ class PimiInstallerTest {
         assertThat(trust.read()).containsEntry("diary", sha256Hex(fetched));
     }
 
+    // Paid pimis: only the install looks at a licence, and only its updates-until against the build's release date.
+
+    private final CatalogKeys licenceIssuer = CatalogKeys.p256();
+
+    private PimiLicenceStore licences(String... pimisAndUntil) {
+        PimiLicenceStore store = new PimiLicenceStore(tempDir.resolve("licences"),
+                new PimiLicenceVerifier(List.of(licenceIssuer.publicKey())));
+        for (int i = 0; i < pimisAndUntil.length; i += 2) {
+            byte[] licence = PimiLicenceTest.licence("lic-" + i, pimisAndUntil[i], pimisAndUntil[i + 1]);
+            store.importSigned(PimiCatalogStore.signedForm(licence, licenceIssuer.sign(licence)));
+        }
+        return store;
+    }
+
+    private PimiInstaller paidInstaller(Path pimis, PimiLicenceStore licences) {
+        return new PimiInstaller(pimis, List.of(), new InstalledPimiTrust(tempDir.resolve("trust.properties")),
+                Optional.of("0.51.0"), Optional.of(licences));
+    }
+
+    @Test
+    void aPaidBuildReleasedWithinTheLicencesUpdates_isInstalled() throws IOException {
+        Path fetched = write("alpha.pimi", "alpha build");
+        PimiCatalog catalog = verified(entry("alpha", sha256Hex(fetched)), "pimi.alpha.licence=paid",
+                "pimi.alpha.released=2027-12-07");
+        Path pimis = tempDir.resolve("pimis");
+
+        Path installed = paidInstaller(pimis, licences("alpha", "2027-12-07")).install(catalog, "alpha", fetched);
+
+        assertThat(installed).isEqualTo(pimis.resolve("alpha.pimi"));
+    }
+
+    @Test
+    void aPaidBuildReleasedAfterTheLicencesUpdatesEnded_isntInstalled() throws IOException {
+        Path fetched = write("alpha.pimi", "alpha build");
+        PimiCatalog catalog = verified(entry("alpha", sha256Hex(fetched)), "pimi.alpha.licence=paid",
+                "pimi.alpha.released=2027-12-08");
+        Path pimis = tempDir.resolve("pimis");
+
+        assertThatThrownBy(() -> paidInstaller(pimis, licences("alpha", "2027-12-07")).install(catalog, "alpha", fetched))
+                .isInstanceOf(PimiInstallRefusedException.class)
+                .hasMessage("alpha 1.0.0 was released on 2027-12-08, after your licence's updates ended on 2027-12-07; "
+                        + "renew it to install this build");
+        assertThat(Files.exists(pimis.resolve("alpha.pimi"))).isFalse();
+    }
+
+    @Test
+    void aRenewal_letsTheLaterBuildIn() throws IOException {
+        Path fetched = write("alpha.pimi", "alpha build");
+        PimiCatalog catalog = verified(entry("alpha", sha256Hex(fetched)), "pimi.alpha.licence=paid",
+                "pimi.alpha.released=2028-03-01");
+
+        paidInstaller(tempDir.resolve("pimis"), licences("alpha", "2027-12-07", "alpha", "2028-12-07"))
+                .install(catalog, "alpha", fetched);
+    }
+
+    @Test
+    void aPaidPimiWithNoLicenceForIt_isntInstalled() throws IOException {
+        Path fetched = write("alpha.pimi", "alpha build");
+        PimiCatalog catalog = verified(entry("alpha", sha256Hex(fetched)), "pimi.alpha.licence=paid",
+                "pimi.alpha.released=2027-01-01");
+
+        assertThatThrownBy(() -> paidInstaller(tempDir.resolve("pimis"), licences("gamma", "2099-01-01"))
+                .install(catalog, "alpha", fetched))
+                .isInstanceOf(PimiInstallRefusedException.class)
+                .hasMessage("alpha needs a licence: import yours, then install it");
+    }
+
+    // An edition that takes no licences (no licence key) installs free pimis only.
+    @Test
+    void withoutALicenceStore_noPaidPimiIsInstalled() throws IOException {
+        Path fetched = write("alpha.pimi", "alpha build");
+        PimiCatalog catalog = verified(entry("alpha", sha256Hex(fetched)), "pimi.alpha.licence=PAID",
+                "pimi.alpha.released=2027-01-01");
+
+        assertThatThrownBy(() -> installer(tempDir.resolve("pimis")).install(catalog, "alpha", fetched))
+                .isInstanceOf(PimiInstallRefusedException.class).hasMessageContaining("needs a licence");
+    }
+
+    // A catalog mistake must not open a paid pimi to everyone.
+    @Test
+    void aPaidEntryWithNoReleaseDate_isntInstalled() throws IOException {
+        Path fetched = write("alpha.pimi", "alpha build");
+        PimiCatalog catalog = verified(entry("alpha", sha256Hex(fetched)), "pimi.alpha.licence=paid");
+
+        assertThatThrownBy(() -> paidInstaller(tempDir.resolve("pimis"), licences("alpha", "2099-01-01"))
+                .install(catalog, "alpha", fetched))
+                .isInstanceOf(PimiInstallRefusedException.class)
+                .hasMessage("alpha 1.0.0 can't be installed: the catalog doesn't say when it was released");
+    }
+
+    @Test
+    void aFreePimi_needsNoLicence() throws IOException {
+        Path fetched = write("diary.pimi", "diary build");
+        PimiCatalog catalog = verified(entry("diary", sha256Hex(fetched)), "pimi.diary.licence=free");
+
+        paidInstaller(tempDir.resolve("pimis"), licences()).install(catalog, "diary", fetched);
+    }
+
     private PimiInstaller installer(Path pimis, Path... otherFolders) {
         return new PimiInstaller(pimis, List.of(otherFolders),
                 new InstalledPimiTrust(tempDir.resolve("trust.properties")), Optional.of("0.51.0"));

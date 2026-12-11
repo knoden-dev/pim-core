@@ -35,6 +35,10 @@ import java.util.Map;
  *     <li>{@code catalog.public-keys} - the publishers' catalog keys (base64 X.509, P-256); with none,
  *     no catalog is read and nothing can be installed from one.</li>
  *     <li>{@code catalog.dir} - where the accepted catalog is kept.</li>
+ *     <li>{@code licence.public-keys} - the keys licences for paid pimis are signed with (base64
+ *     X.509, P-256), never the catalog's; with none, no licence is accepted and no paid pimi can be
+ *     installed.</li>
+ *     <li>{@code licence.dir} - where imported licences are kept.</li>
  * </ul>
  * Unlike upstream PIM there are no default folders (upstream used {@code ~/.pim/...}): nothing is
  * loaded until the application sets {@code dir} and at least one pimi folder, so a server never
@@ -50,6 +54,7 @@ public class WorkspaceProperties {
     private String installedTrustFile;
     private Map<String, String> trusted = new LinkedHashMap<>();
     private final Catalog catalog = new Catalog();
+    private final Licence licence = new Licence();
 
     /** {@code pim.workspaces.catalog.*}: see the class comment. */
     public static class Catalog {
@@ -75,6 +80,32 @@ public class WorkspaceProperties {
 
     public Catalog getCatalog() {
         return catalog;
+    }
+
+    /** {@code pim.workspaces.licence.*}: see the class comment. */
+    public static class Licence {
+        private List<String> publicKeys = new ArrayList<>();
+        private String dir;
+
+        public List<String> getPublicKeys() {
+            return publicKeys;
+        }
+
+        public void setPublicKeys(List<String> publicKeys) {
+            this.publicKeys = publicKeys;
+        }
+
+        public String getDir() {
+            return dir;
+        }
+
+        public void setDir(String dir) {
+            this.dir = dir;
+        }
+    }
+
+    public Licence getLicence() {
+        return licence;
     }
 
     public boolean isEnabled() {

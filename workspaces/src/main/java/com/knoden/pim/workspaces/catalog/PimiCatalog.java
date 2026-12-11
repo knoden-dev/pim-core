@@ -12,6 +12,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -44,6 +46,7 @@ import java.util.regex.Pattern;
  * pimi.diary.core-max=0.99.0
  * pimi.diary.publisher=Knoden
  * pimi.diary.licence=free
+ * pimi.diary.released=2026-11-30
  * pimi.diary.keywords=journal, feelings, gratitude, my day
  * pimi.diary.important-since=1.4.0
  * pimi.diary.important-note=Entries can be locked with a passcode
@@ -64,7 +67,11 @@ import java.util.regex.Pattern;
  * them. {@code important-since} marks the update worth telling people about: anyone on an older
  * version than it is told when this build is offered; everyone else finds the update on the Apps
  * page without being told. It is a version no newer than {@code version}; {@code important-note}
- * says in one line what the update brings. A {@code workspace.<id>} is a starter workspace: a named set of the catalog's pimis that a
+ * says in one line what the update brings. {@code licence} is {@code paid} for a pimi sold under a
+ * licence ({@link PimiLicence}), {@code free} or blank otherwise; {@code released} is the date this
+ * build was released (YYYY-MM-DD), which a paid pimi must have: the installer compares it with the
+ * licence's {@code updates-until} ({@link PimiInstaller}). Both come from the signed catalog, so no
+ * one can change them on their own computer. A {@code workspace.<id>} is a starter workspace: a named set of the catalog's pimis that a
  * new person can begin with, every one of them offered in the same catalog. A starter listing more
  * pimis than a workspace holds ({@link WorkspaceManifest#MAX_PIMIS}) isn't offered: an older
  * catalog could have one, and refusing the whole signed catalog for it would cost every update.
@@ -77,6 +84,8 @@ import java.util.regex.Pattern;
 public final class PimiCatalog {
 
     static final String FORMAT = "1";
+    static final String PAID = "paid";
+    private static final String FREE = "free";
     private static final Pattern PIMI_KEY = Pattern.compile("^pimi\\.([^.]+)\\.([a-z0-9-]+)$");
     private static final Pattern STARTER_KEY = Pattern.compile("^workspace\\.([^.]+)\\.([a-z0-9-]+)$");
     private static final Pattern EDITION_KEY = Pattern.compile("^edition\\.([^.]+)\\.([a-z0-9-]+)$");
@@ -92,12 +101,32 @@ public final class PimiCatalog {
      */
     public record Entry(String id, String name, String version, String sha256, String file, String type,
                         String subtype, String description, String coreMin, String coreMax, String publisher,
-                        String licence, List<String> keywords, String importantSince, String importantNote) {
+                        String licence, List<String> keywords, String importantSince, String importantNote,
+                        String released) {
 
         public Entry {
             keywords = List.copyOf(keywords);
             importantSince = importantSince == null ? "" : importantSince;
             importantNote = importantNote == null ? "" : importantNote;
+            released = released == null ? "" : released;
+        }
+
+        /** An entry with no release date: what catalogs before {@code released} held. */
+        public Entry(String id, String name, String version, String sha256, String file, String type,
+                     String subtype, String description, String coreMin, String coreMax, String publisher,
+                     String licence, List<String> keywords, String importantSince, String importantNote) {
+            this(id, name, version, sha256, file, type, subtype, description, coreMin, coreMax, publisher,
+                    licence, keywords, importantSince, importantNote, "");
+        }
+
+        /** True if this pimi is sold under a licence: installing a build of it needs one ({@link PimiInstaller}). */
+        public boolean isPaid() {
+            return PAID.equalsIgnoreCase(licence);
+        }
+
+        /** The date this build was released; empty if the catalog doesn't say. */
+        public Optional<LocalDate> releasedOn() {
+            return released.isEmpty() ? Optional.empty() : Optional.of(LocalDate.parse(released));
         }
 
         /** An entry with no important update marked: what catalogs before {@code important-since} held. */
@@ -105,7 +134,7 @@ public final class PimiCatalog {
                      String subtype, String description, String coreMin, String coreMax, String publisher,
                      String licence, List<String> keywords) {
             this(id, name, version, sha256, file, type, subtype, description, coreMin, coreMax, publisher,
-                    licence, keywords, "", "");
+                    licence, keywords, "", "", "");
         }
 
         /**
@@ -314,6 +343,20 @@ public final class PimiCatalog {
             throw new PimiCatalogException("The catalog's important-since for '" + id
                     + "' isn't a version no newer than " + version + ": " + importantSince);
         }
+        String licence = optional(id, "licence", properties);
+        if (!licence.isEmpty() && !PAID.equalsIgnoreCase(licence) && !FREE.equalsIgnoreCase(licence)) {
+            // A typo must not turn a paid pimi into a free one.
+            throw new PimiCatalogException("The catalog's licence for '" + id + "' is neither paid nor free: " + licence);
+        }
+        String released = optional(id, "released", properties);
+        if (!released.isEmpty()) {
+            try {
+                LocalDate.parse(released);
+            } catch (DateTimeParseException e) {
+                throw new PimiCatalogException("The catalog's released for '" + id + "' isn't a date (YYYY-MM-DD): "
+                        + released, e);
+            }
+        }
         for (String bound : new String[] {"core-min", "core-max"}) {
             if (!PimiVersions.isBound(optional(id, bound, properties))) {
                 throw new PimiCatalogException("The catalog's " + bound + " for '" + id + "' isn't a version bound");
@@ -330,10 +373,11 @@ public final class PimiCatalog {
                 optional(id, "core-min", properties),
                 optional(id, "core-max", properties),
                 optional(id, "publisher", properties),
-                optional(id, "licence", properties),
+                licence,
                 list(optional(id, "keywords", properties).toLowerCase(Locale.ROOT)),
                 importantSince,
-                optional(id, "important-note", properties));
+                optional(id, "important-note", properties),
+                released);
     }
 
     private static String required(String id, String field, Properties properties) {

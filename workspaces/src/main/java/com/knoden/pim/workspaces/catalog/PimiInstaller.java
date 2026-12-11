@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
@@ -43,6 +44,13 @@ import java.util.zip.ZipFile;
  * brings, since an applied migration is never edited. New steps are what an update brings; the
  * loader runs them at the next start ({@link PimiMigrations}). A build that doesn't run on this
  * pim-core ({@code core-min}/{@code core-max}) isn't installed either.
+ * <p>
+ * A paid pimi ({@code licence=paid} in its catalog entry) installs only if a kept licence lists it
+ * ({@link PimiLicenceStore}) and the build was released on or before that licence's
+ * {@code updates-until}: builds released later are refused, earlier ones install and keep working
+ * forever. A paid entry with no {@code released} date is refused, so a catalog mistake never opens a
+ * paid pimi to everyone. This is the only place a licence is consulted: the loader never checks one,
+ * so a lapsed licence switches nothing off.
  */
 public final class PimiInstaller {
 
@@ -50,6 +58,7 @@ public final class PimiInstaller {
     private final List<Path> otherPimiDirs;
     private final InstalledPimiTrust trust;
     private final Optional<String> coreVersion;
+    private final Optional<PimiLicenceStore> licences;
 
     public PimiInstaller(Path pimisDir, InstalledPimiTrust trust) {
         this(pimisDir, List.of(), trust);
@@ -60,12 +69,26 @@ public final class PimiInstaller {
         this(pimisDir, otherPimiDirs, trust, PimCoreVersion.current());
     }
 
+    /**
+     * @param licences the licences paid pimis are installed under; without them (the other
+     *                 constructors), no paid pimi can be installed
+     */
+    public PimiInstaller(Path pimisDir, List<Path> otherPimiDirs, InstalledPimiTrust trust, PimiLicenceStore licences) {
+        this(pimisDir, otherPimiDirs, trust, PimCoreVersion.current(), Optional.of(licences));
+    }
+
     /** @param coreVersion the pim-core release to install for; empty for a development build */
     PimiInstaller(Path pimisDir, List<Path> otherPimiDirs, InstalledPimiTrust trust, Optional<String> coreVersion) {
+        this(pimisDir, otherPimiDirs, trust, coreVersion, Optional.empty());
+    }
+
+    PimiInstaller(Path pimisDir, List<Path> otherPimiDirs, InstalledPimiTrust trust, Optional<String> coreVersion,
+                  Optional<PimiLicenceStore> licences) {
         this.pimisDir = pimisDir;
         this.otherPimiDirs = List.copyOf(otherPimiDirs);
         this.trust = trust;
         this.coreVersion = coreVersion;
+        this.licences = licences;
     }
 
     /**
@@ -80,6 +103,9 @@ public final class PimiInstaller {
         if (!entry.runsOn(coreVersion)) {
             throw new PimiInstallRefusedException(entry.name() + " " + entry.version()
                     + (entry.needsNewerCore(coreVersion) ? " needs a newer PIM" : " was made for an older PIM"));
+        }
+        if (entry.isPaid()) {
+            checkLicence(entry);
         }
         String name = entry.id() + ".pimi";
         try {
@@ -101,6 +127,21 @@ public final class PimiInstaller {
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Can't install '" + entry.id() + "' into " + pimisDir, e);
+        }
+    }
+
+    /** Refuses a paid pimi's build unless a kept licence's updates cover its release date. */
+    private void checkLicence(PimiCatalog.Entry entry) {
+        String build = entry.name() + " " + entry.version();
+        LocalDate released = entry.releasedOn().orElseThrow(() -> new PimiInstallRefusedException(build
+                + " can't be installed: the catalog doesn't say when it was released"));
+        Optional<LocalDate> until = licences.flatMap(store -> store.updatesUntil(entry.id()));
+        if (until.isEmpty()) {
+            throw new PimiInstallRefusedException(entry.name() + " needs a licence: import yours, then install it");
+        }
+        if (released.isAfter(until.get())) {
+            throw new PimiInstallRefusedException(build + " was released on " + released
+                    + ", after your licence's updates ended on " + until.get() + "; renew it to install this build");
         }
     }
 

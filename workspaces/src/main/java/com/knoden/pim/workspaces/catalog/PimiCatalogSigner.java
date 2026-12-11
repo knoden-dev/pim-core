@@ -90,7 +90,7 @@ public final class PimiCatalogSigner {
     static String generateKey(Path keyFile, char[] passphrase) throws IOException {
         Path publicFile = Path.of(keyFile + ".pub");
         if (Files.exists(keyFile) || Files.exists(publicFile)) {
-            throw new FileAlreadyExistsException(keyFile.toString(), null, "A catalog key is already there; it is never overwritten");
+            throw new FileAlreadyExistsException(keyFile.toString(), null, "A key is already there; it is never overwritten");
         }
         if (passphrase.length < 12) {
             throw new IllegalArgumentException("Use a passphrase of at least 12 characters");
@@ -110,12 +110,18 @@ public final class PimiCatalogSigner {
 
     /**
      * Signs {@code catalog} with the key in {@code keyFile}, after checking it is a catalog an
-     * application would accept and before returning, that the public key beside it verifies it.
+     * application would accept, with a {@code released} date for every paid pimi, and before
+     * returning, that the public key beside it verifies it.
      *
      * @return the signature, base64
      */
     static byte[] sign(byte[] catalog, Path keyFile, char[] passphrase) throws IOException {
-        PimiCatalog.parse(catalog);
+        for (PimiCatalog.Entry entry : PimiCatalog.parse(catalog).pimis().values()) {
+            if (entry.isPaid() && entry.releasedOn().isEmpty()) {
+                // Applications would accept it, but no one could install the pimi.
+                throw new PimiCatalogException("'" + entry.id() + "' is paid but has no released date");
+            }
+        }
         PrivateKey key = decrypt(Files.readString(keyFile, StandardCharsets.US_ASCII), passphrase);
         byte[] signature;
         try {
@@ -148,7 +154,7 @@ public final class PimiCatalogSigner {
         return new EncryptedPrivateKeyInfo(pbes2, encrypted).getEncoded();
     }
 
-    private static PrivateKey decrypt(String pem, char[] passphrase) {
+    static PrivateKey decrypt(String pem, char[] passphrase) {
         try {
             EncryptedPrivateKeyInfo info = new EncryptedPrivateKeyInfo(unpem(pem));
             Cipher cipher = Cipher.getInstance(PBE);

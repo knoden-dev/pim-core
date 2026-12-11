@@ -83,4 +83,38 @@ class PimiCatalogSignerTest {
         assertThatThrownBy(() -> PimiCatalogSigner.sign(catalog(1, entry("diary", "not-a-hash")), key, PASSPHRASE))
                 .isInstanceOf(PimiCatalogException.class);
     }
+
+    @Test
+    void aPaidPimiWithNoReleaseDate_isNotSigned() throws IOException {
+        Path key = dir.resolve("catalog-key.pem");
+        PimiCatalogSigner.generateKey(key, PASSPHRASE);
+
+        assertThatThrownBy(() -> PimiCatalogSigner.sign(catalog(1, entry("alpha", "ab".repeat(32)), "pimi.alpha.licence=paid"),
+                key, PASSPHRASE))
+                .isInstanceOf(PimiCatalogException.class).hasMessage("'alpha' is paid but has no released date");
+    }
+
+    @Test
+    void aLicenceSignedWithALicenceKey_isImported() throws IOException {
+        Path key = dir.resolve("licence-key.pem");
+        String publicKey = PimiCatalogSigner.generateKey(key, PASSPHRASE);
+        byte[] licence = PimiLicenceTest.licence("lic-1", "alpha", "2027-12-07");
+
+        byte[] signature = PimiLicenceSigner.sign(licence, key, PASSPHRASE);
+
+        PimiLicenceStore store = new PimiLicenceStore(dir.resolve("licences"), new PimiLicenceVerifier(List.of(publicKey)));
+        assertThat(store.importSigned(PimiCatalogStore.signedForm(licence, signature)).id()).isEqualTo("lic-1");
+    }
+
+    @Test
+    void aLicenceAnApplicationWouldRefuse_isNotSigned() throws IOException {
+        Path key = dir.resolve("licence-key.pem");
+        PimiCatalogSigner.generateKey(key, PASSPHRASE);
+
+        assertThatThrownBy(() -> PimiLicenceSigner.sign(PimiLicenceTest.licence("lic-1", "alpha", "someday"), key, PASSPHRASE))
+                .isInstanceOf(PimiLicenceException.class);
+        assertThatThrownBy(() -> PimiLicenceSigner.sign(PimiLicenceTest.licence("lic-1", "alpha", "2027-12-07"), key,
+                "wrong passphrase!".toCharArray()))
+                .isInstanceOf(PimiLicenceException.class).hasMessageContaining("passphrase");
+    }
 }

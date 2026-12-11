@@ -1,6 +1,7 @@
 package com.knoden.pim.workspaces.catalog;
 
 import com.knoden.pim.workspaces.WorkspaceProperties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
@@ -18,6 +19,10 @@ import java.util.List;
  * ({@code pim.workspaces.catalog.public-keys}): an application without one can't read a catalog
  * or install from it. With a key, the folders it needs must be set too - {@code catalog.dir},
  * {@code pimis-dir} and {@code installed-trust-file} - or the application doesn't start.
+ * <p>
+ * Licences for paid pimis ({@link Licences}) need a licence key as well
+ * ({@code pim.workspaces.licence.public-keys}, never the catalog's) and {@code licence.dir}; without
+ * a licence key there is no licence store, and the installer refuses every paid pimi.
  */
 @Configuration(proxyBeanMethods = false)
 @Conditional(PimiCatalogConfiguration.KeyConfigured.class)
@@ -39,11 +44,35 @@ public class PimiCatalogConfiguration {
     }
 
     @Bean
-    public PimiInstaller pimiInstaller(WorkspaceProperties properties, InstalledPimiTrust trust) {
-        return new PimiInstaller(required(properties.getPimisDir(), "pim.workspaces.pimis-dir"),
-                properties.getAdditionalPimisDirs().stream().filter(dir -> dir != null && !dir.isBlank())
-                        .map(Path::of).toList(),
-                trust);
+    public PimiInstaller pimiInstaller(WorkspaceProperties properties, InstalledPimiTrust trust,
+                                       ObjectProvider<PimiLicenceStore> licences) {
+        Path pimisDir = required(properties.getPimisDir(), "pim.workspaces.pimis-dir");
+        List<Path> otherDirs = properties.getAdditionalPimisDirs().stream()
+                .filter(dir -> dir != null && !dir.isBlank()).map(Path::of).toList();
+        PimiLicenceStore store = licences.getIfAvailable();
+        return store == null
+                ? new PimiInstaller(pimisDir, otherDirs, trust)
+                : new PimiInstaller(pimisDir, otherDirs, trust, store);
+    }
+
+    /** The licence verifier and store, present only where a licence key is configured. */
+    @Configuration(proxyBeanMethods = false)
+    @Conditional(LicenceKeyConfigured.class)
+    public static class Licences {
+
+        @Bean
+        public PimiLicenceVerifier pimiLicenceVerifier(WorkspaceProperties properties) {
+            return new PimiLicenceVerifier(properties.getLicence().getPublicKeys());
+        }
+
+        @Bean
+        public PimiLicenceStore pimiLicenceStore(WorkspaceProperties properties, PimiLicenceVerifier verifier) {
+            String dir = properties.getLicence().getDir();
+            if (dir == null || dir.isBlank()) {
+                throw new IllegalStateException("A licence key is configured, so pim.workspaces.licence.dir must be set too");
+            }
+            return new PimiLicenceStore(Path.of(dir), verifier);
+        }
     }
 
     private static Path required(String value, String property) {
@@ -57,10 +86,22 @@ public class PimiCatalogConfiguration {
     static final class KeyConfigured implements Condition {
         @Override
         public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            return Binder.get(context.getEnvironment())
-                    .bind("pim.workspaces.catalog.public-keys", Bindable.listOf(String.class))
-                    .map(keys -> keys.stream().anyMatch(key -> key != null && !key.isBlank()))
-                    .orElse(false);
+            return anyKey(context, "pim.workspaces.catalog.public-keys");
         }
+    }
+
+    /** True when {@code pim.workspaces.licence.public-keys} holds at least one key. */
+    static final class LicenceKeyConfigured implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return anyKey(context, "pim.workspaces.licence.public-keys");
+        }
+    }
+
+    private static boolean anyKey(ConditionContext context, String property) {
+        return Binder.get(context.getEnvironment())
+                .bind(property, Bindable.listOf(String.class))
+                .map(keys -> keys.stream().anyMatch(key -> key != null && !key.isBlank()))
+                .orElse(false);
     }
 }

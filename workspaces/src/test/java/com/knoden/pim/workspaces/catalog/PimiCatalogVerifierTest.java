@@ -57,6 +57,19 @@ class PimiCatalogVerifierTest {
     }
 
     @Test
+    void aPaidPimi_isMarkedPaid_withItsReleaseDate() {
+        byte[] bytes = catalog(3, entry("alpha", HASH), "pimi.alpha.licence=paid", "pimi.alpha.released=2027-03-01",
+                entry("diary", HASH), "pimi.diary.licence=free");
+
+        PimiCatalog verified = new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
+
+        assertThat(verified.pimi("alpha").orElseThrow().isPaid()).isTrue();
+        assertThat(verified.pimi("alpha").orElseThrow().releasedOn()).contains(java.time.LocalDate.of(2027, 3, 1));
+        assertThat(verified.pimi("diary").orElseThrow().isPaid()).isFalse();
+        assertThat(verified.pimi("diary").orElseThrow().releasedOn()).isEmpty();
+    }
+
+    @Test
     void anEditionsNewestRelease_isRead_andComparedWithTheOneRunning() {
         byte[] bytes = catalog(5, entry("diary", HASH),
                 "edition.desktop.version=0.93.0", "edition.desktop.note=A security fix",
@@ -181,6 +194,8 @@ class PimiCatalogVerifierTest {
                 catalog(1, entry("diary", HASH), "pimi.diary.core-max=soon"),
                 catalog(1, entry("diary", HASH), "pimi.diary.important-since=next"),
                 catalog(1, entry("diary", HASH), "pimi.diary.important-since=1.1.0"),
+                catalog(1, entry("diary", HASH), "pimi.diary.licence=payed"),
+                catalog(1, entry("diary", HASH), "pimi.diary.released=March 2027"),
                 catalog(1, entry("diary", HASH), "workspace.home.pimis=diary"),
                 catalog(1, entry("diary", HASH), "workspace.home.name=Home"),
                 catalog(1, entry("diary", HASH), "workspace.home.name=Home", "workspace.home.pimis=diary, mail"),
