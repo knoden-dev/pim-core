@@ -664,8 +664,19 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         return "Worked out: " + calculation.expression() + " = " + calculation.result();
     }
 
-    /** Words by which a question is about the user or their people, whatever it was sorted as. */
-    private static final Pattern ABOUT_THE_USER = Pattern.compile("\\b(my|mine|our|ours|myself)\\b", Pattern.CASE_INSENSITIVE);
+    /**
+     * Words by which a question is about the user, their people or their own mail, whatever it was
+     * sorted as: "my"/"our"; the user's mail ("what did the Harbor Weekly newsletter say?" was sorted as
+     * world news and searched the web, never the email the user had just saved, 2026-12-11); and
+     * "I"/"me" with what people do with mail ("what did I send Noor?", "what Sam told me"), past tense but for "send", so "how do I get
+     * to Boston?" still goes out. A world question
+     * naming mail ("what is email encryption?") stays inside PIM too: no web search, answered from
+     * the model and the user's saved things.
+     */
+    private static final Pattern ABOUT_THE_USER = Pattern.compile("\\b(my|mine|our|ours|myself)\\b"
+            + "|\\b(e-?mails?|mails?|inbox|newsletters?|saved)\\b"
+            + "|\\bI (send|sent|got|received|saved|wrote)\\b"
+            + "|\\b(sent|wrote|told|emailed|mailed|messaged|asked) me\\b", Pattern.CASE_INSENSITIVE);
 
     /**
      * Whether this turn may reach outside PIM: unsorted (as before routing), or sorted as answered
