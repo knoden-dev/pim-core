@@ -1183,6 +1183,22 @@ class DefaultAiOrchestrationServiceTest {
                 new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.REASONING, null, null), "how do I boil an egg?")).isFalse();
     }
 
+    @Test
+    void goesOutside_notForQuestionsAboutTheUsersMail() {
+        var world = new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "x");
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did the Harbor Weekly newsletter say?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "summarize today's email from Harbor Weekly")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what was in the E-mail about the merger?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what's in the inbox about the conference?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did the article I saved say about tariffs?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did Sam tell me? the one he sent me last week")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did I send Noor about the contract?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "how do I get to Boston from Dover?")).isTrue();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "who won the election in Ireland?")).isTrue();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what does the Associated Press report on tariffs?")).isTrue();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "who is mailman in the movie?")).isTrue();
+    }
+
     private static org.springframework.ai.document.Document passage(String text, String citation) {
         var builder = com.knoden.pim.ai.vector.MemoryDocument.builder()
                 .type(com.knoden.pim.ai.vector.MemoryDocument.MemoryType.DOCUMENT_FILE).userId("alice").text(text);
