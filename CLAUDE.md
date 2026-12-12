@@ -38,7 +38,8 @@
 ## Where new code goes (owner, 2026-12-12)
 The layers, each extending the one below: **pim-core** (this repo, stable) → **pim-apps** (open:
 shared app code, the free personal apps) → a private layer for paid pimi → the **pimi**
-themselves, which hold little code.
+themselves, which hold little code (AISL skills, customizations not worth sharing) and bring no
+libraries of their own.
 - **pim-core is stable and almost never changes**: library updates, security and bug fixes.
   Anything else needs the owner's OK each time, and only for what every edition needs and can't
   live in pim-apps (the government edition doesn't use pim-apps, so what it needs stays here).
