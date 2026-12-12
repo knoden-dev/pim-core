@@ -35,6 +35,21 @@
   Never republish a version. A breaking API change is a new minor version (0.x) or major version
   (1.x+); say so in the tag message.
 
+## Where new code goes (owner, 2026-12-12)
+The layers, each extending the one below: **pim-core** (this repo, stable) → **pim-apps** (open:
+shared app code, the free personal apps) → a private layer for paid pimi → the **pimi**
+themselves, which hold little code.
+- **pim-core is stable and almost never changes**: library updates, security and bug fixes.
+  Anything else needs the owner's OK each time, and only for what every edition needs and can't
+  live in pim-apps (the government edition doesn't use pim-apps, so what it needs stays here).
+- **No new app-driven code here.** New message and data types, storage (entities, repositories,
+  migrations) and libraries that an app or pimi needs go in pim-apps (or the private layer for
+  paid pimi), extending pim-core's contracts in the Interface → Base → Default → Specialized
+  pattern. When an app needs the engine to behave differently for it (AI routing, recall), add a
+  generic hook here once (owner's OK) and let the app contribute its part from pim-apps; never
+  write one app's case into pim-core.
+- **Applies to new work.** What is already here stays; core keeps its useful events.
+
 ## Government security rules
 Each rule names its government source (NIST SP 800-53 control, SP 800-218 SSDF practice, FIPS);
 rules marked *our practice* are ours, not the government's.
