@@ -50,6 +50,10 @@
     japicmp against `apiBaselineVersion` in `gradle.properties`: binary and source compatibility
     of every published module. Set `apiBaselineVersion` to each release once it is published;
     never lower it, never skip the check, never add exclusions to pass it.
+  - The check and the pimi packaging rules are this repo's build plugins (`gradle-plugins/`:
+    `com.knoden.pim.api-compatibility`, `com.knoden.pim.pimi`), released with pim-core as
+    `com.knoden.pim.core:pim-gradle-plugins`. Every PIM build applies them, every library its gate
+    and every pimi its packaging; a rule changes there, never in a copy in some build.
   - Versions: patch for fixes, minor for new features; a breaking release doesn't exist.
 
 ## Where new code goes (owner, 2026-12-12)

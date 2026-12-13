@@ -1,0 +1,19 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :dependencies --write-locks
+com.gradleup.shadow:shadow-gradle-plugin:9.6.1=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+commons-codec:commons-codec:1.22.0=runtimeClasspath,testRuntimeClasspath
+commons-io:commons-io:2.22.0=runtimeClasspath,testRuntimeClasspath
+org.apache.ant:ant-launcher:1.10.17=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.apache.ant:ant:1.10.17=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.apache.logging.log4j:log4j-api:2.26.1=runtimeClasspath,testRuntimeClasspath
+org.apache.logging.log4j:log4j-core:2.26.1=runtimeClasspath,testRuntimeClasspath
+org.codehaus.plexus:plexus-utils:4.0.3=runtimeClasspath,testRuntimeClasspath
+org.codehaus.plexus:plexus-xml:3.0.2=runtimeClasspath,testRuntimeClasspath
+org.jdom:jdom2:2.0.6.1=runtimeClasspath,testRuntimeClasspath
+org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.10=runtimeClasspath,testRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib:2.4.10=runtimeClasspath,testRuntimeClasspath
+org.jetbrains:annotations:13.0=runtimeClasspath,testRuntimeClasspath
+org.vafer:jdependency:2.16=runtimeClasspath,testRuntimeClasspath
+empty=annotationProcessor,testAnnotationProcessor
