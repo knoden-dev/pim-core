@@ -1,7 +1,9 @@
 package com.knoden.pim.workspaces.catalog;
 
+import com.knoden.pim.workspaces.PimAppsVersion;
 import com.knoden.pim.workspaces.PimCoreVersion;
 import com.knoden.pim.workspaces.PimiMigrations;
+import com.knoden.pim.workspaces.PimiPackageReader;
 import com.knoden.pim.workspaces.PimiVersions;
 
 import java.io.IOException;
@@ -43,7 +45,10 @@ import java.util.zip.ZipFile;
  * data), or one that changes or drops a database step ({@code db/pimi/<id>/V*}) the build there
  * brings, since an applied migration is never edited. New steps are what an update brings; the
  * loader runs them at the next start ({@link PimiMigrations}). A build that doesn't run on this
- * pim-core ({@code core-min}/{@code core-max}) isn't installed either.
+ * pim-core ({@code core-min}/{@code core-max}) or on this release of the PIM apps layer
+ * ({@code apps-min}/{@code apps-max}, {@link PimAppsVersion}) isn't installed either: neither as the
+ * catalog lists it nor as the fetched package's own {@code pimi.properties} says, so the installer
+ * never installs a build the loader would refuse.
  * <p>
  * A paid pimi ({@code licence=paid} in its catalog entry) installs only if a kept licence lists it
  * ({@link PimiLicenceStore}) and the build was released on or before that licence's
@@ -58,6 +63,7 @@ public final class PimiInstaller {
     private final List<Path> otherPimiDirs;
     private final InstalledPimiTrust trust;
     private final Optional<String> coreVersion;
+    private final PimAppsVersion appsVersion;
     private final Optional<PimiLicenceStore> licences;
 
     public PimiInstaller(Path pimisDir, InstalledPimiTrust trust) {
@@ -84,10 +90,17 @@ public final class PimiInstaller {
 
     PimiInstaller(Path pimisDir, List<Path> otherPimiDirs, InstalledPimiTrust trust, Optional<String> coreVersion,
                   Optional<PimiLicenceStore> licences) {
+        this(pimisDir, otherPimiDirs, trust, coreVersion, PimAppsVersion.current(), licences);
+    }
+
+    /** @param appsVersion the PIM apps layer to install for */
+    PimiInstaller(Path pimisDir, List<Path> otherPimiDirs, InstalledPimiTrust trust, Optional<String> coreVersion,
+                  PimAppsVersion appsVersion, Optional<PimiLicenceStore> licences) {
         this.pimisDir = pimisDir;
         this.otherPimiDirs = List.copyOf(otherPimiDirs);
         this.trust = trust;
         this.coreVersion = coreVersion;
+        this.appsVersion = appsVersion;
         this.licences = licences;
     }
 
@@ -100,10 +113,9 @@ public final class PimiInstaller {
     public Path install(PimiCatalog catalog, String pimiId, Path fetched) {
         PimiCatalog.Entry entry = catalog.pimi(pimiId).orElseThrow(() ->
                 new PimiCatalogException("The catalog doesn't offer a pimi called '" + pimiId + "'"));
-        if (!entry.runsOn(coreVersion)) {
-            throw new PimiInstallRefusedException(entry.name() + " " + entry.version()
-                    + (entry.needsNewerCore(coreVersion) ? " needs a newer PIM" : " was made for an older PIM"));
-        }
+        entry.whyNotOn(coreVersion, appsVersion).ifPresent(reason -> {
+            throw new PimiInstallRefusedException(entry.name() + " " + entry.version() + " " + reason);
+        });
         if (entry.isPaid()) {
             checkLicence(entry);
         }
@@ -117,6 +129,7 @@ public final class PimiInstaller {
                     throw new PimiCatalogException("The file fetched for '" + entry.id()
                             + "' isn't the build the catalog vouches for (SHA-256 " + actual + ")");
                 }
+                checkRuns(entry, copy);
                 checkReplaces(entry, copy);
                 Path installed = pimisDir.resolve(name);
                 OwnerOnlyFiles.moveIntoPlace(copy, installed);
@@ -142,6 +155,15 @@ public final class PimiInstaller {
         if (released.isAfter(until.get())) {
             throw new PimiInstallRefusedException(build + " was released on " + released
                     + ", after your licence's updates ended on " + until.get() + "; renew it to install this build");
+        }
+    }
+
+    /** The package's own ranges, which the loader checks: the catalog may list fewer. */
+    private void checkRuns(PimiCatalog.Entry entry, Path copy) throws IOException {
+        Optional<String> reason = new PimiPackageReader().ranges(copy)
+                .whyNotOn(coreVersion, appsVersion);
+        if (reason.isPresent()) {
+            throw new PimiInstallRefusedException(entry.name() + " " + entry.version() + " " + reason.get());
         }
     }
 
