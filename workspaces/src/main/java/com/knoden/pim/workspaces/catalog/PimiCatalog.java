@@ -1,6 +1,8 @@
 package com.knoden.pim.workspaces.catalog;
 
+import com.knoden.pim.workspaces.PimAppsVersion;
 import com.knoden.pim.workspaces.PimCoreVersion;
+import com.knoden.pim.workspaces.PimiPackageReader;
 import com.knoden.pim.workspaces.PimiVersions;
 import com.knoden.pim.workspaces.WorkspaceManifest;
 
@@ -44,6 +46,7 @@ import java.util.regex.Pattern;
  * pimi.diary.description=A private daily journal
  * pimi.diary.core-min=0.51.0
  * pimi.diary.core-max=0.99.0
+ * pimi.diary.apps-min=0.43.0
  * pimi.diary.publisher=Knoden
  * pimi.diary.licence=free
  * pimi.diary.released=2026-11-30
@@ -58,8 +61,9 @@ import java.util.regex.Pattern;
  * edition.desktop.download=https://gitlab.com/knoden/pim-desktop/-/releases/permalink/latest
  * </pre>
  * {@code name}, {@code version}, {@code sha256} and {@code file} are required for every pimi; the
- * rest may be absent (blank). {@code version} and the {@code core-min}/{@code core-max} pim-core
- * versions the build runs on follow {@link PimiVersions}. {@code file} says where the edition fetches the package from: the
+ * rest may be absent (blank). {@code version}, the {@code core-min}/{@code core-max} pim-core
+ * versions the build runs on and the {@code apps-min}/{@code apps-max} PIM apps versions
+ * ({@link PimAppsVersion}) follow {@link PimiVersions}. {@code file} says where the edition fetches the package from: the
  * kernel never downloads anything. {@code catalog.sequence} rises with every catalog a publisher
  * signs, so an older signed catalog can't be replayed over a newer one ({@link PimiCatalogStore}).
  * {@code keywords} are the words people use for what the pimi is for ("money, spending, budget"),
@@ -94,21 +98,33 @@ public final class PimiCatalog {
 
     /**
      * One pimi the catalog offers. {@code sha256} is lower-case hex; optional fields are blank,
-     * never null. {@code version} is comparable ({@link PimiVersions}); {@code coreMin} and
-     * {@code coreMax} are blank or valid bounds, checked with {@link #runsOn}. {@code keywords} are
+     * never null. {@code version} is comparable ({@link PimiVersions}); {@code coreMin},
+     * {@code coreMax}, {@code appsMin} and {@code appsMax} are blank or valid bounds, checked with
+     * {@link #whyNotOn}. {@code keywords} are
      * lower-case, possibly empty. {@code importantSince} is blank or a version no newer than
      * {@code version}; see {@link #isImportantFor}.
      */
     public record Entry(String id, String name, String version, String sha256, String file, String type,
                         String subtype, String description, String coreMin, String coreMax, String publisher,
                         String licence, List<String> keywords, String importantSince, String importantNote,
-                        String released) {
+                        String released, String appsMin, String appsMax) {
 
         public Entry {
             keywords = List.copyOf(keywords);
             importantSince = importantSince == null ? "" : importantSince;
             importantNote = importantNote == null ? "" : importantNote;
             released = released == null ? "" : released;
+            appsMin = appsMin == null ? "" : appsMin;
+            appsMax = appsMax == null ? "" : appsMax;
+        }
+
+        /** An entry with no PIM apps range: what catalogs before {@code apps-min} held. */
+        public Entry(String id, String name, String version, String sha256, String file, String type,
+                     String subtype, String description, String coreMin, String coreMax, String publisher,
+                     String licence, List<String> keywords, String importantSince, String importantNote,
+                     String released) {
+            this(id, name, version, sha256, file, type, subtype, description, coreMin, coreMax, publisher,
+                    licence, keywords, importantSince, importantNote, released, "", "");
         }
 
         /** An entry with no release date: what catalogs before {@code released} held. */
@@ -145,15 +161,28 @@ public final class PimiCatalog {
             return !importantSince.isEmpty() && PimiVersions.isNewer(importantSince, installed);
         }
 
-        /** True if this build runs on {@code core}, a pim-core release (empty: a development build). */
+        /**
+         * True if this build runs on {@code core}, a pim-core release (empty: a development build).
+         * Checks only the pim-core range; {@link #whyNotOn} checks the PIM apps range too.
+         */
         public boolean runsOn(Optional<String> core) {
             return PimCoreVersion.runs(core, coreMin, coreMax);
         }
 
-        /** True if this build runs on the pim-core this application runs on. */
+        /** True if this build runs on the pim-core and the PIM apps this application runs on. */
         public boolean runsHere() {
-            return runsOn(PimCoreVersion.current());
+            return whyNotOn(PimCoreVersion.current(), PimAppsVersion.current()).isEmpty();
         }
+
+        /**
+         * Why this build doesn't run on {@code core} and {@code apps}, in the words the person sees
+         * after its name and version ("needs a newer PIM"); empty if it runs there.
+         */
+        public Optional<String> whyNotOn(Optional<String> core, PimAppsVersion apps) {
+            return new PimiPackageReader.Ranges(new PimiPackageReader.VersionRange(coreMin, coreMax),
+                    new PimiPackageReader.VersionRange(appsMin, appsMax)).whyNotOn(core, apps);
+        }
+
 
         /** True if it needs a newer pim-core than {@code core}; false for a development build. */
         public boolean needsNewerCore(Optional<String> core) {
@@ -357,7 +386,7 @@ public final class PimiCatalog {
                         + released, e);
             }
         }
-        for (String bound : new String[] {"core-min", "core-max"}) {
+        for (String bound : new String[] {"core-min", "core-max", "apps-min", "apps-max"}) {
             if (!PimiVersions.isBound(optional(id, bound, properties))) {
                 throw new PimiCatalogException("The catalog's " + bound + " for '" + id + "' isn't a version bound");
             }
@@ -377,7 +406,9 @@ public final class PimiCatalog {
                 list(optional(id, "keywords", properties).toLowerCase(Locale.ROOT)),
                 importantSince,
                 optional(id, "important-note", properties),
-                released);
+                released,
+                optional(id, "apps-min", properties),
+                optional(id, "apps-max", properties));
     }
 
     private static String required(String id, String field, Properties properties) {

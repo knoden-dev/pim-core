@@ -1,5 +1,6 @@
 package com.knoden.pim.workspaces.catalog;
 
+import com.knoden.pim.workspaces.PimAppsVersion;
 import com.knoden.pim.workspaces.PimiTestPackages;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import java.util.zip.ZipFile;
 
 import static com.knoden.pim.workspaces.catalog.CatalogKeys.catalog;
 import static com.knoden.pim.workspaces.catalog.CatalogKeys.entry;
@@ -25,6 +27,8 @@ class PimiInstallerTest {
 
     @TempDir
     Path tempDir;
+
+    private static final String CONTENT_ENTRY = "fixture.txt";
 
     private final CatalogKeys publisher = CatalogKeys.p256();
 
@@ -38,7 +42,7 @@ class PimiInstallerTest {
         Path installed = new PimiInstaller(pimis, new InstalledPimiTrust(trustFile)).install(catalog, "diary", fetched);
 
         assertThat(installed).isEqualTo(pimis.resolve("diary.pimi"));
-        assertThat(Files.readString(installed)).isEqualTo("diary build 1");
+        assertThat(content(installed)).isEqualTo("diary build 1");
         assertThat(InstalledPimiTrust.read(trustFile)).containsEntry("diary", sha256Hex(fetched));
         assertThat(leftovers(pimis)).isEmpty();
     }
@@ -82,7 +86,7 @@ class PimiInstallerTest {
         installer.install(verified(entry("diary", sha256Hex(diary2))), "diary", diary2);
 
         assertThat(trust.read()).containsEntry("diary", sha256Hex(diary2)).containsEntry("notes", sha256Hex(notes)).hasSize(2);
-        assertThat(Files.readString(pimis.resolve("diary.pimi"))).isEqualTo("diary 2");
+        assertThat(content(pimis.resolve("diary.pimi"))).isEqualTo("diary 2");
     }
 
     private PimiCatalog verified(String... entries) {
@@ -90,8 +94,17 @@ class PimiInstallerTest {
         return new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
     }
 
+    /** A pimi package, as every download is, distinguished by {@code content} (see {@link #content}). */
     private Path write(String name, String content) throws IOException {
-        return Files.writeString(tempDir.resolve(name), content, StandardCharsets.UTF_8);
+        Path packaged = PimiTestPackages.write(tempDir.resolve("fixtures").resolve(name), "fixture", "1.0.0",
+                Map.of(), Map.of(CONTENT_ENTRY, content));
+        return Files.move(packaged, tempDir.resolve(name));
+    }
+
+    private static String content(Path pimi) throws IOException {
+        try (ZipFile zip = new ZipFile(pimi.toFile())) {
+            return new String(zip.getInputStream(zip.getEntry(CONTENT_ENTRY)).readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     private static List<Path> leftovers(Path dir) throws IOException {
@@ -126,6 +139,61 @@ class PimiInstallerTest {
 
         assertThatThrownBy(() -> installer(tempDir.resolve("pimis")).install(catalog, "diary", fetched))
                 .isInstanceOf(PimiInstallRefusedException.class).hasMessage("diary 1.0.0 was made for an older PIM");
+    }
+
+    @Test
+    void aBuildThatNeedsNewerApps_isntInstalled() throws IOException {
+        Path fetched = PimiTestPackages.write(tempDir.resolve("download"), "diary", "1.0.0", Map.of(), Map.of());
+        PimiCatalog catalog = verified(entry("diary", sha256Hex(fetched)), "pimi.diary.apps-min=0.44");
+        Path pimis = tempDir.resolve("pimis");
+
+        assertThatThrownBy(() -> installerOnApps(pimis, PimAppsVersion.of("0.43.0")).install(catalog, "diary", fetched))
+                .isInstanceOf(PimiInstallRefusedException.class).hasMessage("diary 1.0.0 needs a newer PIM");
+        assertThat(Files.exists(pimis.resolve("diary.pimi"))).isFalse();
+    }
+
+    @Test
+    void aBuildWithAnAppsRange_isntInstalled_whereNoAppsAreShipped() throws IOException {
+        Path fetched = PimiTestPackages.write(tempDir.resolve("download"), "diary", "1.0.0", Map.of(), Map.of());
+        PimiCatalog catalog = verified(entry("diary", sha256Hex(fetched)), "pimi.diary.apps-min=0.43");
+
+        assertThatThrownBy(() -> installerOnApps(tempDir.resolve("pimis"), PimAppsVersion.NONE)
+                .install(catalog, "diary", fetched))
+                .isInstanceOf(PimiInstallRefusedException.class)
+                .hasMessage("diary 1.0.0 needs apps this edition of PIM doesn't include");
+    }
+
+    // The loader checks the package's own pimi.properties: a catalog that lists no range mustn't get past that.
+    @Test
+    void aPackageThatNeedsNewerApps_isntInstalled_evenWhenTheCatalogListsNoRange() throws IOException {
+        Path fetched = PimiTestPackages.write(tempDir.resolve("download"), "diary", "1.0.0",
+                Map.of("apps-min", "0.44"), Map.of());
+        PimiCatalog catalog = verified(entry("diary", sha256Hex(fetched)));
+        Path pimis = tempDir.resolve("pimis");
+        Path trustFile = tempDir.resolve("trust.properties");
+
+        assertThatThrownBy(() -> new PimiInstaller(pimis, List.of(), new InstalledPimiTrust(trustFile),
+                Optional.of("0.51.0"), PimAppsVersion.of("0.43.0"), Optional.empty()).install(catalog, "diary", fetched))
+                .isInstanceOf(PimiInstallRefusedException.class).hasMessage("diary 1.0.0 needs a newer PIM");
+        assertThat(Files.exists(pimis.resolve("diary.pimi"))).isFalse();
+        assertThat(Files.exists(trustFile)).isFalse();
+        assertThat(leftovers(pimis)).isEmpty();
+    }
+
+    @Test
+    void aBuildWithinItsAppsRange_isInstalled() throws IOException {
+        Path fetched = PimiTestPackages.write(tempDir.resolve("download"), "diary", "1.0.0",
+                Map.of("apps-min", "0.43"), Map.of());
+        PimiCatalog catalog = verified(entry("diary", sha256Hex(fetched)), "pimi.diary.apps-min=0.43");
+        Path pimis = tempDir.resolve("pimis");
+
+        assertThat(installerOnApps(pimis, PimAppsVersion.of("0.43.1")).install(catalog, "diary", fetched))
+                .isEqualTo(pimis.resolve("diary.pimi"));
+    }
+
+    private PimiInstaller installerOnApps(Path pimis, PimAppsVersion apps) {
+        return new PimiInstaller(pimis, List.of(), new InstalledPimiTrust(tempDir.resolve("trust.properties")),
+                Optional.of("0.51.0"), apps, Optional.empty());
     }
 
     // The newer build's database steps may already have run: the older code wouldn't match the data.

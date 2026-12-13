@@ -79,11 +79,17 @@ public class PimiPackageReader {
      * Versions a package says it runs on; blank bounds are open. {@code min} and {@code max} are as
      * written, so {@link #valid()} must be checked before they're compared.
      */
-    record VersionRange(String min, String max) {
+    public record VersionRange(String min, String max) {
 
-        static final VersionRange ANY = new VersionRange("", "");
+        public static final VersionRange ANY = new VersionRange("", "");
 
-        boolean valid() {
+        public VersionRange {
+            min = min == null ? "" : min.strip();
+            max = max == null ? "" : max.strip();
+        }
+
+        /** True if both bounds are blank or valid ({@link PimiVersions#isBound}). */
+        public boolean valid() {
             return PimiVersions.isBound(min) && PimiVersions.isBound(max);
         }
     }
@@ -92,17 +98,45 @@ public class PimiPackageReader {
      * The pim-core versions ({@code core-min}/{@code core-max}) and PIM apps versions
      * ({@code apps-min}/{@code apps-max}) a package says it runs on; each open if not declared.
      */
-    record Ranges(VersionRange core, VersionRange apps) {
+    public record Ranges(VersionRange core, VersionRange apps) {
 
-        static final Ranges ANY = new Ranges(VersionRange.ANY, VersionRange.ANY);
+        public static final Ranges ANY = new Ranges(VersionRange.ANY, VersionRange.ANY);
 
-        boolean valid() {
+        /** True if every bound is blank or valid. */
+        public boolean valid() {
             return core.valid() && apps.valid();
+        }
+
+        /**
+         * Why a build with these ranges doesn't run on {@code coreVersion} (empty: a development
+         * build) and {@code appsVersion}, in the words the person sees after its name ("needs a
+         * newer PIM"); empty if it runs there. The pim-core range is checked first.
+         */
+        public Optional<String> whyNotOn(Optional<String> coreVersion, PimAppsVersion appsVersion) {
+            if (!valid()) {
+                return Optional.of(UNREADABLE);
+            }
+            if (!PimCoreVersion.runs(coreVersion, core.min(), core.max())) {
+                return Optional.of(coreVersion.filter(version -> !PimiVersions.meetsMin(version, core.min())).isPresent()
+                        ? NEEDS_NEWER : MADE_FOR_OLDER);
+            }
+            if (!appsVersion.runs(apps.min(), apps.max())) {
+                return Optional.of(!appsVersion.shipped() ? NEEDS_APPS
+                        : appsVersion.release().filter(version -> !PimiVersions.meetsMin(version, apps.min())).isPresent()
+                        ? NEEDS_NEWER : MADE_FOR_OLDER);
+            }
+            return Optional.empty();
         }
     }
 
+    /** {@link Ranges#whyNotOn}'s reasons. */
+    public static final String NEEDS_NEWER = "needs a newer PIM";
+    public static final String MADE_FOR_OLDER = "was made for an older PIM";
+    public static final String NEEDS_APPS = "needs apps this edition of PIM doesn't include";
+    public static final String UNREADABLE = "says the PIM versions it runs on in a way that can't be read";
+
     /** The package's version ranges; open if it declares none. */
-    Ranges ranges(Path pimiPath) throws IOException {
+    public Ranges ranges(Path pimiPath) throws IOException {
         try (ZipFile zip = new ZipFile(pimiPath.toFile())) {
             ZipEntry entry = zip.getEntry(PROPERTIES_ENTRY);
             if (entry == null) {

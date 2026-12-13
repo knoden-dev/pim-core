@@ -58,16 +58,6 @@ public record PimAppsVersion(boolean shipped, Optional<String> release) {
                 && PimiVersions.meetsMax(version, max)).orElse(true);
     }
 
-    /** Why a pimi with {@code min}..{@code max} doesn't run here, in the words the person sees. */
-    String whyNot(String min) {
-        if (!shipped) {
-            return "it needs apps this edition of PIM doesn't include";
-        }
-        return release.filter(version -> !PimiVersions.meetsMin(version, min)).isPresent()
-                ? "it needs a newer PIM"
-                : "it was made for an older PIM and needs an update";
-    }
-
     /** The version as the log names it. */
     String describe() {
         return shipped ? release.orElse("a development build") : "none";

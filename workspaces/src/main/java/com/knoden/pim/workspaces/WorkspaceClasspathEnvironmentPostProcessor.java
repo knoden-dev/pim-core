@@ -121,24 +121,16 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
     private record Candidate(PimiDescriptor descriptor, Path source, PimiPackageReader.Ranges ranges) {
 
         boolean runsOn(Optional<String> core, PimAppsVersion apps) {
-            return ranges.valid() && runsOnCore(core) && apps.runs(ranges.apps().min(), ranges.apps().max());
-        }
-
-        private boolean runsOnCore(Optional<String> core) {
-            return PimCoreVersion.runs(core, ranges.core().min(), ranges.core().max());
+            return ranges.whyNotOn(core, apps).isEmpty();
         }
 
         /** Why it doesn't run here, in the words the person sees. */
         String whyNot(Optional<String> core, PimAppsVersion apps) {
-            if (!ranges.valid()) {
-                return "the PIM versions it runs on can't be read";
-            }
-            if (!runsOnCore(core)) {
-                return core.filter(version -> !PimiVersions.meetsMin(version, ranges.core().min())).isPresent()
-                        ? "it needs a newer PIM"
-                        : "it was made for an older PIM and needs an update";
-            }
-            return apps.whyNot(ranges.apps().min());
+            return ranges.whyNotOn(core, apps).map(reason -> switch (reason) {
+                case PimiPackageReader.UNREADABLE -> "the PIM versions it runs on can't be read";
+                case PimiPackageReader.MADE_FOR_OLDER -> "it was made for an older PIM and needs an update";
+                default -> "it " + reason;
+            }).orElse("");
         }
     }
 

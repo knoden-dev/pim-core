@@ -22,7 +22,7 @@ class PimiCatalogVerifierTest {
         byte[] bytes = catalog(7, entry("diary", HASH.toUpperCase()),
                 "pimi.diary.type=Journal", "pimi.diary.subtype=Personal Reflection",
                 "pimi.diary.description=Ein privates Tagebuch – täglich", "pimi.diary.core-min=0.51.0",
-                "pimi.diary.publisher=Knoden", "pimi.diary.licence=free", "catalog.issued=2026-11-02",
+                "pimi.diary.apps-min=0.43.0", "pimi.diary.publisher=Knoden", "pimi.diary.licence=free", "catalog.issued=2026-11-02",
                 "pimi.diary.keywords=Journal,  my day ,,Feelings");
 
         PimiCatalog verified = new PimiCatalogVerifier(List.of(publisher.publicKey())).verify(bytes, publisher.sign(bytes));
@@ -35,6 +35,8 @@ class PimiCatalogVerifierTest {
         assertThat(diary.description()).isEqualTo("Ein privates Tagebuch – täglich");
         assertThat(diary.coreMin()).isEqualTo("0.51.0");
         assertThat(diary.coreMax()).isEmpty();
+        assertThat(diary.appsMin()).isEqualTo("0.43.0");
+        assertThat(diary.appsMax()).isEmpty();
         assertThat(diary.keywords()).containsExactly("journal", "my day", "feelings");
         assertThat(verified.starters()).isEmpty();
         assertThat(diary.importantSince()).isEmpty();
@@ -192,6 +194,8 @@ class PimiCatalogVerifierTest {
                 catalog(1, entry("diary", HASH).replace("version=1.0.0", "version=latest")),
                 catalog(1, entry("diary", HASH), "pimi.diary.core-min=0.51-rc1"),
                 catalog(1, entry("diary", HASH), "pimi.diary.core-max=soon"),
+                catalog(1, entry("diary", HASH), "pimi.diary.apps-min=0.43-rc1"),
+                catalog(1, entry("diary", HASH), "pimi.diary.apps-max=later"),
                 catalog(1, entry("diary", HASH), "pimi.diary.important-since=next"),
                 catalog(1, entry("diary", HASH), "pimi.diary.important-since=1.1.0"),
                 catalog(1, entry("diary", HASH), "pimi.diary.licence=payed"),
