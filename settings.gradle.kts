@@ -24,6 +24,9 @@ pluginManagement {
             mavenCentral()
         }
     }
+    // This repository's own build plugins (com.knoden.pim.*), released with pim-core for every other
+    // PIM build. Part of this checkout, never a sibling's.
+    includeBuild("gradle-plugins")
 }
 
 // The AISL framework (com.knoden.aisl, from knoden/aisl-core) is Knoden's own library, published to
