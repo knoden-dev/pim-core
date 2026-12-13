@@ -49,6 +49,11 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
                 .postProcessEnvironment(environment, new SpringApplication());
     }
 
+    private void runOn(String coreVersion, PimAppsVersion appsVersion) {
+        new WorkspaceClasspathEnvironmentPostProcessor(destination -> destination.get(), Optional.ofNullable(coreVersion),
+                appsVersion).postProcessEnvironment(environment, new SpringApplication());
+    }
+
     private WorkspaceLoadResult loadResult() {
         var source = environment.getPropertySources().get(WorkspaceClasspathEnvironmentPostProcessor.LOADED_PROPERTY_SOURCE);
         return source == null ? null : (WorkspaceLoadResult) source.getProperty(WorkspaceClasspathEnvironmentPostProcessor.LOADED_KEY);
@@ -447,6 +452,118 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         runOnCore(null);
 
         assertThat(onClassPath("notes")).isTrue();
+    }
+
+    // apps-max=0.43 covers every 0.43.x.
+    @Test
+    void aBuildWithinItsAppsRange_loads() throws IOException {
+        trustedNotes("1.0.0", Map.of("apps-min", "0.43", "apps-max", "0.43"));
+
+        runOn("0.72.1", PimAppsVersion.of("0.43.2"));
+
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
+    @Test
+    void aBuildThatNeedsNewerApps_isNotLoaded_andTheResultSaysWhy() throws IOException {
+        trustedNotes("2.0.0", Map.of("apps-min", "0.44"));
+
+        runOn("0.72.1", PimAppsVersion.of("0.43.0"));
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().incompatiblePimis()).containsExactly(
+                new WorkspaceLoadResult.IncompatiblePimi("notes", "notes", "2.0.0", "it needs a newer PIM"));
+    }
+
+    // The case the check exists for: a pimi built against an older apps release whose API has since changed.
+    @Test
+    void aBuildForOlderApps_isNotLoaded() throws IOException {
+        trustedNotes("1.0.0", Map.of("apps-min", "0.38", "apps-max", "0.38"));
+
+        runOn("0.72.1", PimAppsVersion.of("0.43.0"));
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().incompatiblePimis()).extracting(WorkspaceLoadResult.IncompatiblePimi::reason)
+                .containsExactly("it was made for an older PIM and needs an update");
+    }
+
+    // An edition without the apps layer (the government edition) can't run a pimi built on it.
+    @Test
+    void aBuildWithAnAppsRange_isNotLoaded_whereNoAppsAreShipped() throws IOException {
+        trustedNotes("1.0.0", Map.of("apps-min", "0.43"));
+
+        runOn("0.72.1", PimAppsVersion.NONE);
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().incompatiblePimis()).extracting(WorkspaceLoadResult.IncompatiblePimi::reason)
+                .containsExactly("it needs apps this edition of PIM doesn't include");
+    }
+
+    // A pimi that declares no apps range runs anywhere, as every pimi did before the apps check.
+    @Test
+    void aBuildWithoutAnAppsRange_loads_withOrWithoutApps() throws IOException {
+        trustedNotes("1.0.0", Map.of("core-min", "0.72"));
+
+        runOn("0.72.1", PimAppsVersion.NONE);
+
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
+    // A development apps build (-SNAPSHOT) has no release to check against.
+    @Test
+    void onDevelopmentApps_theAppsRangeIsntChecked() throws IOException {
+        trustedNotes("1.0.0", Map.of("apps-min", "9.0"));
+
+        runOn("0.72.1", PimAppsVersion.of("0.44.0-SNAPSHOT"));
+
+        assertThat(onClassPath("notes")).isTrue();
+    }
+
+    @Test
+    void anUnreadableAppsRange_isNotLoaded() throws IOException {
+        trustedNotes("1.0.0", Map.of("apps-max", "later"));
+
+        runOn("0.72.1", PimAppsVersion.of("0.43.0"));
+
+        assertThat(onClassPath("notes")).isFalse();
+        assertThat(loadResult().incompatiblePimis()).extracting(WorkspaceLoadResult.IncompatiblePimi::reason)
+                .containsExactly("the PIM versions it runs on can't be read");
+    }
+
+    // The core check comes first: a build that fails both is reported for its core.
+    @Test
+    void aBuildThatFailsBothRanges_isReportedForItsCore() throws IOException {
+        trustedNotes("1.0.0", Map.of("core-min", "0.80", "apps-min", "0.50"));
+
+        runOn("0.72.1", PimAppsVersion.of("0.43.0"));
+
+        assertThat(loadResult().incompatiblePimis()).extracting(WorkspaceLoadResult.IncompatiblePimi::reason)
+                .containsExactly("it needs a newer PIM");
+    }
+
+    // The newest build needs newer apps; the older trusted one still runs, so it loads instead.
+    @Test
+    void whenTheNewestNeedsNewerApps_theNewestThatRuns_loads() throws IOException {
+        Path bundled = tempDir.resolve("bundled");
+        environment.setProperty("pim.workspaces.additional-pimis-dirs[0]", bundled.toString());
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path shipped = PimiTestPackages.write(bundled, "notes", "1.0.0", Map.of("apps-min", "0.43"), Map.of());
+        Path update = PimiTestPackages.write(pimisDir, "notes", "2.0.0", Map.of("apps-min", "0.45"), Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(shipped));
+        Path trustFile = tempDir.resolve("installed.properties");
+        Files.writeString(trustFile, "notes=" + PimiTestPackages.sha256Hex(update) + "\n");
+        environment.setProperty("pim.workspaces.installed-trust-file", trustFile.toString());
+
+        runOn("0.72.1", PimAppsVersion.of("0.43.0"));
+
+        assertThat(marker("notes")).isEqualTo("notes 1.0.0");
+        assertThat(loadResult().incompatiblePimis()).isEmpty();
+    }
+
+    private void trustedNotes(String version, Map<String, String> properties) throws IOException {
+        new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));
+        Path notes = PimiTestPackages.write(pimisDir, "notes", version, properties, Map.of());
+        environment.setProperty("pim.workspaces.trusted.notes", PimiTestPackages.sha256Hex(notes));
     }
 
     private Path trustedPimi(String id, Map<String, String> entries) throws IOException {

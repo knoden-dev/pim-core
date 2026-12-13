@@ -44,9 +44,10 @@ import java.util.regex.Pattern;
  * is logged and reported in the startup narration; the others still load.
  * <p>
  * When several pimi folders hold a trusted build of the same pimi (an update installed beside the
- * build an application ships), the newest that runs on this pim-core loads ({@code core-min}/
- * {@code core-max} in its {@code pimi.properties}, see {@link PimiVersions}); at equal versions the
- * first folder's. A pimi with trusted builds of which none runs here isn't loaded, and the startup
+ * build an application ships), the newest that runs here loads: on this pim-core ({@code core-min}/
+ * {@code core-max} in its {@code pimi.properties}, see {@link PimiVersions}) and on this release of
+ * the PIM apps layer ({@code apps-min}/{@code apps-max}, see {@link PimAppsVersion}); at equal
+ * versions the first folder's. A pimi with trusted builds of which none runs here isn't loaded, and the startup
  * narration says why, rather than loading it to fail later.
  * <p>
  * The build chosen must also carry only its own classes ({@link PimiContents}): one that bundles a
@@ -93,6 +94,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
     private final PimiLog log;
     private final Optional<String> coreVersion;
+    private final PimAppsVersion appsVersion;
 
     /** Spring Boot supplies the factory; see {@link PimiLog} for why the loader can't log directly. */
     public WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory) {
@@ -101,25 +103,42 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
     /** @param coreVersion the pim-core release pimis must run on; empty for a development build */
     WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory, Optional<String> coreVersion) {
-        this.log = new PimiLog(logFactory.getLog(WorkspaceClasspathEnvironmentPostProcessor.class));
-        this.coreVersion = coreVersion;
+        this(logFactory, coreVersion, PimAppsVersion.current());
     }
 
-    /** A trusted build of a pimi, the file it came from, and the pim-core versions it says it runs on. */
-    private record Candidate(PimiDescriptor descriptor, Path source, PimiPackageReader.CoreRange range) {
+    /**
+     * @param coreVersion the pim-core release pimis must run on; empty for a development build
+     * @param appsVersion the PIM apps layer pimis that declare an apps range must run on
+     */
+    WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory, Optional<String> coreVersion,
+                                               PimAppsVersion appsVersion) {
+        this.log = new PimiLog(logFactory.getLog(WorkspaceClasspathEnvironmentPostProcessor.class));
+        this.coreVersion = coreVersion;
+        this.appsVersion = appsVersion;
+    }
 
-        boolean runsOn(Optional<String> core) {
-            return range.valid() && PimCoreVersion.runs(core, range.min(), range.max());
+    /** A trusted build of a pimi, the file it came from, and the versions it says it runs on. */
+    private record Candidate(PimiDescriptor descriptor, Path source, PimiPackageReader.Ranges ranges) {
+
+        boolean runsOn(Optional<String> core, PimAppsVersion apps) {
+            return ranges.valid() && runsOnCore(core) && apps.runs(ranges.apps().min(), ranges.apps().max());
+        }
+
+        private boolean runsOnCore(Optional<String> core) {
+            return PimCoreVersion.runs(core, ranges.core().min(), ranges.core().max());
         }
 
         /** Why it doesn't run here, in the words the person sees. */
-        String whyNot(Optional<String> core) {
-            if (!range.valid()) {
+        String whyNot(Optional<String> core, PimAppsVersion apps) {
+            if (!ranges.valid()) {
                 return "the PIM versions it runs on can't be read";
             }
-            return core.filter(version -> !PimiVersions.meetsMin(version, range.min())).isPresent()
-                    ? "it needs a newer PIM"
-                    : "it was made for an older PIM and needs an update";
+            if (!runsOnCore(core)) {
+                return core.filter(version -> !PimiVersions.meetsMin(version, ranges.core().min())).isPresent()
+                        ? "it needs a newer PIM"
+                        : "it was made for an older PIM and needs an update";
+            }
+            return apps.whyNot(ranges.apps().min());
         }
     }
 
@@ -194,7 +213,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
                 Optional<Path> verified = stager.stage(pimiId, pimiPackage);
                 Optional<PimiDescriptor> descriptor = verified.flatMap(packageReader::read);
                 if (descriptor.isPresent()) {
-                    trusted.add(new Candidate(descriptor.get(), pimiPackage, coreRange(packageReader, verified.get())));
+                    trusted.add(new Candidate(descriptor.get(), pimiPackage, ranges(packageReader, verified.get())));
                 }
             }
             if (trusted.isEmpty()) {
@@ -203,13 +222,17 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
             }
             // The newest build wins; at equal versions, the first folder's (a stable sort keeps search order).
             trusted.sort(Comparator.comparing(Candidate::descriptor, NEWEST_FIRST));
-            Optional<Candidate> runnable = trusted.stream().filter(candidate -> candidate.runsOn(coreVersion)).findFirst();
+            Optional<Candidate> runnable = trusted.stream()
+                    .filter(candidate -> candidate.runsOn(coreVersion, appsVersion)).findFirst();
             if (runnable.isEmpty()) {
                 Candidate newest = trusted.getFirst();
-                String reason = newest.whyNot(coreVersion);
-                log.warn("[pimi] Not loading '{}' {}: {} (core-min '{}', core-max '{}', this core {}).", pimiId,
-                        newest.descriptor().version(), reason, newest.range().min(), newest.range().max(),
-                        coreVersion.orElse("a development build"));
+                String reason = newest.whyNot(coreVersion, appsVersion);
+                PimiPackageReader.Ranges ranges = newest.ranges();
+                log.warn("[pimi] Not loading '{}' {}: {} (core-min '{}', core-max '{}', this core {}; "
+                                + "apps-min '{}', apps-max '{}', these apps {}).", pimiId,
+                        newest.descriptor().version(), reason, ranges.core().min(), ranges.core().max(),
+                        coreVersion.orElse("a development build"), ranges.apps().min(), ranges.apps().max(),
+                        appsVersion.describe());
                 incompatible.add(new WorkspaceLoadResult.IncompatiblePimi(pimiId, newest.descriptor().name(),
                         newest.descriptor().version(), reason));
                 continue;
@@ -291,7 +314,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         }
         String version = chosen.descriptor().version();
         return trusted.stream()
-                .filter(candidate -> candidate != chosen && candidate.runsOn(coreVersion))
+                .filter(candidate -> candidate != chosen && candidate.runsOn(coreVersion, appsVersion))
                 .filter(candidate -> PimiVersions.isVersion(version)
                         && PimiVersions.isVersion(candidate.descriptor().version())
                         && PimiVersions.isNewer(version, candidate.descriptor().version()))
@@ -358,12 +381,13 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
     }
 
     /** An unreadable range is one that can't be checked: the build doesn't run. */
-    private PimiPackageReader.CoreRange coreRange(PimiPackageReader reader, Path verified) {
+    private PimiPackageReader.Ranges ranges(PimiPackageReader reader, Path verified) {
         try {
-            return reader.coreRange(verified);
+            return reader.ranges(verified);
         } catch (IOException e) {
             log.warn("[pimi] Could not read the PIM versions {} runs on.", verified.getFileName(), e);
-            return new PimiPackageReader.CoreRange("unreadable", "");
+            return new PimiPackageReader.Ranges(new PimiPackageReader.VersionRange("unreadable", ""),
+                    PimiPackageReader.VersionRange.ANY);
         }
     }
 

@@ -24,8 +24,9 @@ import java.util.zip.ZipFile;
  *     self-description fields {@code type}/{@code subtype}/{@code description}/{@code color} the
  *     workspace builder picker and nav bar read (see {@link PimiDescriptor}'s own Javadoc) - all
  *     blank if absent, not an error, since they postdate the original three required fields; and
- *     the optional {@code core-min}/{@code core-max}, the pim-core versions it runs on
- *     ({@link PimiVersions}), read by {@link #coreRange}</li>
+ *     the optional {@code core-min}/{@code core-max}, the pim-core versions it runs on, and
+ *     {@code apps-min}/{@code apps-max}, the PIM apps versions ({@link PimAppsVersion}), all
+ *     {@link PimiVersions} bounds read by {@link #ranges}</li>
  *     <li>{@code render-rules.json} / {@code render-rules.css} (optional) - not consumed by
  *     anything yet, read into {@link PimiDescriptor} for a future UI renderer</li>
  * </ul>
@@ -75,32 +76,49 @@ public class PimiPackageReader {
     }
 
     /**
-     * The pim-core versions a package says it runs on; blank bounds are open. {@code min} and
-     * {@code max} are as written, so {@link #valid()} must be checked before they're compared.
+     * Versions a package says it runs on; blank bounds are open. {@code min} and {@code max} are as
+     * written, so {@link #valid()} must be checked before they're compared.
      */
-    record CoreRange(String min, String max) {
+    record VersionRange(String min, String max) {
 
-        static final CoreRange ANY = new CoreRange("", "");
+        static final VersionRange ANY = new VersionRange("", "");
 
         boolean valid() {
             return PimiVersions.isBound(min) && PimiVersions.isBound(max);
         }
     }
 
-    /** The package's {@code core-min}/{@code core-max}; open if it declares none. */
-    CoreRange coreRange(Path pimiPath) throws IOException {
+    /**
+     * The pim-core versions ({@code core-min}/{@code core-max}) and PIM apps versions
+     * ({@code apps-min}/{@code apps-max}) a package says it runs on; each open if not declared.
+     */
+    record Ranges(VersionRange core, VersionRange apps) {
+
+        static final Ranges ANY = new Ranges(VersionRange.ANY, VersionRange.ANY);
+
+        boolean valid() {
+            return core.valid() && apps.valid();
+        }
+    }
+
+    /** The package's version ranges; open if it declares none. */
+    Ranges ranges(Path pimiPath) throws IOException {
         try (ZipFile zip = new ZipFile(pimiPath.toFile())) {
             ZipEntry entry = zip.getEntry(PROPERTIES_ENTRY);
             if (entry == null) {
-                return CoreRange.ANY;
+                return Ranges.ANY;
             }
             Properties properties = new Properties();
             try (InputStream in = zip.getInputStream(entry)) {
                 properties.load(in);
             }
-            return new CoreRange(properties.getProperty("core-min", "").strip(),
-                    properties.getProperty("core-max", "").strip());
+            return new Ranges(range(properties, "core"), range(properties, "apps"));
         }
+    }
+
+    private static VersionRange range(Properties properties, String prefix) {
+        return new VersionRange(properties.getProperty(prefix + "-min", "").strip(),
+                properties.getProperty(prefix + "-max", "").strip());
     }
 
     private record Identity(String id, String name, String version, String type, String subtype,
