@@ -22,6 +22,30 @@ version = (findProperty("releaseVersion") as String?) ?: "0.1.0-SNAPSHOT"
 
 val javaVersion = providers.gradleProperty("javaVersion").get().toInt()
 
+// No release breaks a consumer: every published module's public API (public and protected members)
+// must stay binary and source compatible with the last release, apiBaselineVersion. japicmp
+// compares the two jars; checkApiCompatibility, part of check, fails on any incompatible change
+// and writes build/reports/api-compatibility/<module>.html. An API that must change gets a new
+// type or method beside the old one, and the old one is deprecated, never removed or changed.
+val apiBaselineVersion = providers.gradleProperty("apiBaselineVersion").get()
+val apiChecker: Configuration = configurations.create("apiChecker") {
+    description = "japicmp, which compares a module's API with its last release."
+    isCanBeConsumed = false
+    // The root project isn't a Java project: ask for what a Java program runs with, on a plain JVM.
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(TargetJvmEnvironment.STANDARD_JVM))
+    }
+}
+dependencies {
+    apiChecker("com.github.siom79.japicmp:japicmp:0.28.0")
+    constraints {
+        // japicmp 0.28.0 brings Guava 33.4.8, which has GHSA-xxph-c9ww-hj94 (High), fixed in 33.7.2.
+        // Drop this once japicmp depends on a fixed Guava.
+        apiChecker("com.google.guava:guava:33.8.0-jre")
+    }
+}
+
 allprojects {
     dependencyLocking {
         lockAllConfigurations()
@@ -145,6 +169,39 @@ subprojects {
             }
         }
     }
+
+    // The module as last released; a module new since then has no baseline and nothing to keep.
+    val apiBaseline = configurations.create("apiBaseline") {
+        description = "pim-${project.name} $apiBaselineVersion, the release this module's API must stay compatible with."
+        isCanBeConsumed = false
+        isTransitive = false
+    }
+    dependencies {
+        apiBaseline("${rootProject.group}:pim-${project.name}:$apiBaselineVersion")
+    }
+    val baselineJar = apiBaseline.incoming.artifactView { lenient(true) }.files
+    val currentJar = tasks.named<Jar>("jar").flatMap { it.archiveFile }
+    val apiClasspath = configurations.named("compileClasspath")
+    val apiReport = rootProject.layout.buildDirectory.file("reports/api-compatibility/${project.name}.html")
+    val checkApiCompatibility = tasks.register<JavaExec>("checkApiCompatibility") {
+        group = "verification"
+        description = "Fails if this module's API breaks compatibility with release $apiBaselineVersion."
+        classpath = apiChecker
+        mainClass.set("japicmp.JApiCmp")
+        inputs.files(baselineJar).withPropertyName("baseline")
+        inputs.file(currentJar).withPropertyName("current")
+        inputs.files(apiClasspath).withPropertyName("apiClasspath")
+        outputs.file(apiReport)
+        onlyIf("pim-${project.name} was released by $apiBaselineVersion") { !baselineJar.isEmpty }
+        argumentProviders.add(CommandLineArgumentProvider {
+            val dependencies = apiClasspath.get().asPath
+            listOf("--old", baselineJar.singleFile.path, "--new", currentJar.get().asFile.path,
+                "--old-classpath", dependencies, "--new-classpath", dependencies,
+                "--error-on-binary-incompatibility", "--error-on-source-incompatibility",
+                "--only-modified", "--html-file", apiReport.get().asFile.path)
+        })
+    }
+    tasks.named("check") { dependsOn(checkApiCompatibility) }
 
     // A SNAPSHOT is never published: a consumer must always be able to pin what it got.
     // (The version is read at configuration time: touching Task.project while a task runs is

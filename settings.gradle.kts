@@ -33,6 +33,7 @@ pluginManagement {
 // a workstation may pass one in PIM_GITLAB_TOKEN or -PgitlabToken. With a mirror, the mirror
 // proxies it too and nothing here is used.
 val aislRegistry = "https://gitlab.com/api/v4/projects/86960067/packages/maven"
+val pimCoreRegistry = "https://gitlab.com/api/v4/projects/86961681/packages/maven"
 val ciJobToken: String? = providers.environmentVariable("CI_JOB_TOKEN").orNull
 val gitlabToken: String? = providers.gradleProperty("gitlabToken")
     .orElse(providers.environmentVariable("PIM_GITLAB_TOKEN"))
@@ -59,6 +60,22 @@ dependencyResolutionManagement {
                     }
                 }
                 filter { includeGroup("com.knoden.aisl") }
+            }
+            // This project's own releases, only as the baseline its API is checked against
+            // (checkApiCompatibility): never a dependency of a module.
+            exclusiveContent {
+                forRepository {
+                    maven {
+                        name = "pimCoreReleases"
+                        url = uri(pimCoreRegistry)
+                        credentials(HttpHeaderCredentials::class) {
+                            name = if (ciJobToken != null) "Job-Token" else "Private-Token"
+                            value = ciJobToken ?: gitlabToken ?: ""
+                        }
+                        authentication { create<HttpHeaderAuthentication>("header") }
+                    }
+                }
+                filter { includeGroup("com.knoden.pim.core") }
             }
             mavenCentral()
         }

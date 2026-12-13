@@ -55,6 +55,20 @@ public class PimiCatalogConfiguration {
                 : new PimiInstaller(pimisDir, otherDirs, trust, store);
     }
 
+    /**
+     * The installer without licences, so no paid pimi installs: what this method was before
+     * licences. Not a bean; kept so code built against that release keeps linking.
+     *
+     * @deprecated the bean is {@link #pimiInstaller(WorkspaceProperties, InstalledPimiTrust, ObjectProvider)}
+     */
+    @Deprecated(since = "0.73.0")
+    public PimiInstaller pimiInstaller(WorkspaceProperties properties, InstalledPimiTrust trust) {
+        return new PimiInstaller(required(properties.getPimisDir(), "pim.workspaces.pimis-dir"),
+                properties.getAdditionalPimisDirs().stream().filter(dir -> dir != null && !dir.isBlank())
+                        .map(Path::of).toList(),
+                trust);
+    }
+
     /** The licence verifier and store, present only where a licence key is configured. */
     @Configuration(proxyBeanMethods = false)
     @Conditional(LicenceKeyConfigured.class)

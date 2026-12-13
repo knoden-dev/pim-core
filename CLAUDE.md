@@ -32,8 +32,25 @@
 - Development is local: build, test, merge to main freely; push main only in batches. A pipeline
   runs only for a release tag (`v<major>.<minor>.<patch>`; CI publishes it), and a release is only
   for a major update, the kind users get an update notice for: batch everything else into it.
-  Never republish a version. A breaking API change is a new minor version (0.x) or major version
-  (1.x+); say so in the tag message.
+  Never republish a version.
+- **No release ever breaks a consumer** (owner, 2026-12-13). Editions and pimi built against an
+  older release must keep compiling and linking against every newer one: every pimi shares one
+  class loader with these libraries. So changes are additions only:
+  - Never remove or rename a public or protected type, method, field or constructor, nor change
+    its parameters, return type or throws. Add the new one beside it and `@Deprecated` the old,
+    which keeps working.
+  - An interface gains only `default` methods; a public class never becomes final or abstract; a
+    record gains a component only with its old canonical constructor kept as an overload.
+  - A sealed type may gain permitted subtypes, so code switching over another module's sealed type
+    has a `default` branch.
+  - The other contracts are additions-only too: message and wire formats (new optional fields
+    only), configuration properties, `pimi.properties` and catalog keys, and migrations (never
+    edit an applied one).
+  - `checkApiCompatibility` (part of `check`, so of every build and CI) enforces the API part with
+    japicmp against `apiBaselineVersion` in `gradle.properties`: binary and source compatibility
+    of every published module. Set `apiBaselineVersion` to each release once it is published;
+    never lower it, never skip the check, never add exclusions to pass it.
+  - Versions: patch for fixes, minor for new features; a breaking release doesn't exist.
 
 ## Where new code goes (owner, 2026-12-12)
 The layers, each extending the one below: **pim-core** (this repo, stable) → **pim-apps** (open:
