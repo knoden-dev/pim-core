@@ -250,6 +250,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     /** Conversations that have had their one suggestion (see ReplySuggestion). */
     private final Set<ScopedConversationId> suggested = ConcurrentHashMap.newKeySet();
 
+    /** Conversations whose last turn a taker has shown itself (see #takeShown). */
+    private final Set<ScopedConversationId> shownByTaker = ConcurrentHashMap.newKeySet();
+
+    @Override
+    public boolean takeShown(UUID conversationId) {
+        return shownByTaker.remove(scoped(conversationId));
+    }
+
     @Override
     public Optional<String> takeUnanswered(UUID conversationId) {
         return Optional.ofNullable(unanswered.remove(scoped(conversationId)));
@@ -294,13 +302,19 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
         if (context == null) {
             for (ChatTurnTaker taker : chatTurnTakers) {
-                Optional<String> taken = taker.answer(conversationId, input);
+                Optional<ChatTurnTaker.Turn> taken = taker.take(conversationId, input);
                 if (taken.isPresent()) {
+                    ChatTurnTaker.Turn turn = taken.get();
                     log.info("Conversation {}'s turn answered by {}", conversationId, taker.getClass().getSimpleName());
-                    conversationStore.save(conversationId, new org.springframework.ai.chat.messages.UserMessage(input));
-                    conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(taken.get()));
+                    if (turn.spoken()) {
+                        conversationStore.save(conversationId, new org.springframework.ai.chat.messages.UserMessage(input));
+                    }
+                    conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(turn.reply()));
                     unanswered.remove(scoped(conversationId));
-                    return taken.get();
+                    if (turn.shown()) {
+                        shownByTaker.add(scoped(conversationId));
+                    }
+                    return turn.reply();
                 }
             }
         }

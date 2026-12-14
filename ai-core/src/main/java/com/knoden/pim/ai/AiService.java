@@ -65,6 +65,11 @@ public interface AiService {
      */
     void indexJournalEntry(String content);
 
+    /** See {@link com.knoden.pim.ai.orchestration.AiOrchestrationService#takeShown}. */
+    default boolean takeShown(UUID conversationId) {
+        return false;
+    }
+
     /** See {@link com.knoden.pim.ai.orchestration.AiOrchestrationService#takeUnanswered}. */
     default Optional<String> takeUnanswered(UUID conversationId) {
         return Optional.empty();

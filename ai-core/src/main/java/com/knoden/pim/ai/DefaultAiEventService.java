@@ -108,7 +108,10 @@ public class DefaultAiEventService extends BaseEventService {
             String aiResult = personaConfirmation
                     .orElseGet(() -> aiService.processQuery(message.conversationId(), message.input(), message.context()));
 
-            send(new UiMessage.Response(message.conversationId(), aiResult, true));
+            // An app that answered the turn may have shown its reply itself (see ChatTurnTaker.Turn).
+            if (personaConfirmation.isPresent() || !aiService.takeShown(message.conversationId())) {
+                send(new UiMessage.Response(message.conversationId(), aiResult, true));
+            }
             if (personaConfirmation.isEmpty()) {
                 aiService.takeUnanswered(message.conversationId())
                         .ifPresent(question -> send(new AiMessage.Unanswered(message.conversationId(), question)));
