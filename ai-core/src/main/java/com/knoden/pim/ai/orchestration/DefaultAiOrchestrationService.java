@@ -227,6 +227,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         this.replySuggestions = List.copyOf(replySuggestions);
     }
 
+    // Apps that may answer a general-chat turn themselves (see ChatTurnTaker); pim-core declares none.
+    private List<ChatTurnTaker> chatTurnTakers = List.of();
+
+    @Autowired(required = false)
+    public void setChatTurnTakers(List<ChatTurnTaker> chatTurnTakers) {
+        this.chatTurnTakers = List.copyOf(chatTurnTakers);
+    }
+
     // The person's apps, from the edition's app menu (see AppDirectory); none in an edition without apps.
     private AppDirectory appDirectory;
 
@@ -283,6 +291,19 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Override
     public String chat(UUID conversationId, String input, String context) {
         log.info("Executing chat step for conversation ID: {} context='{}'", conversationId, context);
+
+        if (context == null) {
+            for (ChatTurnTaker taker : chatTurnTakers) {
+                Optional<String> taken = taker.answer(conversationId, input);
+                if (taken.isPresent()) {
+                    log.info("Conversation {}'s turn answered by {}", conversationId, taker.getClass().getSimpleName());
+                    conversationStore.save(conversationId, new org.springframework.ai.chat.messages.UserMessage(input));
+                    conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(taken.get()));
+                    unanswered.remove(scoped(conversationId));
+                    return taken.get();
+                }
+            }
+        }
 
         var history = conversationStore.get(conversationId);
         var requestSpec = this.chatClient.prompt();

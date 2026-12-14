@@ -134,6 +134,9 @@ rules marked *our practice* are ours, not the government's.
   and never use `@Tool`; AI tools are contributed as `ToolCallbackProvider` beans from outside the
   AI core. An app's (or pimi's) tools are one `<context>ToolCallbackProvider` bean, offered only
   in that app's own context, never in general chat or another app's; that is what keeps many pimis
-  from growing any one turn's prompt. Every turn stays within `ToolPromptBudget` (past ~3,000 tokens
+  from growing any one turn's prompt. The one exception (owner, 2026-12-14): a skill a user wrote,
+  run from general chat by a `ChatTurnTaker` as an agent (`UserSkillAgents`), gets the tools the
+  user granted it, for that run only. Tools offered to such skills carry a `ToolKind`; a send tool
+  never runs without asking, and after a tool read someone else's text, changes ask too. Every turn stays within `ToolPromptBudget` (past ~3,000 tokens
   of prompt and tools, local models answer empty): never bypass it, and keep an app's own system
   prompt and tools well under it, since those are never trimmed.
