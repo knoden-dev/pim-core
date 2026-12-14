@@ -1,6 +1,7 @@
 package com.knoden.pim.ai.agent;
 
 import com.knoden.pim.ai.agent.AgentRun.ToolStep;
+import com.knoden.pim.ai.tools.ToolKind;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.messages.Message;
@@ -19,13 +20,17 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Runs the tool calls a model asks for, but only those that may run without asking: tools the
  * agent lists as free to use, and calls the user approved. When any call of a round still needs a
  * decision, none of that round runs and {@link ApprovalNeeded} carries the turn to the runner.
- * A declined call doesn't run either; the model is told so in its place.
+ * A declined call doesn't run either; the model is told so in its place. Tools with a
+ * {@link ToolKind} follow its rules too: once a tool reading someone else's text has run, tools that
+ * change or send something ask, even those free to use.
  *
  * <p>It sits inside Spring AI's own tool loop ({@code ToolCallingAdvisor}) and leaves running the
  * tools, and counting them against the call limit, to Spring's manager it wraps. Decisions match a
@@ -41,7 +46,11 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
     private final Set<ToolCall> approved;
     private final Set<ToolCall> declined;
     private final AgentListener listener;
+    private final Function<String, Optional<ToolKind>> kinds;
     private final List<ToolStep> steps = new ArrayList<>();
+    // Set once a READ_OTHERS tool has run in this run; from then on CHANGE tools ask. One run's
+    // stretch works on one thread, but Spring's loop and resume() may hand it over between threads.
+    private volatile boolean othersRead;
 
     ApprovingToolCallingManager(ToolCallingManager delegate, Set<String> freeToUse) {
         this(delegate, freeToUse, Set.of(), Set.of(), AgentListener.NONE);
@@ -49,6 +58,18 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
 
     ApprovingToolCallingManager(ToolCallingManager delegate, Set<String> freeToUse,
                                 Set<ToolCall> approved, Set<ToolCall> declined, AgentListener listener) {
+        this(delegate, freeToUse, approved, declined, listener, name -> Optional.empty(), false);
+    }
+
+    /**
+     * @param kinds      the kind of each tool, by name (see {@link Agent#kindOf(String)})
+     * @param othersRead whether the run already read someone else's text before this stretch
+     */
+    ApprovingToolCallingManager(ToolCallingManager delegate, Set<String> freeToUse,
+                                Set<ToolCall> approved, Set<ToolCall> declined, AgentListener listener,
+                                Function<String, Optional<ToolKind>> kinds, boolean othersRead) {
+        this.kinds = kinds;
+        this.othersRead = othersRead;
         this.delegate = delegate;
         this.freeToUse = Set.copyOf(freeToUse);
         this.approved = Set.copyOf(approved);
@@ -62,7 +83,7 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
         allApproved.addAll(approvedCalls);
         Set<ToolCall> allDeclined = new HashSet<>(declined);
         allDeclined.addAll(declinedCalls);
-        return new ApprovingToolCallingManager(delegate, freeToUse, allApproved, allDeclined, listener);
+        return new ApprovingToolCallingManager(delegate, freeToUse, allApproved, allDeclined, listener, kinds, othersRead);
     }
 
     /** The calls this manager handled, in order: those that ran and those declined. */
@@ -98,6 +119,11 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
             List<ToolResponse> responses = ((ToolResponseMessage) ran.conversationHistory().getLast()).getResponses();
             // The delegate answers the calls in the order it was given them.
             for (int i = 0; i < runs.size(); i++) answered.put(runs.get(i), responses.get(i));
+            // Read in this round, the text reaches the model only with the next one: the change
+            // calls asked beside it were asked without it.
+            if (runs.stream().anyMatch(call -> kinds.apply(call.name()).map(ToolKind::readsOthers).orElse(false))) {
+                othersRead = true;
+            }
         }
 
         List<ToolResponse> inOrder = new ArrayList<>();
@@ -112,7 +138,16 @@ final class ApprovingToolCallingManager implements ToolCallingManager {
         return ToolExecutionResult.builder().conversationHistory(history).build();
     }
 
+    /** Whether a READ_OTHERS tool has run in this run so far. */
+    boolean othersRead() {
+        return othersRead;
+    }
+
     private boolean mayRun(ToolCall call) {
-        return freeToUse.contains(call.name()) || approved.contains(call);
+        if (approved.contains(call)) return true;
+        if (!freeToUse.contains(call.name())) return false;
+        Optional<ToolKind> kind = kinds.apply(call.name());
+        if (kind.isEmpty()) return true;
+        return kind.get().mayBeFree() && !(othersRead && kind.get().asksAfterOthersRead());
     }
 }
