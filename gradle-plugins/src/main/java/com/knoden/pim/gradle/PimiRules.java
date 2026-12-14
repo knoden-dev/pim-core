@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 /** pim-core's loader rules for a {@code .pimi}, as the build checks them before the loader does. */
 final class PimiRules {
 
-    /** What every application loading pimis provides; a pimi compiles against these and never bundles them. */
+    /** What every application loading pimi provides; a pimi compiles against these and never bundles them. */
     static final List<String> PROVIDED_BY_THE_APPLICATION = List.of(
             "com.knoden", "org.springframework", "jakarta", "org.hibernate", "org.hibernate.orm", "org.slf4j",
             "ch.qos.logback", "org.apache.logging.log4j", "com.fasterxml.jackson", "tools.jackson", "io.netty",

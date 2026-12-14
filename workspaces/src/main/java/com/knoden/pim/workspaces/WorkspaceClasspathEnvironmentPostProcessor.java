@@ -101,14 +101,14 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         this(logFactory, PimCoreVersion.current());
     }
 
-    /** @param coreVersion the pim-core release pimis must run on; empty for a development build */
+    /** @param coreVersion the pim-core release pimi must run on; empty for a development build */
     WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory, Optional<String> coreVersion) {
         this(logFactory, coreVersion, PimAppsVersion.current());
     }
 
     /**
-     * @param coreVersion the pim-core release pimis must run on; empty for a development build
-     * @param appsVersion the PIM apps layer pimis that declare an apps range must run on
+     * @param coreVersion the pim-core release pimi must run on; empty for a development build
+     * @param appsVersion the PIM apps layer pimi that declare an apps range must run on
      */
     WorkspaceClasspathEnvironmentPostProcessor(DeferredLogFactory logFactory, Optional<String> coreVersion,
                                                PimAppsVersion appsVersion) {

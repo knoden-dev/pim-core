@@ -8,7 +8,7 @@ import java.util.Properties;
 
 /**
  * The PIM apps release (the open app layer an edition ships beside pim-core) this application runs
- * on, for the pimis' {@code apps-min}/{@code apps-max} checks. pim-core never depends on that
+ * on, for the pimi's {@code apps-min}/{@code apps-max} checks. pim-core never depends on that
  * layer, so it learns the version from a resource the layer's jar carries ({@value #RESOURCE},
  * {@code version=<release>}), read from the class path the application started with.
  * <p>
