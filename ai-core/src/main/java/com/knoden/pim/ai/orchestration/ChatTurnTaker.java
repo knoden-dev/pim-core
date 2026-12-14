@@ -22,4 +22,31 @@ public interface ChatTurnTaker {
 
     /** The reply to {@code input} when this taker answers the turn; empty to leave it to PIM. */
     Optional<String> answer(UUID conversationId, String input);
+
+    /**
+     * The turn when this taker answers it; empty to leave it to PIM. By default {@link #answer}'s
+     * reply, shown as plain text, after the person's words. A taker that shows its reply itself (an
+     * app's HTML reply, with links the person can click) or answers a click rather than something
+     * the person said overrides this.
+     */
+    default Optional<Turn> take(UUID conversationId, String input) {
+        return answer(conversationId, input).map(Turn::said);
+    }
+
+    /**
+     * A turn a taker answered.
+     *
+     * @param reply  the reply as plain text: shown, unless {@code shown}, and kept in the
+     *               conversation's history
+     * @param shown  the taker has shown the reply itself, so PIM shows nothing more for the turn
+     * @param spoken the input is something the person said and is kept in the history before the
+     *               reply; false for a command a link of the taker's own sent
+     */
+    record Turn(String reply, boolean shown, boolean spoken) {
+
+        /** A plain-text reply to what the person said. */
+        public static Turn said(String reply) {
+            return new Turn(reply, false, true);
+        }
+    }
 }
