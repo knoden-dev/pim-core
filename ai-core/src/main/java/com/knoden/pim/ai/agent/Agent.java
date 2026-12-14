@@ -1,5 +1,7 @@
 package com.knoden.pim.ai.agent;
 
+import com.knoden.pim.ai.tools.KindedToolCallbackProvider;
+import com.knoden.pim.ai.tools.ToolKind;
 import com.knoden.pim.ai.tools.ToolPromptBudget;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -8,6 +10,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -17,7 +20,9 @@ import java.util.stream.Collectors;
  * (yet), so this API can follow Spring AI's own agent support when that ships.
  *
  * <p>Only tools listed in {@code freeToUse} run without asking; any other tool pauses the run
- * until the user approves or declines that call. The instructions and tool definitions together
+ * until the user approves or declines that call. Tools with a {@link ToolKind} follow its rules on
+ * top: a {@link ToolKind#SEND} tool is never free to use, and once a {@link ToolKind#READ_OTHERS}
+ * tool has run, {@link ToolKind#CHANGE} tools ask too, for the rest of the run. The instructions and tool definitions together
  * must fit {@link ToolPromptBudget}, since none of it is ever trimmed.
  *
  * @param id           stable name for logs and run records: {@code <app>.<task>}
@@ -51,6 +56,12 @@ public record Agent(String id, String instructions, List<ToolCallbackProvider> t
         unknown.removeAll(offered);
         if (!unknown.isEmpty())
             throw new IllegalArgumentException("Agent " + id + " lists tools it isn't offered as free to use: " + unknown);
+        List<ToolCallbackProvider> offeredTools = tools;
+        List<String> neverFree = freeToUse.stream()
+                .filter(name -> kindOf(offeredTools, name).map(kind -> !kind.mayBeFree()).orElse(false))
+                .sorted().toList();
+        if (!neverFree.isEmpty())
+            throw new IllegalArgumentException("Agent " + id + " lists tools as free to use that always ask: " + neverFree);
 
         int chars = instructions.length() + tools.stream().mapToInt(ToolPromptBudget::definitionChars).sum();
         if (chars > ToolPromptBudget.DEFAULT_MAX_CHARS)
@@ -60,6 +71,22 @@ public record Agent(String id, String instructions, List<ToolCallbackProvider> t
 
     public static Builder named(String id) {
         return new Builder(id);
+    }
+
+    /**
+     * The kind of the agent's tool {@code toolName}, as its {@link KindedToolCallbackProvider} says;
+     * empty for a tool without one.
+     */
+    public Optional<ToolKind> kindOf(String toolName) {
+        return kindOf(tools, toolName);
+    }
+
+    private static Optional<ToolKind> kindOf(List<ToolCallbackProvider> tools, String toolName) {
+        return tools.stream()
+                .filter(KindedToolCallbackProvider.class::isInstance)
+                .map(provider -> ((KindedToolCallbackProvider) provider).kindOf(toolName))
+                .flatMap(Optional::stream)
+                .findFirst();
     }
 
     /** All tool callbacks of the agent's providers. */
