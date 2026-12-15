@@ -61,11 +61,6 @@ public class DefaultAiService extends BaseAiService {
     }
 
     @Override
-    public boolean takeShown(UUID conversationId) {
-        return orchestrationService != null && orchestrationService.takeShown(conversationId);
-    }
-
-    @Override
     public Optional<String> takeUnanswered(UUID conversationId) {
         return orchestrationService == null ? Optional.empty() : orchestrationService.takeUnanswered(conversationId);
     }

@@ -86,18 +86,6 @@ class AiEventFlowIntegrationTest {
     }
 
     @Test
-    void aTurnTheAnsweringAppShowedItself_getsNoSecondReply() {
-        when(aiService.processQuery(conversationId, "--skill-yes 1", null)).thenReturn("Dear landlord, the boiler...");
-        when(aiService.takeShown(conversationId)).thenReturn(true);
-
-        aiEventService.onAiMessageSubmit(new AiMessage.Submit(conversationId, "--skill-yes 1"));
-
-        ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
-        verify(eventPublisher, atLeastOnce()).publishEvent(sent.capture());
-        assertThat(sent.getAllValues()).noneMatch(m -> m instanceof UiMessage.Response);
-    }
-
-    @Test
     void aQuestionPimCouldNotAnswer_isBroadcastAfterTheReply() {
         when(aiService.processQuery(conversationId, "how deep is the Mispillion River?", null))
                 .thenReturn("I couldn't find how deep the Mispillion River is.");

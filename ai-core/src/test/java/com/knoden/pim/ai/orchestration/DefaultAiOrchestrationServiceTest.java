@@ -1743,33 +1743,6 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
-    void aTurnATakerShowedItself_fromItsOwnLink_keepsOnlyTheReply_andIsTakenAsShownOnce() {
-        UUID conversationId = UUID.randomUUID();
-        ChatTurnTaker clicked = new ChatTurnTaker() {
-            @Override
-            public Optional<String> answer(UUID id, String input) {
-                return Optional.empty();
-            }
-
-            @Override
-            public Optional<Turn> take(UUID id, String input) {
-                return Optional.of(new Turn("Dear landlord, the boiler...", true, false));
-            }
-        };
-        orchestrationService.setChatTurnTakers(List.of(clicked));
-
-        assertThat(orchestrationService.chat(conversationId, "--skill-yes 1")).isEqualTo("Dear landlord, the boiler...");
-
-        verify(conversationStore, never()).save(eq(conversationId),
-                argThat(m -> m instanceof org.springframework.ai.chat.messages.UserMessage));
-        verify(conversationStore).save(eq(conversationId),
-                argThat(m -> m instanceof org.springframework.ai.chat.messages.AssistantMessage
-                        && m.getText().equals("Dear landlord, the boiler...")));
-        assertThat(orchestrationService.takeShown(conversationId)).isTrue();
-        assertThat(orchestrationService.takeShown(conversationId)).isFalse();
-    }
-
-    @Test
     void aTurnNoTakerAnswers_isPimsAsBefore() {
         List<String> seen = new java.util.ArrayList<>();
         takers = List.of((id, input) -> {
