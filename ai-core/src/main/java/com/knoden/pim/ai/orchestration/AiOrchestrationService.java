@@ -33,12 +33,4 @@ public interface AiOrchestrationService {
     default Optional<String> takeUnanswered(UUID conversationId) {
         return Optional.empty();
     }
-
-    /**
-     * Whether the conversation's last turn was shown by the app that answered it (see
-     * {@link ChatTurnTaker.Turn#shown}), so nothing more is shown for it; taken once.
-     */
-    default boolean takeShown(UUID conversationId) {
-        return false;
-    }
 }

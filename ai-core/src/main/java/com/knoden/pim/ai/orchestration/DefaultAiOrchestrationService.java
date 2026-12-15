@@ -227,12 +227,24 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         this.replySuggestions = List.copyOf(replySuggestions);
     }
 
-    // Apps that may answer a general-chat turn themselves (see ChatTurnTaker); pim-core declares none.
-    private List<ChatTurnTaker> chatTurnTakers = List.of();
+    // Instructions an app may add to a general-chat turn (see TurnInstructions); pim-core declares none.
+    private List<TurnInstructions> turnInstructions = List.of();
 
     @Autowired(required = false)
-    public void setChatTurnTakers(List<ChatTurnTaker> chatTurnTakers) {
-        this.chatTurnTakers = List.copyOf(chatTurnTakers);
+    public void setTurnInstructions(List<TurnInstructions> turnInstructions) {
+        this.turnInstructions = List.copyOf(turnInstructions);
+    }
+
+    /**
+     * The user's own instructions for this turn, last, where a local model weighs them most: before
+     * the guidance's rules of style (a letter isn't "concise"), never before its rule against
+     * inventing what PIM doesn't know about the user.
+     */
+    static String userInstructionsNote(String userInstructions) {
+        if (userInstructions == null || userInstructions.isBlank()) return "";
+        return "\n\nFor this question the user gave you their own instructions. Follow them, even where they differ from "
+                + "the style above; but never invent facts about the user, their life or their things:\n"
+                + userInstructions.strip();
     }
 
     // The person's apps, from the edition's app menu (see AppDirectory); none in an edition without apps.
@@ -249,14 +261,6 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
     /** Conversations that have had their one suggestion (see ReplySuggestion). */
     private final Set<ScopedConversationId> suggested = ConcurrentHashMap.newKeySet();
-
-    /** Conversations whose last turn a taker has shown itself (see #takeShown). */
-    private final Set<ScopedConversationId> shownByTaker = ConcurrentHashMap.newKeySet();
-
-    @Override
-    public boolean takeShown(UUID conversationId) {
-        return shownByTaker.remove(scoped(conversationId));
-    }
 
     @Override
     public Optional<String> takeUnanswered(UUID conversationId) {
@@ -298,26 +302,34 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
     @Override
     public String chat(UUID conversationId, String input, String context) {
-        log.info("Executing chat step for conversation ID: {} context='{}'", conversationId, context);
+        Optional<TurnInstructions.Added> added = context == null ? addedFor(conversationId, input) : Optional.empty();
+        String reply = answer(conversationId, input, context, added.map(TurnInstructions.Added::instructions).orElse(null));
+        String preface = added.map(TurnInstructions.Added::preface).orElse("");
+        return reply == null || preface.isBlank() ? reply : preface.strip() + "\n\n" + reply;
+    }
 
-        if (context == null) {
-            for (ChatTurnTaker taker : chatTurnTakers) {
-                Optional<ChatTurnTaker.Turn> taken = taker.take(conversationId, input);
-                if (taken.isPresent()) {
-                    ChatTurnTaker.Turn turn = taken.get();
-                    log.info("Conversation {}'s turn answered by {}", conversationId, taker.getClass().getSimpleName());
-                    if (turn.spoken()) {
-                        conversationStore.save(conversationId, new org.springframework.ai.chat.messages.UserMessage(input));
-                    }
-                    conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(turn.reply()));
-                    unanswered.remove(scoped(conversationId));
-                    if (turn.shown()) {
-                        shownByTaker.add(scoped(conversationId));
-                    }
-                    return turn.reply();
+    /** The first instructions an app adds to this general-chat turn (see TurnInstructions). */
+    private Optional<TurnInstructions.Added> addedFor(UUID conversationId, String input) {
+        for (TurnInstructions source : turnInstructions) {
+            try {
+                Optional<TurnInstructions.Added> added = source.forTurn(conversationId, input)
+                        .filter(found -> found.instructions() != null && !found.instructions().isBlank());
+                if (added.isPresent()) {
+                    log.info("Conversation {}'s turn follows instructions from {}", conversationId, source.getClass().getSimpleName());
+                    return added;
                 }
+            } catch (RuntimeException e) {
+                // Only the type: the message may carry what the user wrote.
+                log.warn("{} failed to give a turn's instructions ({}); answering without them",
+                        source.getClass().getSimpleName(), e.getClass().getSimpleName());
             }
         }
+        return Optional.empty();
+    }
+
+    /** The turn's answer; {@code userInstructions}, when not null, are the user's own for it (see TurnInstructions). */
+    private String answer(UUID conversationId, String input, String context, String userInstructions) {
+        log.info("Executing chat step for conversation ID: {} context='{}'", conversationId, context);
 
         var history = conversationStore.get(conversationId);
         var requestSpec = this.chatClient.prompt();
@@ -405,7 +417,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (context == null && sourceCheck != null && sourceCheck.answered()) {
             usableGeneralTools = List.of();
         }
-        usableGeneralTools = withinToolPromptBudget(context, conversationId, usableGeneralTools);
+        usableGeneralTools = withinToolPromptBudget(context, conversationId, usableGeneralTools, userInstructions);
         // A calculation is worked out, not left to the model's arithmetic (see ModelCalculator); not
         // for the time somewhere or today's date, which WorldClock and the date preamble give.
         Calculation calculation = sorted != null && sorted.kind().calculated() && calculator != null
@@ -422,7 +434,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sorted != null && sorted.kind().readsTheClock()) {
             systemText.append(WorldClock.note(input, ZonedDateTime.now()));
         }
-        String contextDirective = buildContextSystemPrompt(context, conversationId, usableGeneralTools);
+        String contextDirective = buildContextSystemPrompt(context, conversationId, usableGeneralTools, userInstructions);
         if (contextDirective != null) {
             systemText.append(contextDirective);
         }
@@ -1328,14 +1340,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * large MCP server costs that server's tools for the turn, not every tool call.
      */
     private List<GeneralChatTools> withinToolPromptBudget(String context, UUID conversationId,
-                                                          List<GeneralChatTools> usableGeneralTools) {
+                                                          List<GeneralChatTools> usableGeneralTools, String userInstructions) {
         List<GeneralChatTools> candidates = context == null ? usableGeneralTools
                 : usableGeneralTools.stream().filter(GeneralChatTools::offeredInAppContexts).toList();
         if (candidates.isEmpty()) {
             return candidates;
         }
         ToolCallbackProvider own = context == null ? null : toolCallbackProvidersByBeanName.get(context + "ToolCallbackProvider");
-        String directive = buildContextSystemPrompt(context, conversationId, List.of());
+        String directive = buildContextSystemPrompt(context, conversationId, List.of(), userInstructions);
         int required = todayPreamble().length() + (directive == null ? 0 : directive.length())
                 + (own == null ? 0 : ToolPromptBudget.definitionChars(own));
         if (own != null && required > toolPromptBudget.maxChars()) {
@@ -1385,7 +1397,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + "they don't have.";
     }
 
-    private String buildContextSystemPrompt(String context, UUID conversationId, List<GeneralChatTools> usableGeneralTools) {
+    private String buildContextSystemPrompt(String context, UUID conversationId, List<GeneralChatTools> usableGeneralTools,
+                                            String userInstructions) {
         if ("documents".equals(context)) {
             return dateContextPreamble() + """
                     You are an assistant for the user's own saved personal documents (tax returns, \
@@ -1429,7 +1442,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             boolean looksUpTheUser = usableGeneralTools.stream().anyMatch(tools -> !tools.reachesOutside());
             String guidance = looksUpTheUser ? GENERAL_GUIDANCE.replace(OWN_LIFE_RULE, OWN_LIFE_RULE_WITH_TOOLS)
                     : GENERAL_GUIDANCE;
-            return personaPreamble + guidance + appsNote(appsShown()) + toolGuidance;
+            return personaPreamble + guidance + appsNote(appsShown()) + toolGuidance + userInstructionsNote(userInstructions);
         }
         return null;
     }

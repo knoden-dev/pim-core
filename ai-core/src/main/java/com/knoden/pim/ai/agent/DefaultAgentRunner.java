@@ -2,7 +2,6 @@ package com.knoden.pim.ai.agent;
 
 import com.knoden.pim.ai.agent.AgentRun.Stop;
 import com.knoden.pim.ai.agent.AgentRun.ToolStep;
-import com.knoden.pim.ai.tools.ToolKind;
 import com.knoden.pim.profile.CurrentProfile;
 import com.knoden.pim.profile.ProfileContext;
 import org.slf4j.Logger;
@@ -52,7 +51,7 @@ public class DefaultAgentRunner extends BaseAgentRunner {
     @Override
     public AgentRun run(Agent agent, String task, AgentListener listener) {
         String profileId = requireProfile();
-        ApprovingToolCallingManager manager = manager(agent, Set.of(), Set.of(), listener, false);
+        ApprovingToolCallingManager manager = manager(agent, Set.of(), Set.of(), listener);
         return stretch(agent, profileId, manager, List.of(), false, Set.of(), Set.of(), Duration.ZERO,
                 chat -> chat.prompt().system(agent.instructions()).user(task));
     }
@@ -69,10 +68,7 @@ public class DefaultAgentRunner extends BaseAgentRunner {
         Set<ToolCall> approved = new HashSet<>(paused.approved());
         Set<ToolCall> declined = new HashSet<>(paused.declined());
         (approval.approved() ? approved : declined).addAll(waiting.waiting());
-        // Whether the run read someone else's text before it paused: its steps say which tools ran.
-        boolean othersRead = paused.steps().stream()
-                .anyMatch(step -> step.ran() && agent.kindOf(step.tool()).map(ToolKind::readsOthers).orElse(false));
-        ApprovingToolCallingManager manager = manager(agent, approved, declined, listener, othersRead);
+        ApprovingToolCallingManager manager = manager(agent, approved, declined, listener);
 
         // First the round the run stopped at, now decided; then Spring's loop goes on from there.
         return stretch(agent, profileId, manager, paused.steps(), true, approved, declined, paused.took(), chat -> {
@@ -85,13 +81,12 @@ public class DefaultAgentRunner extends BaseAgentRunner {
     }
 
     private ApprovingToolCallingManager manager(Agent agent, Set<ToolCall> approved, Set<ToolCall> declined,
-                                                AgentListener listener, boolean othersRead) {
+                                                AgentListener listener) {
         ToolCallingManager limited = DefaultToolCallingManager.builder()
                 .maxTotalToolCalls(agent.maxToolCalls())
                 .onLimitExceeded(ToolCallLimitBehavior.THROW)
                 .build();
-        return new ApprovingToolCallingManager(limited, agent.freeToUse(), approved, declined, listener,
-                agent::kindOf, othersRead);
+        return new ApprovingToolCallingManager(limited, agent.freeToUse(), approved, declined, listener);
     }
 
     private AgentRun stretch(Agent agent, String profileId, ApprovingToolCallingManager manager,

@@ -20,9 +20,9 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.tool.ToolCallbackProvider;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 
@@ -162,7 +162,6 @@ class DefaultAiOrchestrationServiceTest {
             orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
         }
         orchestrationService.setVectorStoreService(vectorStoreService);
-        orchestrationService.setChatTurnTakers(takers);
 
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         when(mockChatClient.prompt()).thenReturn(requestSpec);
@@ -179,6 +178,81 @@ class DefaultAiOrchestrationServiceTest {
         ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
         verify(requestSpec).system(systemCaptor.capture());
         assertThat(systemCaptor.getValue()).contains("Speak from this persona: a historian");
+    }
+
+    @Test
+    void aUsersInstructions_shapePimsOwnAnswerOfTheTurn_andTheReplySaysWhose() {
+        UUID conversationId = UUID.randomUUID();
+        List<String> asked = new java.util.ArrayList<>();
+        TurnInstructions failing = (id, input) -> {
+            asked.add("failing");
+            throw new IllegalStateException("the user's words");
+        };
+        TurnInstructions none = (id, input) -> {
+            asked.add("none");
+            return Optional.empty();
+        };
+        TurnInstructions skill = (id, input) -> {
+            asked.add("skill");
+            return Optional.of(new TurnInstructions.Added("Write as I do to my landlord, Mr. Brandt: polite and short.",
+                    "Using your skill \u201cLandlord letter\u201d:"));
+        };
+        TurnInstructions after = (id, input) -> {
+            asked.add("after");
+            return Optional.of(new TurnInstructions.Added("never", ""));
+        };
+        ChatClient.ChatClientRequestSpec requestSpec = generalChat(conversationId, "Dear Mr. Brandt, the boiler...");
+        orchestrationService.setTurnInstructions(List.of(failing, none, skill, after));
+
+        String reply = orchestrationService.chat(conversationId, "Write to my landlord about the boiler");
+
+        assertThat(reply).isEqualTo("Using your skill \u201cLandlord letter\u201d:\n\nDear Mr. Brandt, the boiler...");
+        assertThat(asked).containsExactly("failing", "none", "skill");
+        ArgumentCaptor<String> systemCaptor = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).system(systemCaptor.capture());
+        String system = systemCaptor.getValue();
+        assertThat(system).contains(DefaultAiOrchestrationService.GENERAL_GUIDANCE.substring(0, 40))
+                .contains("own instructions", "never invent facts about the user")
+                .endsWith("Write as I do to my landlord, Mr. Brandt: polite and short.");
+        verify(conversationStore).save(eq(conversationId),
+                argThat(m -> m instanceof org.springframework.ai.chat.messages.AssistantMessage
+                        && m.getText().equals("Dear Mr. Brandt, the boiler...")));
+    }
+
+    @Test
+    void anAppsOwnContext_isNeverGivenTheUsersTurnInstructions() {
+        UUID conversationId = UUID.randomUUID();
+        List<String> asked = new java.util.ArrayList<>();
+        generalChat(conversationId, "Saved.");
+        orchestrationService.setTurnInstructions(List.of((id, input) -> {
+            asked.add(input);
+            return Optional.of(new TurnInstructions.Added("x", "p"));
+        }));
+
+        assertThat(orchestrationService.chat(conversationId, "a note", "notes")).isEqualTo("Saved.");
+        assertThat(asked).isEmpty();
+    }
+
+    /** A service answering {@code reply} to whatever it's asked, with its request spec to look at. */
+    private ChatClient.ChatClientRequestSpec generalChat(UUID conversationId, String reply) {
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient mockChatClient = mock(ChatClient.class);
+        try (var mockedStatic = mockStatic(ChatClient.class)) {
+            mockedStatic.when(() -> ChatClient.builder(any())).thenReturn(builder);
+            when(builder.build()).thenReturn(mockChatClient);
+            orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
+        }
+        orchestrationService.setVectorStoreService(vectorStoreService);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        when(mockChatClient.prompt()).thenReturn(requestSpec);
+        lenient().when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        lenient().when(requestSpec.advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor[].class))).thenReturn(requestSpec);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn(reply);
+        return requestSpec;
     }
 
     @Test
@@ -1708,79 +1782,6 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(result).contains("the search");
     }
 
-    // The turn takers chatWithMockedResponse's service is given.
-    private List<ChatTurnTaker> takers = List.of();
-
-    @Test
-    void aTurnTaker_answersAGeneralChatTurn_inPimsPlace_andTheTurnIsKept() {
-        UUID conversationId = UUID.randomUUID();
-        List<String> asked = new java.util.ArrayList<>();
-        ChatTurnTaker declining = (id, input) -> {
-            asked.add("declining");
-            return Optional.empty();
-        };
-        ChatTurnTaker answering = (id, input) -> {
-            asked.add("answering");
-            return Optional.of("Dear landlord, the boiler...");
-        };
-        ChatTurnTaker after = (id, input) -> {
-            asked.add("after");
-            return Optional.of("never");
-        };
-        orchestrationService.setChatTurnTakers(List.of(declining, answering, after));
-
-        String reply = orchestrationService.chat(conversationId, "Write to my landlord about the boiler");
-
-        assertThat(reply).isEqualTo("Dear landlord, the boiler...");
-        assertThat(asked).containsExactly("declining", "answering");
-        verify(conversationStore).save(eq(conversationId),
-                argThat(m -> m instanceof org.springframework.ai.chat.messages.UserMessage
-                        && m.getText().equals("Write to my landlord about the boiler")));
-        verify(conversationStore).save(eq(conversationId),
-                argThat(m -> m instanceof org.springframework.ai.chat.messages.AssistantMessage
-                        && m.getText().equals("Dear landlord, the boiler...")));
-        verifyNoInteractions(chatModel);
-    }
-
-    @Test
-    void aTurnATakerShowedItself_fromItsOwnLink_keepsOnlyTheReply_andIsTakenAsShownOnce() {
-        UUID conversationId = UUID.randomUUID();
-        ChatTurnTaker clicked = new ChatTurnTaker() {
-            @Override
-            public Optional<String> answer(UUID id, String input) {
-                return Optional.empty();
-            }
-
-            @Override
-            public Optional<Turn> take(UUID id, String input) {
-                return Optional.of(new Turn("Dear landlord, the boiler...", true, false));
-            }
-        };
-        orchestrationService.setChatTurnTakers(List.of(clicked));
-
-        assertThat(orchestrationService.chat(conversationId, "--skill-yes 1")).isEqualTo("Dear landlord, the boiler...");
-
-        verify(conversationStore, never()).save(eq(conversationId),
-                argThat(m -> m instanceof org.springframework.ai.chat.messages.UserMessage));
-        verify(conversationStore).save(eq(conversationId),
-                argThat(m -> m instanceof org.springframework.ai.chat.messages.AssistantMessage
-                        && m.getText().equals("Dear landlord, the boiler...")));
-        assertThat(orchestrationService.takeShown(conversationId)).isTrue();
-        assertThat(orchestrationService.takeShown(conversationId)).isFalse();
-    }
-
-    @Test
-    void aTurnNoTakerAnswers_isPimsAsBefore() {
-        List<String> seen = new java.util.ArrayList<>();
-        takers = List.of((id, input) -> {
-            seen.add(input);
-            return Optional.empty();
-        });
-
-        assertThat(chatWithMockedResponse("PIM's own answer")).isEqualTo("PIM's own answer");
-        assertThat(seen).containsExactly("show demographics");
-    }
-
     private String chatWithMockedResponse(String rawResponse) {
         UUID conversationId = UUID.randomUUID();
         when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
@@ -1793,7 +1794,6 @@ class DefaultAiOrchestrationServiceTest {
             orchestrationService = new DefaultAiOrchestrationService(chatModel, conversationStore, objectMapper, conversationSkillGate, currentProfile);
         }
         orchestrationService.setVectorStoreService(vectorStoreService);
-        orchestrationService.setChatTurnTakers(takers);
 
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         when(mockChatClient.prompt()).thenReturn(requestSpec);
