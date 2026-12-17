@@ -43,6 +43,18 @@ public interface GeneralChatTools {
     }
 
     /**
+     * Whether these tools are also offered on a turn that follows instructions an app added
+     * ({@link com.knoden.pim.ai.orchestration.TurnInstructions}: a skill the user wrote, or copied from
+     * someone else). The prompt holds the conversation, so such instructions could have a tool carry
+     * what it says out of PIM, or change something, and asking the model not to enforces nothing.
+     * By default only tools that stay inside PIM are; return false for any that can send, change or
+     * delete, whatever {@link #reachesOutside()} says.
+     */
+    default boolean offeredWithTurnInstructions() {
+        return !reachesOutside();
+    }
+
+    /**
      * Whether PIM already searches what these tools reach itself, through a
      * {@link com.knoden.pim.ai.routing.SavedSource} over the same material, for every question kept
      * inside PIM. Such tools are left out of those turns, their passages being in the prompt already:
