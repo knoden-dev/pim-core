@@ -12,7 +12,9 @@ import java.util.UUID;
  * gives instructions adds them, after PIM's guidance: they come before its rules of style, never
  * before its rule against inventing what it doesn't know about the user. They count against the
  * turn's {@link com.knoden.pim.ai.tools.ToolPromptBudget}, so they must be short. The user's profile
- * is bound on the turn's thread. A taker must answer quickly and never reach outside the user's
+ * is bound on the turn's thread. Such a turn is offered no tool that reaches outside PIM or changes
+ * anything ({@link com.knoden.pim.ai.tools.GeneralChatTools#offeredWithTurnInstructions}): the user may have copied the
+ * instructions from someone else. A taker must answer quickly and never reach outside the user's
  * machine or server; one that fails is passed over, and the turn is answered without it.
  */
 public interface TurnInstructions {

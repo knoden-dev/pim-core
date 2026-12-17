@@ -359,6 +359,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         List<GeneralChatTools> usableGeneralTools = generalChatTools.stream()
                 .filter(GeneralChatTools::available)
                 .filter(tools -> context != null || outward || !tools.reachesOutside())
+                // Instructions the user may have copied from anywhere never steer a tool that could carry
+                // the conversation out of PIM (see offeredWithTurnInstructions). PIM's own lookups below
+                // still run: they are made from the question alone.
+                .filter(tools -> userInstructions == null || tools.offeredWithTurnInstructions())
                 .filter(tools -> !(savedSearched && tools.searchedByPim()))
                 .toList();
         boolean lookedUp = outward && sorted != null && (sorted.lookup() != null || sorted.subject() != null)
