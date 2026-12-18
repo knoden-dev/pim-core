@@ -62,6 +62,24 @@ public final class AskedDays {
     private static final Pattern UPCOMING = Pattern.compile(
             "\\b(coming up|upcoming|ahead of me|on my plate|what's next|what is next)\\b", Pattern.CASE_INSENSITIVE);
 
+    /** "My week", "my weekend", "my day": this one's. Only where the word ends the thought or is asked about, so
+     * "my week off" and "my day rate" name no days. "My next week" is WEEK's. */
+    private static final Pattern MY_DAYS = Pattern.compile(
+            "\\bmy\\s+(day|week|weekend|month)\\b(?=\\s*(?:$|[?.!,;]|(?:look|looks|looking|going|shaping|ahead|so\\s+far|and)\\b))",
+            Pattern.CASE_INSENSITIVE);
+
+    /** The days "what's on" may be asked about, in words. */
+    private static final String DAY_PHRASE = "(?:today|tonight|(?:this|tomorrow)\\s+(?:morning|afternoon|evening)|tomorrow(?:\\s+night)?"
+            + "|(?:the\\s+)?day\\s+after\\s+tomorrow|(?:on\\s+)?(?:(?:this|next|coming)\\s+)?(?:" + WEEKDAYS + ")"
+            + "|(?:this|next|the\\s+coming|the)\\s+(?:week|weekend|month)"
+            + "|(?:in\\s+|over\\s+)?the\\s+(?:next|coming)\\s+(?:\\d{1,2}|two|three|four|five|six|seven|ten|few)\\s+days"
+            + "|(?:on\\s+)?(?:" + MONTHS + ")\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|(?:on\\s+)?\\d{4}-\\d{2}-\\d{2})";
+    /** "What's on this week?", alone or with more about the user after it ("..., and what should I do first?"). */
+    private static final Pattern WHATS_ON = Pattern.compile(
+            "^\\W*(?:(?:so|hi|hey|hello|ok|okay|and|pim)\\W+)*what(?:\\s+is|'?s)\\s+(?:on|due|planned|scheduled)(?:\\s+for)?\\s+" + DAY_PHRASE
+            + "(?:\\s+and\\s+" + DAY_PHRASE + ")?\\s*(?:[?.!]*\\s*$|(?:[?.!,;]|\\band\\b)(?=.*\\b(?:I|me|my)\\b).*$)",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
     private AskedDays() {
     }
 
@@ -85,6 +103,16 @@ public final class AskedDays {
         private static String day(LocalDate date) {
             return date + " (" + date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + ")";
         }
+    }
+
+    /**
+     * Whether the question asks what is on, due or planned in some days and names nothing else: "what's on
+     * this week?", said to a personal assistant, is about the user's own calendar, though it never says
+     * "my". Not "what's on TV tonight?" or "what's on this weekend in Lisbon?". gemma4 sorted every such
+     * question as a world fact, and PIM answered from the web with "YouTube Comedy Week" (2026-12-18).
+     */
+    public static boolean asksWhatsOn(String question) {
+        return question != null && WHATS_ON.matcher(question.replace('\u2019', '\'')).matches();
     }
 
     /** The days {@code question} asks about, from {@code today}; empty when it names none, or too many. */
@@ -158,6 +186,9 @@ public final class AskedDays {
         while (m.find()) {
             found.add(new Range(today.minusDays(count(m.group(1)) - 1L), today));
         }
+        if (found.isEmpty() && (m = MY_DAYS.matcher(text)).find()) {
+            found.add(thisOne(m.group(1).toLowerCase(Locale.ROOT), today));
+        }
         if (found.isEmpty() && UPCOMING.matcher(text).find()) {
             found.add(new Range(today, today.plusDays(UPCOMING_DAYS - 1L)));
         }
@@ -168,6 +199,18 @@ public final class AskedDays {
         LocalDate last = found.stream().map(Range::last).max(LocalDate::compareTo).orElseThrow();
         Range range = new Range(first, last);
         return range.days() > MAX_DAYS ? Optional.empty() : Optional.of(range);
+    }
+
+    /** This day, week, weekend or month. */
+    private static Range thisOne(String word, LocalDate today) {
+        return switch (word) {
+            case "day" -> new Range(today, today);
+            case "month" -> new Range(today.withDayOfMonth(1), today.with(TemporalAdjusters.lastDayOfMonth()));
+            default -> {
+                LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                yield new Range(word.equals("weekend") ? monday.plusDays(5) : monday, monday.plusDays(6));
+            }
+        };
     }
 
     /** ISO dates, month-and-day dates and whole months; true when any was a single date. */

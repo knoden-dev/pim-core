@@ -341,6 +341,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sorted != null && sorted.kind() != QuestionKind.MATH && WorldClock.asksTheDate(input)) {
             sorted = new SortedQuestion(QuestionKind.MATH, null, null);
         }
+        // "What's on this week?" is the user's own calendar, unless the sorter found what else it is about
+        // (a follow-up: "what's on this weekend?" after "things to do in Lisbon"). See AskedDays#asksWhatsOn.
+        if (sorted != null && sorted.kind() == QuestionKind.WORLD && sorted.subject() == null && AskedDays.asksWhatsOn(input)) {
+            sorted = new SortedQuestion(QuestionKind.PERSONAL, null, null);
+        }
         boolean outward = goesOutside(sorted, input);
         if (sorted != null) {
             log.info("Conversation {}'s question sorted as {}{}", conversationId, sorted.kind(),

@@ -1327,6 +1327,25 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(asked).hasValue(0);
     }
 
+    // Live, 2026-12-18: "what's on this week?" was answered from the web ("YouTube Comedy Week").
+    @Test
+    void testChat_whatsOnThisWeek_isNeverLookedUp_unlessItIsAboutSomethingNamed() {
+        var looked = new java.util.concurrent.atomic.AtomicInteger();
+        routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "this week's events"),
+                "What's on this week, and what should I do first?", lookup -> {
+                    looked.incrementAndGet();
+                    return java.util.List.of();
+                });
+        assertThat(looked).hasValue(0);
+
+        routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, "Lisbon", "Lisbon events this weekend"),
+                "What's on this weekend?", lookup -> {
+                    looked.incrementAndGet();
+                    return java.util.List.of();
+                });
+        assertThat(looked).hasPositiveValue();
+    }
+
     @Test
     void goesOutside_unsortedAsBefore_worldUnlessAboutTheUser() {
         var world = new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "x");
