@@ -36,7 +36,9 @@ public interface GeneralChatTools {
     /**
      * Whether these tools leave PIM (a web search, an MCP server). Those are offered only for
      * questions about the world; tools that stay inside, such as a search of the user's own
-     * documents, are offered for the questions kept inside PIM too, which they exist for.
+     * documents, are offered for the questions kept inside PIM too, which they exist for. The two
+     * kinds are never offered together in general chat: beside a tool that leaves PIM, the prompt
+     * holds none of the user's own material, which text planted in it could have the tool carry out.
      */
     default boolean reachesOutside() {
         return true;

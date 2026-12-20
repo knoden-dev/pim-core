@@ -169,7 +169,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
     // General chat sorts each question first (see QuestionSorter) and looks a question about the
     // world up in the edition's WorldSources before answering. Both optional: without a sorter every
-    // turn is answered as before routing; pim-core declares no world source (they reach the network).
+    // turn is answered inside PIM; pim-core declares no world source (they reach the network).
     private QuestionSorter questionSorter;
     private List<WorldSource> worldSources = List.of();
 
@@ -302,8 +302,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
 
     @Override
     public String chat(UUID conversationId, String input, String context) {
+        return chat(conversationId, input, context, false);
+    }
+
+    /** {@code insideOnly}: the input itself holds the user's data (a transcript), so nothing of this turn may leave PIM. */
+    private String chat(UUID conversationId, String input, String context, boolean insideOnly) {
         Optional<TurnInstructions.Added> added = context == null ? addedFor(conversationId, input) : Optional.empty();
-        String reply = answer(conversationId, input, context, added.map(TurnInstructions.Added::instructions).orElse(null));
+        String reply = answer(conversationId, input, context, added.map(TurnInstructions.Added::instructions).orElse(null), insideOnly);
         String preface = added.map(TurnInstructions.Added::preface).orElse("");
         return reply == null || preface.isBlank() ? reply : preface.strip() + "\n\n" + reply;
     }
@@ -328,7 +333,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /** The turn's answer; {@code userInstructions}, when not null, are the user's own for it (see TurnInstructions). */
-    private String answer(UUID conversationId, String input, String context, String userInstructions) {
+    private String answer(UUID conversationId, String input, String context, String userInstructions, boolean insideOnly) {
         log.info("Executing chat step for conversation ID: {} context='{}'", conversationId, context);
 
         var history = conversationStore.get(conversationId);
@@ -346,10 +351,12 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sorted != null && sorted.kind() == QuestionKind.WORLD && sorted.subject() == null && AskedDays.asksWhatsOn(input)) {
             sorted = new SortedQuestion(QuestionKind.PERSONAL, null, null);
         }
-        boolean outward = goesOutside(sorted, input);
+        boolean outward = !insideOnly && goesOutside(sorted, input);
         if (sorted != null) {
             log.info("Conversation {}'s question sorted as {}{}", conversationId, sorted.kind(),
                     outward ? "" : " (answered inside PIM)");
+        } else if (context == null) {
+            log.info("Conversation {}'s question wasn't sorted; answered inside PIM", conversationId);
         }
         // A question answered inside PIM is offered none of the general tools that reach outside it
         // (web search, MCP servers): fewer tools, fewer wrong searches, and nothing about the user
@@ -426,7 +433,17 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (context == null && sourceCheck != null && sourceCheck.answered()) {
             usableGeneralTools = List.of();
         }
+        // Never both in general chat: a tool that reaches outside PIM, and the user's own material. Some of
+        // that material other people wrote (mail the user kept), and text in it telling the model to
+        // search the web for what else it was given would carry that out; asking the model not to
+        // enforces nothing. So beside an outside tool go no tools over the user's things, no saved
+        // memories, and only those earlier turns that had none of it either (see WORLD_ONLY).
+        if (context == null && usableGeneralTools.stream().anyMatch(GeneralChatTools::reachesOutside)) {
+            usableGeneralTools = usableGeneralTools.stream().filter(GeneralChatTools::reachesOutside).toList();
+        }
         usableGeneralTools = withinToolPromptBudget(context, conversationId, usableGeneralTools, userInstructions);
+        boolean outsideToolsOffered = context == null
+                && usableGeneralTools.stream().anyMatch(GeneralChatTools::reachesOutside);
         // A calculation is worked out, not left to the model's arithmetic (see ModelCalculator); not
         // for the time somewhere or today's date, which WorldClock and the date preamble give.
         Calculation calculation = sorted != null && sorted.kind().calculated() && calculator != null
@@ -447,8 +464,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (contextDirective != null) {
             systemText.append(contextDirective);
         }
-        if (!history.isEmpty()) {
-            var historyText = history.stream()
+        var shownHistory = outsideToolsOffered ? history.stream().filter(DefaultAiOrchestrationService::worldOnly).toList() : history;
+        if (shownHistory.size() < history.size()) {
+            log.info("Left {} earlier message(s) out of conversation {}'s turn: it is offered tools that reach outside PIM",
+                    history.size() - shownHistory.size(), conversationId);
+        }
+        if (!shownHistory.isEmpty()) {
+            var historyText = shownHistory.stream()
                     .map(msg -> msg.getMessageType().getValue() + ": " + msg.getText())
                     .collect(Collectors.joining("\n"));
             systemText.append("\n\n").append("Previous conversation:\n").append(historyText);
@@ -522,10 +544,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         // Nor for a question that was looked up: it isn't about the user (see goesOutside), and the
         // memory note's "otherwise answer from your general knowledge", after the sources, invited
         // the model to answer from memory.
-        boolean useMemory = (context == null || !toolsWired) && !lookedUp;
+        // Nor beside a tool that reaches outside PIM (see outsideToolsOffered).
+        boolean useMemory = (context == null || !toolsWired) && !lookedUp && !outsideToolsOffered;
         VectorStore memoryStore = hasVectorStoreService() && vectorStoreService != null ? vectorStoreService.getVectorStore() : null;
         if (!useMemory) {
-            log.debug("Long-term memory not consulted in context '{}' (the app's own tools, or a lookup, answer there)", context);
+            log.debug("Long-term memory not consulted in context '{}' (the app's own tools, a lookup or an outside tool answers there)", context);
             requestSpec.user(asked);
         } else if (memoryStore != null) {
             List<String> wordings = recallQueries(input, previousQuestion(history),
@@ -627,8 +650,15 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             response = EMPTY_ANSWER_FALLBACK;
         }
 
-        conversationStore.save(conversationId, new org.springframework.ai.chat.messages.UserMessage(input));
-        conversationStore.save(conversationId, new org.springframework.ai.chat.messages.AssistantMessage(response));
+        // Whether nothing of the user's own went into this turn: then a later turn offered outside tools may see it.
+        boolean worldOnly = context == null && outward && !useMemory && userInstructions == null
+                && usableGeneralTools.stream().allMatch(GeneralChatTools::reachesOutside)
+                && shownHistory.stream().allMatch(DefaultAiOrchestrationService::worldOnly);
+        Map<String, Object> marks = worldOnly ? Map.of(WORLD_ONLY, true) : Map.of();
+        conversationStore.save(conversationId, org.springframework.ai.chat.messages.UserMessage.builder()
+                .text(input).metadata(marks).build());
+        conversationStore.save(conversationId, org.springframework.ai.chat.messages.AssistantMessage.builder()
+                .content(response).properties(marks).build());
 
         // After the history is saved: the suggestion is for the person, not words the model said.
         return context == null && sorted != null ? withSuggestion(response, input, sorted, conversationId) : response;
@@ -735,13 +765,25 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             + "|\\b(sent|wrote|told|emailed|mailed|messaged|asked) me\\b", Pattern.CASE_INSENSITIVE);
 
     /**
-     * Whether this turn may reach outside PIM: unsorted (as before routing), or sorted as answered
-     * from the world and not about the user. The second check is code, not the model's label: on
-     * the sorting test mistral-nemo labeled "what's Sam's phone number?" a world fact, and a question
-     * naming the user's own things must never become a web search.
+     * Marks the messages of a general-chat turn that had nothing of the user's own in its prompt: no
+     * memories, no tools over their things, no earlier turn without this mark. A message without it
+     * (an app's turn, or one from a store that doesn't keep metadata) counts as holding some.
+     */
+    static final String WORLD_ONLY = "pim.worldOnly";
+
+    private static boolean worldOnly(org.springframework.ai.chat.messages.Message message) {
+        return Boolean.TRUE.equals(message.getMetadata().get(WORLD_ONLY));
+    }
+
+    /**
+     * Whether this turn may reach outside PIM: only when sorted as answered from the world and not
+     * about the user. Unsorted (no sorter, or it failed) stays inside: it may be about anything. The
+     * second check is code, not the model's label: on the sorting test mistral-nemo labeled "what's
+     * Sam's phone number?" a world fact, and a question naming the user's own things must never become
+     * a web search.
      */
     static boolean goesOutside(SortedQuestion sorted, String question) {
-        return sorted == null || sorted.kind().answeredFromTheWorld() && !ABOUT_THE_USER.matcher(question).find();
+        return sorted != null && sorted.kind().answeredFromTheWorld() && !ABOUT_THE_USER.matcher(question).find();
     }
 
     /** The passages for the question of every world source that is (or isn't) a last resort, in source order. */
@@ -1058,7 +1100,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     /** The user's last question in this conversation, or null when this is its first. */
     static String previousQuestion(List<Message> history) {
         for (int i = history.size() - 1; i >= 0; i--) {
-            if (history.get(i).getMessageType() == MessageType.USER) {
+            // Not a summary's: its "question" is a transcript, and lookups outside PIM are made from this.
+            if (history.get(i).getMessageType() == MessageType.USER && !history.get(i).getText().startsWith(SUMMARIZE)) {
                 return history.get(i).getText();
             }
         }
@@ -1515,8 +1558,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         log.info("Generating contextual summary execution payload for conversation {}", conversationId);
         // No catch: the caller logs the failure and tells the user, unreachable engine included.
         String historyText = extractConversationHistory(conversationId);
-        return chat(conversationId, "Summarize the core takeaways of this log sequence concisely:\n" + historyText);
+        // The transcript holds whatever the user's turns did, so it never leaves PIM, whatever it's sorted as.
+        return chat(conversationId, SUMMARIZE + historyText, null, true);
     }
+
+    private static final String SUMMARIZE = "Summarize the core takeaways of this log sequence concisely:\n";
 
     /** The conversation as "User: ..." / "Assistant: ..." lines, the form that's embedded for recall. */
     String transcriptText(UUID conversationId) {
