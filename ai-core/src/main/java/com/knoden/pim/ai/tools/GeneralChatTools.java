@@ -27,7 +27,10 @@ public interface GeneralChatTools {
 
     /**
      * Whether these tools are also offered inside an app's context, next to that app's own tools.
-     * Only for read-only tools that are safe anywhere (web search); false by default.
+     * Only for read-only tools that stay inside PIM (a search of the user's documents); false by
+     * default. Tools that {@linkplain #reachesOutside() reach outside PIM} are never offered in an app,
+     * whatever this says: the app's records are in that prompt, and text planted in them could have
+     * such a tool carry them out.
      */
     default boolean offeredInAppContexts() {
         return false;
