@@ -613,6 +613,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             if (!involving.isEmpty()) {
                 withSaved = withPeople(withSaved, named, involving);
             }
+            if (sorted != null && sorted.kind() == QuestionKind.REASONING) {
+                withSaved += ADVICE_NOTE;
+            }
             // The place may be in what the user saved, not the question: "what time is it where my
             // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
             // check a clock, 2026-10-29).
@@ -1082,6 +1085,17 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             return List.of();
         }
     }
+
+    /**
+     * Last in the message for a question sorted as advice, ideas, a how-to or writing. The rules above
+     * it are about facts of the user's life, and "what should I cook for dinner tonight?" reads as one
+     * (their plans, their preferences): gemma4 answered only "I don't have your dinner preferences or
+     * plans saved in PIM" (live, 2026-12-23).
+     */
+    static final String ADVICE_NOTE = "\n\n(This question asks for your help - advice, ideas, an explanation or a "
+            + "text - not for a fact saved in PIM. So give that help, with concrete suggestions of your own, and fit it to "
+            + "whatever above is about it. Don't answer, or begin, by saying that something isn't saved. The suggestions "
+            + "are yours; still state nothing about the user, their people or their plans that isn't given above.)";
 
     /** The records dated in the days asked, then the recalled memories that aren't among them. */
     static List<Document> withDated(List<Document> dated, List<Document> memories) {
