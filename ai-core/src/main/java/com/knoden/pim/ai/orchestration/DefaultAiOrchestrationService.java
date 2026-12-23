@@ -259,6 +259,17 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     private static final Set<QuestionKind> SUGGESTED_FOR =
             EnumSet.of(QuestionKind.PERSONAL, QuestionKind.ACTION, QuestionKind.REASONING);
 
+    /**
+     * A reply that opens by saying it isn't saved, as the prompts here ask for ("you don't have it saved",
+     * "nothing is saved for that time"): the first sentence only, so "Dinner is on Saturday. I don't have
+     * an address saved." has answered.
+     */
+    private static final Pattern NOTHING_SAVED = Pattern.compile("^[^.!?\\n]*(?:"
+            + "\\b(?:nothing|none|no)\\b[^.!?\\n]*\\b(?:saved|recorded)\\b"
+            // The verb beside the "not": "Maria can't eat nuts, as you have saved" is an answer.
+            + "|\\b(?:don't|do not|doesn't|does not|couldn't|could not|can't|cannot)\\s+(?:\\w+\\s+)?(?:have|find|see)\\b"
+            + "|(?:n't|\\bnot)\\s+(?:\\w+\\s+)?(?:saved|recorded)\\b)", Pattern.CASE_INSENSITIVE);
+
     /** Conversations that have had their one suggestion (see ReplySuggestion). */
     private final Set<ScopedConversationId> suggested = ConcurrentHashMap.newKeySet();
 
@@ -667,11 +678,21 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     /**
+     * Whether a reply about the person's own things says there is nothing saved. Only then does an app
+     * help: asked "when is dinner at Maria's?" and answered from the calendar, "The Recipes app can help
+     * with this" (its keyword "dinner") was about nothing the person needed (2026-12-23).
+     */
+    static boolean saysNothingSaved(String response) {
+        return NOTHING_SAVED.matcher(response.strip().replace('\u2019', '\'')).find();
+    }
+
+    /**
      * {@code response} with the first line an edition suggests for {@code input} under it, once per
      * conversation and only for the kinds of question an app may help with (see ReplySuggestion).
      */
     private String withSuggestion(String response, String input, SortedQuestion sorted, UUID conversationId) {
         if (replySuggestions.isEmpty() || !SUGGESTED_FOR.contains(sorted.kind())
+                || sorted.kind() == QuestionKind.PERSONAL && !saysNothingSaved(response)
                 || suggested.contains(scoped(conversationId))) {
             return response;
         }

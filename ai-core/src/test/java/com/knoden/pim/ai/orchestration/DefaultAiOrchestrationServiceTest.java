@@ -2186,9 +2186,14 @@ class DefaultAiOrchestrationServiceTest {
 
     private String suggestedChat(UUID conversationId, com.knoden.pim.ai.routing.QuestionKind kind, String input,
                                  ReplySuggestion suggestion) {
+        return suggestedChat(conversationId, kind, input, suggestion, "Here is how to start.");
+    }
+
+    private String suggestedChat(UUID conversationId, com.knoden.pim.ai.routing.QuestionKind kind, String input,
+                                 ReplySuggestion suggestion, String answer) {
         lenient().when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
         var requestSpec = mockedRequestSpec();
-        lenient().when(requestSpec.call().content()).thenReturn("Here is how to start.");
+        lenient().when(requestSpec.call().content()).thenReturn(answer);
         orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
                 new com.knoden.pim.ai.routing.SortedQuestion(kind, null, null)));
         orchestrationService.setReplySuggestions(java.util.List.of(suggestion));
@@ -2230,6 +2235,31 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_aQuestionAnsweredFromWhatIsSaved_getsNoSuggestion_oneWithNothingSavedDoes() {
+        var personal = com.knoden.pim.ai.routing.QuestionKind.PERSONAL;
+
+        assertThat(suggestedChat(UUID.randomUUID(), personal, "when is my bill due?", FINANCE, "It is due on Friday."))
+                .isEqualTo("It is due on Friday.");
+        assertThat(suggestedChat(UUID.randomUUID(), personal, "what's my budget?", FINANCE, "I don't have your budget saved."))
+                .contains("Finance app");
+    }
+
+    @Test
+    void saysNothingSaved_onlyWhenTheReplyOpensWithIt() {
+        for (String missing : java.util.List.of("I don't have your monthly budget saved.",
+                "I don\u2019t have that saved.", "Nothing is saved in your calendar for tomorrow, December 24, 2026.",
+                "There are no expenses saved for this month.", "I couldn't find a workout in your notes.",
+                "Your budget isn't saved.", "Your next workout is not currently recorded.")) {
+            assertThat(DefaultAiOrchestrationService.saysNothingSaved(missing)).as(missing).isTrue();
+        }
+        for (String answered : java.util.List.of("The dinner at Maria's is on Saturday, December 26, from 19:00 to 22:00.",
+                "Maria can't eat nuts, as you have saved in a note.", "Based on your saved notes, Maria cannot eat nuts.",
+                "Dinner is on Saturday. I don't have an address saved.", "The dinner is not on Friday but on Saturday.")) {
+            assertThat(DefaultAiOrchestrationService.saysNothingSaved(answered)).as(answered).isFalse();
+        }
+    }
+
+    @Test
     void testChat_worldQuestions_smallTalkAndSums_getNoSuggestion() {
         for (var kind : java.util.List.of(com.knoden.pim.ai.routing.QuestionKind.WORLD,
                 com.knoden.pim.ai.routing.QuestionKind.CHAT, com.knoden.pim.ai.routing.QuestionKind.MATH,
@@ -2260,7 +2290,7 @@ class DefaultAiOrchestrationServiceTest {
         var requestSpec = mockedRequestSpec();
         lenient().when(requestSpec.call().content()).thenReturn("Here is how to start.");
         orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
-                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.PERSONAL, null, null)));
+                new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.ACTION, null, null)));
         orchestrationService.setReplySuggestions(java.util.List.of(broken, FINANCE));
 
         assertThat(orchestrationService.chat(conversationId, "my spending", null))

@@ -9,9 +9,10 @@ import java.util.Optional;
  * <p>
  * Asked only in general chat (an app's own context is already where the person works), only for
  * questions about the person, things to do, or how to do something (never small talk, sums, routes
- * or facts about the world), and only until one has been given: one per conversation at most. The
- * line goes to the person but not into the conversation's history, so the model never reads it
- * back as its own words.
+ * or facts about the world), for a question about the person's own things only when the answer says
+ * nothing is saved (one PIM just answered needs no app), and only until one has been given: one per
+ * conversation at most. The line goes to the person but not into the conversation's history, so the
+ * model never reads it back as its own words.
  */
 public interface ReplySuggestion {
 
