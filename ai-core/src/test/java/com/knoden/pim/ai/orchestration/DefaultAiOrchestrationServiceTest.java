@@ -2245,6 +2245,26 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_aQuestionForAdvice_isSaidToBeOne_oneAboutTheUserIsNot() {
+        when(vectorStoreService.getVectorStore()).thenReturn(mock(org.springframework.ai.vectorstore.VectorStore.class));
+        for (var kind : java.util.List.of(com.knoden.pim.ai.routing.QuestionKind.REASONING,
+                com.knoden.pim.ai.routing.QuestionKind.PERSONAL)) {
+            UUID conversationId = UUID.randomUUID();
+            when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+            var requestSpec = mockedRequestSpec();
+            orchestrationService.setQuestionSorter((question, previous) -> java.util.Optional.of(
+                    new com.knoden.pim.ai.routing.SortedQuestion(kind, null, null)));
+
+            orchestrationService.chat(conversationId, "what should I cook for dinner tonight?", null);
+
+            var asked = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(requestSpec).user(asked.capture());
+            assertThat(asked.getValue().endsWith(DefaultAiOrchestrationService.ADVICE_NOTE)).as(kind.name())
+                    .isEqualTo(kind == com.knoden.pim.ai.routing.QuestionKind.REASONING);
+        }
+    }
+
+    @Test
     void saysNothingSaved_onlyWhenTheReplyOpensWithIt() {
         for (String missing : java.util.List.of("I don't have your monthly budget saved.",
                 "I don\u2019t have that saved.", "Nothing is saved in your calendar for tomorrow, December 24, 2026.",
