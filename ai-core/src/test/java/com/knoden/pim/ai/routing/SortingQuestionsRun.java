@@ -27,8 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Tag("live")
 class SortingQuestionsRun {
 
-    /** gemma4:latest sorts 152 of 154 (2026-10-29); a prompt change that loses more needs a look. */
-    private static final int AT_LEAST = Integer.getInteger("pim.sorting.at-least", 152);
+    /** gemma4:latest sorts 199 of 202 (2026-12-23); a prompt change that loses more needs a look. */
+    private static final int AT_LEAST = Integer.getInteger("pim.sorting.at-least", 199);
 
     @Test
     void sortsTheLabeledQuestions() throws IOException {

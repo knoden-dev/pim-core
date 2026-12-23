@@ -155,3 +155,53 @@ reasoning		how do I train my dog to stop barking?
 chat		thank you, that helps
 chat		are you there?
 chat		what's your name?
+# 2026-12-23: people the user knows by first name, beside world questions that say "I'm" or name a business.
+# The last 20 were never tuned against.
+personal		I'm going to Maria's for dinner this week. When is it, and what should I bring for dessert?
+personal		I'm having lunch with Sam on Friday, where are we meeting?
+personal		we're visiting Grandma this weekend, what time did we say?
+personal		I'm seeing Dr. Patel next week. What day is it?
+personal		dinner at Maria's: when is it and what can't she eat?
+personal		when is dinner at Maria's?
+personal		what time is the barbecue at Tom's on Saturday?
+personal		I have a meeting with the contractor soon, when is it?
+personal		is Maria allergic to anything?
+personal		where does Kevin live now?
+personal		I'm picking up Anna from the airport, when does she land?
+reasoning		what should I bring to Tom's party?
+personal		I have to call the plumber back, what's the number?
+personal		when are we meeting the realtor?
+personal	when is dinner at Maria's?	what can't she eat?
+world		I'm going to Lisbon this week, what's the weather there?
+world		I'm visiting Boston on Friday, is there a game at Fenway Park?
+world		I'm going to McDonald's for lunch, how many calories are in a Big Mac?
+world		I'm reading Frankenstein, who wrote it?
+world		we're flying to Denver tomorrow, what is the elevation there?
+world		I'm watching the Super Bowl tonight, when does it start?
+world		I have a Toyota Corolla, what is its fuel tank size?
+world		when does Lowe's close today?
+world		what time does Macy's open?
+route		I'm driving to Boston from Dover tomorrow, how long does it take?
+route		I'm in Lewes, where is the nearest gas station?
+reasoning		I'm going to a wedding, what should I wear?
+reasoning		I'm making a lemon cake, how do I keep it moist?
+personal		I'm meeting Priya for coffee tomorrow. Where is it, and what did she want to talk about?
+personal		we're going to the Johnsons' on Sunday, what time should we be there?
+personal		I'm babysitting for Laura on Thursday, when does it start and what do the kids eat?
+personal		what time is Ben's recital?
+personal		what does Omar like for his birthday?
+personal		I'm due at Dana's at some point this week, when exactly?
+personal		we have the inspector coming, which day was it?
+personal		what floor is Lena's apartment on?
+personal		I'm flying out on Monday, what's the confirmation number?
+personal		when is book club at Rachel's?
+world		I'm going to Rome next month, what is the entry fee for the Colosseum?
+world		we're seeing Hamilton on Saturday, how long is the show?
+world		I'm at Wendy's, when did the chain start?
+world		I'm meeting a friend in Chicago, what's the weather this weekend?
+world		I'm voting on Tuesday, who is running for governor of Virginia?
+world		who is Taylor Swift dating?
+world		what time does Trader Joe's close?
+world		I have an iPhone 15, what is the latest iOS version?
+route		we're going from Philadelphia to Baltimore tonight, how far is it?
+reasoning		I'm meeting a new client tomorrow, how do I make a good impression?
