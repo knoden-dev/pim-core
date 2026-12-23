@@ -28,13 +28,20 @@ public class ModelQuestionSorter implements QuestionSorter {
      * ("why is the sky blue?", "how many tablespoons in a cup?" as world) are still looked up and
      * answered. The follow-up examples matter: without them, "which county is it in?" after "seaford
      * delaware" was sorted as personal and would have been answered "I don't have that saved".
+     * <p>
+     * 2026-12-23: the people the user knows. "I'm going to Maria's for dinner this week. When is it, and
+     * what should I bring for dessert?" was looked up in the world ("Maria's dinner date") and answered
+     * "nothing saved" with the dinner and a note about Maria saved, as was "where does Kevin live now?".
+     * 48 questions added, 20 of them never tuned against: 43 right before, 48 after; the first 154 as before.
      */
     static final String PROMPT = """
             You sort a user's question to a personal assistant into one type, so the assistant knows \
             where to find the answer. The types:
             - personal: asks about the user themselves - "my", "I", "me": their family, pets, \
-            appointments, notes, documents, money, work, or what they saved. A question about a place, \
-            person or thing in the world is never personal, even as a follow-up.
+            appointments, plans, notes, documents, money, work, or what they saved. It is also personal \
+            when it asks about someone the user knows, called only by a first or family name \
+            ("where does Kevin live?", "when is dinner at Maria's?"). A question about a place, \
+            business, well-known person or thing in the world is never personal, even as a follow-up.
             - action: tells the assistant to do something - remember or note a fact, schedule, remind, \
             add, save, log, cancel, move, mark done.
             - world: a fact about the world, lasting or current - history, geography, science, \
