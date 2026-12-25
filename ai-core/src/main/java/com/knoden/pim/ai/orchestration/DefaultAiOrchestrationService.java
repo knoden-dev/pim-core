@@ -363,6 +363,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sorted != null && sorted.kind() == QuestionKind.WORLD && sorted.subject() == null && AskedDays.asksWhatsOn(input)) {
             sorted = new SortedQuestion(QuestionKind.PERSONAL, null, null);
         }
+        // Who works somewhere is asked of the user's own contacts. See AskedPeople#asksWhoWorksThere.
+        if (sorted != null && sorted.kind() == QuestionKind.WORLD && AskedPeople.asksWhoWorksThere(input)) {
+            sorted = new SortedQuestion(QuestionKind.PERSONAL, null, null);
+        }
         boolean outward = !insideOnly && goesOutside(sorted, input);
         if (sorted != null) {
             log.info("Conversation {}'s question sorted as {}{}", conversationId, sorted.kind(),

@@ -21,4 +21,15 @@ class AskedPeopleTest {
         assertThat(AskedPeople.in("")).isEmpty();
         assertThat(AskedPeople.in(null)).isEmpty();
     }
+
+    @Test
+    void whoWorksSomewhere_isAskedOfTheUsersOwnPeople() {
+        for (String question : new String[] {"Who works at Lakeside?", "so who else works for Harbor Books", "Does anyone work at Northwind?"}) {
+            assertThat(AskedPeople.asksWhoWorksThere(question)).as(question).isTrue();
+        }
+        for (String question : new String[] {"Who is the CEO of Northwind?", "Who won at Lakeside?", "Who founded Microsoft?",
+                "How does heat pump work in winter?", "Who works at Lakeside and what is the history of the town of Lakeside, Ohio?", "", null}) {
+            assertThat(AskedPeople.asksWhoWorksThere(question)).as(question).isFalse();
+        }
+    }
 }

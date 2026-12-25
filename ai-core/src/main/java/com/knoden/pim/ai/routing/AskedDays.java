@@ -43,7 +43,7 @@ public final class AskedDays {
             "\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(" + MONTHS + ")\\b\\.?(?:,?\\s+(\\d{4}))?", Pattern.CASE_INSENSITIVE);
     /** "in March", "during December 2026", "this June"; "may" only after one of these words. */
     private static final Pattern MONTH = Pattern.compile(
-            "\\b(?:in|during|for|this|next|last|of)\\s+(" + MONTHS + ")\\b(?:\\s+(\\d{4}))?", Pattern.CASE_INSENSITIVE);
+            "\\b(in|during|for|this|next|last|of)\\s+(" + MONTHS + ")\\b(?:\\s+(\\d{4}))?", Pattern.CASE_INSENSITIVE);
     private static final Pattern WEEKDAY = Pattern.compile(
             "\\b(?:(next|last|this|coming)\\s+)?(" + WEEKDAYS + ")s?\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern WEEK = Pattern.compile("\\b(this|next|last|coming|past)\\s+week\\b", Pattern.CASE_INSENSITIVE);
@@ -245,12 +245,12 @@ public final class AskedDays {
         if (!dated) {
             m = MONTH.matcher(text);
             while (m.find()) {
-                Month month = month(m.group(1));
+                Month month = month(m.group(2));
                 if (month == null) {
                     continue;
                 }
-                int year = m.group(2) != null ? Integer.parseInt(m.group(2)) : today.getYear();
-                LocalDate first = LocalDate.of(year, month, 1);
+                LocalDate first = m.group(3) != null ? LocalDate.of(Integer.parseInt(m.group(3)), month, 1)
+                        : nearest(today, month, m.group(1).toLowerCase(Locale.ROOT), PAST.matcher(text).find());
                 found.add(new Range(first, first.with(TemporalAdjusters.lastDayOfMonth())));
             }
         }
@@ -268,6 +268,26 @@ public final class AskedDays {
                     : today.with(TemporalAdjusters.nextOrSame(weekday));
             found.add(new Range(day, day));
         }
+    }
+
+    /**
+     * The first of a month named without a year. "Last March" is the latest one over and "next March" the
+     * coming one; asked about what was, the latest one begun. Otherwise this year's, or next year's when
+     * that is closer: "a trip in January", said in December, was taken for the January eleven months gone.
+     */
+    private static LocalDate nearest(LocalDate today, Month month, String before, boolean past) {
+        LocalDate thisMonth = today.withDayOfMonth(1);
+        LocalDate first = LocalDate.of(today.getYear(), month, 1);
+        if (before.equals("last")) {
+            return first.isBefore(thisMonth) ? first : first.minusYears(1);
+        }
+        if (before.equals("next")) {
+            return first.isAfter(thisMonth) ? first : first.plusYears(1);
+        }
+        if (past) {
+            return first.isAfter(thisMonth) ? first.minusYears(1) : first;
+        }
+        return today.getMonthValue() - month.getValue() > 6 ? first.plusYears(1) : first;
     }
 
     /**

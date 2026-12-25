@@ -1516,6 +1516,19 @@ class DefaultAiOrchestrationServiceTest {
     }
 
     @Test
+    void testChat_whoWorksSomewhere_isNeverLookedUpOutsidePim() {
+        var looked = new java.util.concurrent.atomic.AtomicInteger();
+        for (String question : java.util.List.of("Who works at Lakeside?", "who is the mayor of Lakeside?")) {
+            routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, "Lakeside", question),
+                    question, lookup -> {
+                        looked.incrementAndGet();
+                        return java.util.List.of();
+                    });
+            assertThat(looked.get() > 0).as(question).isEqualTo(question.contains("mayor"));
+        }
+    }
+
+    @Test
     void goesOutside_neverUnsorted_worldUnlessAboutTheUser() {
         var world = new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "x");
         assertThat(DefaultAiOrchestrationService.goesOutside(null, "anything")).isFalse();
