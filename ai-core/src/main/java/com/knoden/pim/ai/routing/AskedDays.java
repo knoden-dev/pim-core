@@ -100,7 +100,8 @@ public final class AskedDays {
             return first.equals(last) ? day(first) : day(first) + " to " + day(last);
         }
 
-        private static String day(LocalDate date) {
+        /** "2026-12-08 (Tuesday)". */
+        public static String day(LocalDate date) {
             return date + " (" + date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + ")";
         }
     }

@@ -3,6 +3,7 @@ package com.knoden.pim.ai.orchestration;
 import com.knoden.pim.ai.routing.AppContextSource;
 import com.knoden.pim.ai.routing.AskedDays;
 import com.knoden.pim.ai.routing.AskedPeople;
+import com.knoden.pim.ai.routing.AskedVerdict;
 import com.knoden.pim.events.AppDirectory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.knoden.pim.ai.conversation.ConversationStore;
@@ -611,10 +612,14 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 withSaved = withDays(withSaved, days, dated, LocalDate.now());
             }
             if (!involving.isEmpty()) {
-                withSaved = withPeople(withSaved, named, involving);
+                withSaved = withPeople(withSaved, named, involving, LocalDate.now());
             }
             if (sorted != null && sorted.kind() == QuestionKind.REASONING) {
                 withSaved += ADVICE_NOTE;
+            }
+            // Only over what PIM has on it: "should I use butter or oil?" is answered as any advice is.
+            if (AskedVerdict.in(input) && (!memories.isEmpty() || !involving.isEmpty())) {
+                withSaved += VERDICT_NOTE;
             }
             // The place may be in what the user saved, not the question: "what time is it where my
             // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
@@ -1018,7 +1023,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     private List<Document> involving(List<String> named, String question) {
         try {
             return newestFirst(vectorStoreService.about(named, question, PEOPLE_SEARCH).stream()
-                    .map(MemoryDocument::toDocument).toList(), PEOPLE_LIMIT);
+                    .map(MemoryDocument::toDocument).toList(), LocalDate.now(), PEOPLE_LIMIT);
         } catch (RuntimeException e) {
             log.warn("Couldn't pick the records about the people named ({}); recall by meaning only",
                     e.getClass().getSimpleName());
@@ -1026,22 +1031,43 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         }
     }
 
-    /** The newest {@code limit} of {@code records} by the last day each is about, those without a day last. */
-    static List<Document> newestFirst(List<Document> records, int limit) {
-        return records.stream()
-                .sorted(java.util.Comparator.comparingLong((Document record) ->
-                        record.getMetadata().get(MemoryDocument.FIELD_LAST_DAY) instanceof Number day ? day.longValue() : Long.MIN_VALUE)
-                        .reversed())
-                .limit(limit)
-                .toList();
+    /**
+     * At most {@code limit} of {@code records}: those up to {@code today} newest first, then those coming up
+     * soonest first, then those without a day. What is coming up takes at most half while there is more of
+     * the past, so a full calendar with someone never hides when they were last in touch.
+     */
+    static List<Document> newestFirst(List<Document> records, LocalDate today, int limit) {
+        var byDay = java.util.Comparator.comparingLong(DefaultAiOrchestrationService::startsOn);
+        List<Document> past = records.stream().filter(record -> dated(record) && !comingUp(record, today))
+                .sorted(byDay.reversed()).toList();
+        List<Document> coming = records.stream().filter(record -> comingUp(record, today)).sorted(byDay).toList();
+        int comingGiven = Math.min(coming.size(), Math.max(limit / 2, limit - past.size()));
+        return Stream.of(past.stream().limit(limit - comingGiven), coming.stream().limit(comingGiven),
+                        records.stream().filter(record -> !dated(record)))
+                .flatMap(part -> part).limit(limit).toList();
+    }
+
+    private static boolean dated(Document record) {
+        return record.getMetadata().get(MemoryDocument.FIELD_FIRST_DAY) instanceof Number;
+    }
+
+    private static long startsOn(Document record) {
+        return record.getMetadata().get(MemoryDocument.FIELD_FIRST_DAY) instanceof Number day ? day.longValue() : Long.MIN_VALUE;
+    }
+
+    /** Whether the record is about days after {@code today} only: planned, not something that happened. */
+    private static boolean comingUp(Document record, LocalDate today) {
+        return dated(record) && startsOn(record) > today.toEpochDay();
     }
 
     /**
-     * {@code message} with the records about the people it names: newest first, each with its day
-     * and cut to {@value #PEOPLE_RECORD_CHARS} characters. Unlike recall's closest few, these are
-     * picked by who they are about, so the model is told they are the newest about them, not all.
+     * {@code message} with the records about the people it names, each with its day and cut to
+     * {@value #PEOPLE_RECORD_CHARS} characters: what happened up to {@code today} apart from what is
+     * coming up. In one list, newest first, a lunch in two weeks led it, and "when did I last talk with
+     * Mr. Hale?" was answered with that lunch (2026-12-24, twice of twice). Unlike recall's closest few,
+     * these are picked by who they are about, so the model is told they are the newest about them, not all.
      */
-    static String withPeople(String message, List<String> named, List<Document> involving) {
+    static String withPeople(String message, List<String> named, List<Document> involving, LocalDate today) {
         java.util.Set<String> theirs = new java.util.HashSet<>();
         involving.forEach(record -> {
             if (record.getMetadata().get(MemoryDocument.FIELD_PEOPLE) instanceof java.util.Collection<?> people) {
@@ -1050,15 +1076,23 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         });
         String who = named.stream().filter(theirs::contains).map(DefaultAiOrchestrationService::capitalized)
                 .collect(Collectors.joining(", "));
-        String records = involving.stream()
-                .map(record -> dayLabel(record) + shortened(record.getText()))
-                .collect(Collectors.joining("\n"));
+        String past = lines(involving.stream().filter(record -> dated(record) && !comingUp(record, today)));
+        String coming = lines(involving.stream().filter(record -> comingUp(record, today)));
+        String undated = lines(involving.stream().filter(record -> !dated(record)));
         return message + "\n\nThe newest of what the user's apps saved about " + (who.isEmpty() ? "the people named" : who)
-                + " (" + involving.size() + (involving.size() == 1 ? " record" : " records") + ", newest first, each cut short):\n"
-                + "---------------------\n" + records + "\n---------------------\n"
+                + " (" + involving.size() + (involving.size() == 1 ? " record" : " records") + ", each cut short; today is "
+                + AskedDays.Range.day(today) + "):\n---------------------\n"
+                + "Up to today, newest first:\n" + (past.isEmpty() ? "(nothing)" : past)
+                + "\n\nStill to come, soonest first - planned, none of it has happened yet:\n" + (coming.isEmpty() ? "(nothing)" : coming)
+                + (undated.isEmpty() ? "" : "\n\nWithout a day:\n" + undated) + "\n---------------------\n"
                 + "For what the user has had going on with them - what they wrote, asked, agreed or have coming up - "
-                + "answer from this list, newest first. If the records are about different people of that name, say "
+                + "answer from this. When they last talked, met or were in touch is the first line up to today, never one "
+                + "still to come. If the records are about different people of that name, say "
                 + "which one each answer is about. " + FROM_OTHERS;
+    }
+
+    private static String lines(Stream<Document> records) {
+        return records.map(record -> dayLabel(record) + shortened(record.getText())).collect(Collectors.joining("\n"));
     }
 
     private static String shortened(String text) {
@@ -1096,6 +1130,17 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             + "text - not for a fact saved in PIM. So give that help, with concrete suggestions of your own, and fit it to "
             + "whatever above is about it. Don't answer, or begin, by saying that something isn't saved. The suggestions "
             + "are yours; still state nothing about the user, their people or their plans that isn't given above.)";
+
+    /**
+     * Last in the message for a question asking for a verdict (see AskedVerdict) that PIM has records on:
+     * the advice note's "concrete suggestions" had gemma4 offer ways to go on a hike the user's
+     * physiotherapist had ruled out, and a question about the user's week got the week back.
+     */
+    static final String VERDICT_NOTE = "\n\n(This question asks for your verdict. Begin with it, in one plain sentence: "
+            + "yes, no, or what to do. Judge it yourself from what is given above; don't leave it to the user, list "
+            + "options or repeat the records. Then give the two or three things above that decide it. When something "
+            + "above rules it out - a doctor's or therapist's advice, a promise, a clash - the verdict is no. When what "
+            + "is above can't decide it, say in the first sentence what is missing.)";
 
     /** The records dated in the days asked, then the recalled memories that aren't among them. */
     static List<Document> withDated(List<Document> dated, List<Document> memories) {
