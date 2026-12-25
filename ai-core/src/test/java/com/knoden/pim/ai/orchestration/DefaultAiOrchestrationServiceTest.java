@@ -1410,7 +1410,31 @@ class DefaultAiOrchestrationServiceTest {
         var requestSpec = routedGeneralChat(new com.knoden.pim.ai.routing.SortedQuestion(com.knoden.pim.ai.routing.QuestionKind.WORLD, null, "Lewes, Delaware founded"),
                 "when was Lewes founded?", lookup -> { throw new IllegalStateException("offline"); });
 
-        verify(requestSpec).user("when was Lewes founded?");
+        verify(requestSpec).user("when was Lewes founded?" + DefaultAiOrchestrationService.UNREACHABLE_NOTE);
+    }
+
+    private String mayorReply(com.knoden.pim.ai.routing.WorldSource source, String question, String reply) {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        when(requestSpec.call().content()).thenReturn(reply);
+        orchestrationService.setQuestionSorter((asked, previous) -> java.util.Optional.of(new com.knoden.pim.ai.routing.SortedQuestion(
+                com.knoden.pim.ai.routing.QuestionKind.WORLD, "Dover", "mayor of Dover")));
+        orchestrationService.setWorldSources(java.util.List.of(source));
+        orchestrationService.setAnswerFinder((asked, sorted, passages) -> java.util.Optional.of(com.knoden.pim.ai.routing.SourceCheck.NOT_FOUND));
+        return orchestrationService.chat(conversationId, question, null);
+    }
+
+    @Test
+    void testChat_aBlankWhereTheAnswerBelongs_neverReachesTheUser() {
+        String blank = "Based on my training data, the mayor of Dover is [Mayor's Name], and this may be out of date.";
+
+        assertThat(mayorReply(lookup -> { throw new IllegalStateException("offline"); }, "Who is the mayor of Dover?", blank))
+                .isEqualTo(DefaultAiOrchestrationService.UNKNOWN_UNREACHABLE);
+        assertThat(mayorReply(lookup -> java.util.List.of(), "Who is the mayor of Dover?", blank))
+                .isEqualTo(DefaultAiOrchestrationService.UNKNOWN);
+        assertThat(mayorReply(lookup -> java.util.List.of(), "Draft a letter to the mayor of Dover", "Dear [Mayor's Name],"))
+                .isEqualTo("Dear [Mayor's Name],");
     }
 
     @Test

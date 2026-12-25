@@ -543,7 +543,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         appPassages.forEach(passage -> sources.add(passage.citation(), passage.text()));
         // Searched and nothing at all came back (none failed): the thing is little known, or doesn't exist.
         boolean nothingAnywhere = lookedUp && worldPassages.isEmpty() && !lookupFailed.get();
-        String asked = withAppPassages(withCalculation(withReferencePassages(withWorldPassages(input, worldPassages, sourceCheck, nothingAnywhere),
+        // Nothing came back because a source couldn't be reached: that isn't "found nothing".
+        boolean unreachable = lookedUp && worldPassages.isEmpty() && lookupFailed.get();
+        String asked = withAppPassages(withCalculation(withReferencePassages(unreachable ? input + UNREACHABLE_NOTE
+                        : withWorldPassages(input, worldPassages, sourceCheck, nothingAnywhere),
                 referencePassages, toolsWired), calculation), appPassages, toolsWired);
         if (toolsWired) {
             requestSpec.toolContext(Map.of(
@@ -662,6 +665,10 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         }
         if (calculation != null && !calculation.givenIn(response)) {
             response = keptToTheCalculation(systemText.toString(), asked, calculation, conversationId);
+        }
+        if (outward && StandIn.leftIn(response, input)) {
+            log.info("Conversation {}'s reply left a blank where the answer belongs; saying it isn't known", conversationId);
+            response = unreachable ? UNKNOWN_UNREACHABLE : UNKNOWN;
         }
         if (unansweredSoFar && outsideTools.answered(response)) {
             // The lookups found nothing, but a web search or MCP tool did: nothing to offer instead.
@@ -916,7 +923,7 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * {@code nothingAnywhere}: the sources were searched, none failed, and none had anything at all. A
      * model's memory of what no source covers is mostly invented: asked when a made-up village's post
      * office opened, gemma4 gave "1898" and a county, "based on my training data" (live, 2026-11-13).
-     * Then nothing specific from memory; when a source couldn't be reached, memory may still answer.
+     * Then nothing specific from memory; when a source couldn't be reached, see UNREACHABLE_NOTE.
      */
     static String withWorldPassages(String question, List<SourcePassage> passages, SourceCheck check,
                                     boolean nothingAnywhere) {
@@ -960,6 +967,24 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 + "and figures about a different place. Some of it may not fit the question:\n---------------------\n" + found + "\n---------------------"
                 + answering;
     }
+
+    /**
+     * Added to a question whose lookup couldn't be made. It got the found-nothing note, which lets the
+     * model say what it remembers: offline, that gave an old governor, "[Mayor's Name]" for a mayor, and
+     * "I couldn't find it in your saved documents" (gemma4, 2026-12-24). With this one, well-known facts
+     * still come plainly and the rest gets one honest sentence.
+     */
+    static final String UNREACHABLE_NOTE = "\n\n(PIM tried to look this up just now and couldn't reach its sources: "
+            + "the internet may be down. If a tool of yours finds the answer, give that. If it is a well-known fact "
+            + "that doesn't change, just give it. If it is something that changes or that few people know - who holds "
+            + "an office, a price, a score, a phone number - or you aren't certain, say in one sentence that you "
+            + "couldn't look it up just now, so you don't know, and stop there. Never write a stand-in such as [Name] "
+            + "where the answer belongs.)";
+
+    /** Said instead of a reply about the world that leaves a blank for its answer (see StandIn). */
+    static final String UNKNOWN = "I don't know the answer to that one.";
+    static final String UNKNOWN_UNREACHABLE = "I couldn't look that up just now, so I don't know. "
+            + "Is this computer online?";
 
     /** How many saved memories general chat is offered at most. */
     static final int CHAT_RECALL_LIMIT = 4;
