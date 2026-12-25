@@ -621,12 +621,12 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             if (!involving.isEmpty()) {
                 withSaved = withPeople(withSaved, named, involving, LocalDate.now());
             }
-            if (sorted != null && sorted.kind() == QuestionKind.REASONING) {
-                withSaved += ADVICE_NOTE;
-            }
-            // Only over what PIM has on it: "should I use butter or oil?" is answered as any advice is.
+            // A verdict only over what PIM has on it: "should I use butter or oil?" is answered as any advice
+            // is. Never both notes: beside "concrete suggestions of your own" the verdict became a to-do list.
             if (AskedVerdict.in(input) && (!memories.isEmpty() || !involving.isEmpty())) {
                 withSaved += VERDICT_NOTE;
+            } else if (sorted != null && sorted.kind() == QuestionKind.REASONING) {
+                withSaved += ADVICE_NOTE;
             }
             // The place may be in what the user saved, not the question: "what time is it where my
             // sister lives?" with "my sister Ana lives in Lisbon" saved (the model told the user to
@@ -1163,13 +1163,23 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     /**
      * Last in the message for a question asking for a verdict (see AskedVerdict) that PIM has records on:
      * the advice note's "concrete suggestions" had gemma4 offer ways to go on a hike the user's
-     * physiotherapist had ruled out, and a question about the user's week got the week back.
+     * physiotherapist had ruled out, and a question about the user's week got the week back. A choice with
+     * something on both sides gets a leaning: told it may say what is missing instead, gemma4 answered
+     * "should I take the job?" with "weigh the four-day week against the pay cut" (2026-12-24). Amounts as written: it once made
+     * $61,000 less $52,000 a "$19,000 pay cut".
      */
     static final String VERDICT_NOTE = "\n\n(This question asks for your verdict. Begin with it, in one plain sentence: "
             + "yes, no, or what to do. Judge it yourself from what is given above; don't leave it to the user, list "
             + "options or repeat the records. Then give the two or three things above that decide it. When something "
-            + "above rules it out - a doctor's or therapist's advice, a promise, a clash - the verdict is no. When what "
-            + "is above can't decide it, say in the first sentence what is missing.)";
+            + "above rules it out - a doctor's or therapist's advice, a promise, a clash - the verdict is no. When there "
+            + "is something to say on both sides, still say which way you lean and why, beginning \"I'd lean towards\": "
+            + "weigh most what the user wrote matters to them or worries them, name what it costs them, and end with "
+            + "the one thing to settle first that could change it. When nothing above is about it: a choice anyone "
+            + "could face, such as how to cook or clean something, you answer from general knowledge without "
+            + "mentioning what is saved; for a choice about the user's own life, say in the first sentence that you have "
+            + "nothing saved to judge it by, and what you would need to know. State nothing about the user that isn't "
+            + "given above, and give amounts only as they are written there (\"$300 now, $250 there\"): never work out a "
+            + "sum or a difference yourself.)";
 
     /** The records dated in the days asked, then the recalled memories that aren't among them. */
     static List<Document> withDated(List<Document> dated, List<Document> memories) {

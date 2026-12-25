@@ -2317,6 +2317,8 @@ class DefaultAiOrchestrationServiceTest {
             var asked = org.mockito.ArgumentCaptor.forClass(String.class);
             verify(requestSpec).user(asked.capture());
             assertThat(asked.getValue().endsWith(DefaultAiOrchestrationService.VERDICT_NOTE)).isEqualTo(saved);
+            // One or the other: beside the advice note, the verdict became a list of suggestions.
+            assertThat(asked.getValue().contains(DefaultAiOrchestrationService.ADVICE_NOTE)).isEqualTo(!saved);
         }
     }
 
