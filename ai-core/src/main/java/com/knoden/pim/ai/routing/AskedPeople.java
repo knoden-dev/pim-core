@@ -49,7 +49,23 @@ public final class AskedPeople {
             + "family friend friends calendar task tasks diary worklog appointment appointments one two three"
             ).split(" ")));
 
+    /** "Who works at Lakeside?", "does anyone work for Northwind?", and nothing more. */
+    private static final Pattern WHO_WORKS_THERE = Pattern.compile(
+            "^\\W*(?:(?:so|and|hi|hey|hello|ok|okay|pim)\\W+)*(?:who(?:\\s+(?:else|all))?\\s+(?:works|is\\s+working|worked)"
+            + "|(?:does|do)\\s+(?:anyone|anybody|someone|somebody)(?:\\s+else)?\\s+work)\\s+(?:at|for|with|in)\\s+(?:\\S+\\s*){1,5}$",
+            Pattern.CASE_INSENSITIVE);
+
     private AskedPeople() {}
+
+    /**
+     * Whether the question asks who works somewhere and nothing else. Said to a personal assistant it is
+     * about the people the user knows there: no lookup out in the world lists a company's staff. gemma4
+     * sorted "who works at Lakeside?" as a world fact, and with Lakeside Dental in the user's contacts the
+     * answer was "is it a company, a town, or something else?" (2026-12-24).
+     */
+    public static boolean asksWhoWorksThere(String question) {
+        return question != null && WHO_WORKS_THERE.matcher(question.strip()).matches();
+    }
 
     /** The question's words that may name someone, in order, each once; empty when none could. */
     public static List<String> in(String question) {

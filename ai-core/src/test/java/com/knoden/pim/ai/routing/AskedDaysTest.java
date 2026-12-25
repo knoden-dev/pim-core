@@ -34,7 +34,15 @@ class AskedDaysTest {
             "What is coming up?|2026-12-05|2026-12-18",
             "What's on in the next 3 days?|2026-12-05|2026-12-07",
             "What did I do in the past 7 days?|2026-11-29|2026-12-05",
-            "Anything in January?|2026-01-01|2026-01-31",
+            "Anything in January?|2027-01-01|2027-01-31",
+            "Can I afford a trip in January?|2027-01-01|2027-01-31",
+            "What did I spend in January?|2026-01-01|2026-01-31",
+            "Notes of last January|2026-01-01|2026-01-31",
+            "Plans for next March?|2027-03-01|2027-03-31",
+            "Plans for next December?|2027-12-01|2027-12-31",
+            "What happened last December?|2025-12-01|2025-12-31",
+            "Expenses for September?|2026-09-01|2026-09-30",
+            "Anything in January 2026?|2026-01-01|2026-01-31",
             "What do I have on January 5?|2027-01-05|2027-01-05",
             "What did I do on March 3?|2026-03-03|2026-03-03",
             "What happened on December 20?|2025-12-20|2025-12-20",
@@ -98,5 +106,14 @@ class AskedDaysTest {
                 .isEqualTo("2026-12-08 (Tuesday)");
         assertThat(AskedDays.in("next week", TODAY).orElseThrow().described())
                 .isEqualTo("2026-12-07 (Monday) to 2026-12-13 (Sunday)");
+    }
+
+    @Test
+    void aMonthAskedEarlyInTheYear() {
+        LocalDate january = LocalDate.of(2027, 1, 10);
+        assertThat(AskedDays.in("What did I spend in December?", january))
+                .contains(new AskedDays.Range(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)));
+        assertThat(AskedDays.in("Anything in March?", january))
+                .contains(new AskedDays.Range(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 31)));
     }
 }
