@@ -23,4 +23,17 @@ class AskedVerdictTest {
     void anyOtherQuestion(String question) {
         assertThat(AskedVerdict.in(question)).isFalse();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Should I go on Sam's New Year hike?", "Is it worth renewing the lease?", "Is that a good idea?"})
+    void aVerdictOnAChoice(String question) {
+        assertThat(AskedVerdict.onAChoice(question)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Am I taking on too much next week?", "Can I afford a 900 dollar trip in January?",
+            "Do I need to go on Tuesday?", "What should I do first tomorrow?"})
+    void howThingsAre_orNoVerdict_isNoChoice(String question) {
+        assertThat(AskedVerdict.onAChoice(question)).isFalse();
+    }
 }

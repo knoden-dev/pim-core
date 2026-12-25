@@ -2316,8 +2316,65 @@ class DefaultAiOrchestrationServiceTest {
 
             var asked = org.mockito.ArgumentCaptor.forClass(String.class);
             verify(requestSpec).user(asked.capture());
-            assertThat(asked.getValue().endsWith(DefaultAiOrchestrationService.VERDICT_NOTE)).isEqualTo(saved);
+            assertThat(asked.getValue().endsWith(DefaultAiOrchestrationService.verdictNote("should I go on the hike?", null, false))).isEqualTo(saved);
+            // One or the other: beside the advice note, the verdict became a list of suggestions.
+            assertThat(asked.getValue().contains(DefaultAiOrchestrationService.ADVICE_NOTE)).isEqualTo(!saved);
         }
+    }
+
+    @Test
+    void testChat_aChoiceTheRecordsPullBothWaysOn_isSaidToBeClose_withEachOptionAndItsReason() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        savedMemory("I miss working with books, but the pay cut scares me.");
+        var close = new com.knoden.pim.ai.routing.WeighedChoice(null, "I miss working with books", "the pay cut scares me",
+                "take the job", "stay at Northwind");
+        orchestrationService.setChoiceWeigher((question, saved) -> {
+            assertThat(saved).containsExactly("I miss working with books, but the pay cut scares me.");
+            return java.util.Optional.of(close);
+        });
+
+        orchestrationService.chat(conversationId, "should I turn the job down?", null);
+
+        var asked = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(asked.capture());
+        assertThat(asked.getValue()).endsWith(DefaultAiOrchestrationService.closeCallNote(close))
+                .contains("if what draws them matters most, take the job; if what holds them back matters most, stay at Northwind")
+                .doesNotContain(DefaultAiOrchestrationService.verdictNote("should I turn the job down?", null, false));
+    }
+
+    @Test
+    void verdictNote_asksWhatToDo_forShould_andYesOrNo_otherwise() {
+        assertThat(DefaultAiOrchestrationService.verdictNote("Should I skip the hike?", null, false)).contains("without a yes or no");
+        assertThat(DefaultAiOrchestrationService.verdictNote("Am I taking on too much?", null, false)).contains("yes or no, and why");
+        assertThat(DefaultAiOrchestrationService.verdictNote("Should I skip the hike?", "no hiking until 15 January", false))
+                .contains("What they saved settles it: \"no hiking until 15 January\"")
+                .doesNotContain("nothing saved");
+        // Records about the person asked about: no way out by "nothing saved".
+        assertThat(DefaultAiOrchestrationService.verdictNote("Should I send Mr. Hale a card?", null, true)).doesNotContain("nothing saved");
+        assertThat(DefaultAiOrchestrationService.verdictNote("Should I sell the boat?", null, false)).contains("nothing saved");
+    }
+
+    @Test
+    void testChat_forAVerdict_whatTheUserWroteAboutItIsSearchedToo_onceOnly() {
+        UUID conversationId = UUID.randomUUID();
+        when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+        var requestSpec = mockedRequestSpec();
+        var offer = new org.springframework.ai.document.Document("offer", "Harbor Books job offer from Elena.", java.util.Map.of());
+        var felt = new org.springframework.ai.document.Document("felt", "Elena's offer: the pay cut scares me.", java.util.Map.of());
+        var store = mock(org.springframework.ai.vectorstore.VectorStore.class);
+        when(vectorStoreService.getVectorStore()).thenReturn(store);
+        when(store.similaritySearch(any(org.springframework.ai.vectorstore.SearchRequest.class))).thenAnswer(call -> {
+            String query = call.getArgument(0, org.springframework.ai.vectorstore.SearchRequest.class).getQuery();
+            return query.startsWith(DefaultAiOrchestrationService.FEELINGS_QUERY) ? java.util.List.of(offer, felt) : java.util.List.of(offer);
+        });
+
+        orchestrationService.chat(conversationId, "should I go to Harbor Books?", null);
+
+        var asked = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(asked.capture());
+        assertThat(asked.getValue()).containsOnlyOnce("Harbor Books job offer from Elena.").containsOnlyOnce("the pay cut scares me");
     }
 
     @Test

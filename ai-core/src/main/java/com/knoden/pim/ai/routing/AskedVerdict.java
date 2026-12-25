@@ -18,7 +18,18 @@ public final class AskedVerdict {
             + "|do\\s+I\\s+(?:really\\s+)?(?:need|have)\\s+to\\b)",
             Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern CHOICE = Pattern.compile(
+            "\\bshould(?:n't)?\\b|\\b(?:worth|wise|smart|sensible)\\b|\\b(?:good|bad)\\s+idea\\b", Pattern.CASE_INSENSITIVE);
+
     private AskedVerdict() {}
+
+    /**
+     * Whether the verdict asked for is on doing something or not, which records can speak for and against:
+     * "am I taking on too much?" and "can I afford it?" ask how things are.
+     */
+    public static boolean onAChoice(String question) {
+        return in(question) && CHOICE.matcher(question.replace('\u2019', '\'')).find();
+    }
 
     public static boolean in(String question) {
         return question != null && VERDICT.matcher(question.strip().replace('\u2019', '\'')).find();
