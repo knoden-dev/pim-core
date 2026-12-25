@@ -14,9 +14,11 @@ import com.knoden.pim.ai.routing.SavedSource;
 import com.knoden.pim.ai.routing.QuestionKind;
 import com.knoden.pim.ai.routing.Calculation;
 import com.knoden.pim.ai.routing.Calculator;
+import com.knoden.pim.ai.routing.ChoiceWeigher;
 import com.knoden.pim.ai.routing.SourceCheck;
 import com.knoden.pim.ai.routing.SortedQuestion;
 import com.knoden.pim.ai.routing.SourcePassage;
+import com.knoden.pim.ai.routing.WeighedChoice;
 import com.knoden.pim.ai.routing.WorldClock;
 import com.knoden.pim.ai.routing.WorldSource;
 import com.knoden.pim.ai.skill.ConversationSkillGate;
@@ -191,6 +193,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     @Autowired(required = false)
     public void setCalculator(Calculator calculator) {
         this.calculator = calculator;
+    }
+
+    private ChoiceWeigher choiceWeigher;
+
+    @Autowired(required = false)
+    public void setChoiceWeigher(ChoiceWeigher choiceWeigher) {
+        this.choiceWeigher = choiceWeigher;
     }
 
     @Autowired(required = false)
@@ -588,6 +597,13 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                         conversationId, days.days(), dated.size());
                 memories = withDated(dated, memories);
             }
+            // For a verdict, also what the user wrote about it in words of its own: "should I stay at Northwind
+            // or go to Harbor Books?" recalled the offer, not "Elena's offer... the pay cut scares me" (2026-12-25).
+            if (context == null && !outward && days == null && AskedVerdict.onAChoice(input)) {
+                List<Document> felt = memories.stream().flatMap(memory -> recallMemories(memoryStore,
+                        List.of(FEELINGS_QUERY + memory.getText()), FEELINGS_SEARCH, FEELINGS_THRESHOLD).stream()).toList();
+                memories = withFeelings(memories, felt);
+            }
             // A question naming someone gets every app record about them, picked by person, newest
             // first (see AskedPeople): asked "what do I email Marta about?", recall alone gave older
             // emails and missed the one sent that day.
@@ -624,7 +640,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             // A verdict only over what PIM has on it: "should I use butter or oil?" is answered as any advice
             // is. Never both notes: beside "concrete suggestions of your own" the verdict became a to-do list.
             if (AskedVerdict.in(input) && (!memories.isEmpty() || !involving.isEmpty())) {
-                withSaved += VERDICT_NOTE;
+                List<String> records = Stream.concat(involving.stream(), memories.stream()).map(Document::getText).toList();
+                WeighedChoice weighed = choiceWeigher == null || !AskedVerdict.onAChoice(input) ? null
+                        : choiceWeigher.weigh(input, records).orElse(null);
+                withSaved += weighed != null && weighed.close() ? closeCallNote(weighed)
+                        : verdictNote(input, weighed == null ? null : weighed.ruledOutBy(), !involving.isEmpty());
             } else if (sorted != null && sorted.kind() == QuestionKind.REASONING) {
                 withSaved += ADVICE_NOTE;
             }
@@ -1021,12 +1041,36 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * changes the subject. The store is shared by every profile, so the profile filter is applied
      * here explicitly; see MemoryDocument.FIELD_USER_ID. */
     private List<Document> recallMemories(VectorStore store, List<String> queries, int limit) {
+        return recallMemories(store, queries, limit, MEMORY_SIMILARITY_THRESHOLD);
+    }
+
+    /**
+     * The second search for a verdict on a choice, before the text of each record recalled: the closest may
+     * be a contact card, with the offer further down. Measured with nomic-embed-text (2026-12-25): the
+     * diary's words about a job offer, not among the four closest to the question, came second at 0.77 for
+     * the offer's own note; at 0.65 unrelated emails came along, and hid the physiotherapist's advice. Each record finds itself first.
+     */
+    static final String FEELINGS_QUERY = "What I wrote about how I feel about this: ";
+    static final int FEELINGS_SEARCH = 3;
+    /** How many records the second search may add. */
+    static final int FEELINGS_LIMIT = 3;
+    static final double FEELINGS_THRESHOLD = 0.72;
+
+    /** The recalled memories, then those of the second search that aren't among them. */
+    static List<Document> withFeelings(List<Document> memories, List<Document> felt) {
+        Map<String, Document> all = new java.util.LinkedHashMap<>();
+        memories.forEach(memory -> all.put(memory.getId(), memory));
+        citable(felt).forEach(memory -> all.putIfAbsent(memory.getId(), memory));
+        return all.values().stream().limit((long) memories.size() + FEELINGS_LIMIT).toList();
+    }
+
+    private List<Document> recallMemories(VectorStore store, List<String> queries, int limit, double threshold) {
         Map<String, Document> found = new java.util.LinkedHashMap<>();
         FilterExpressionBuilder filter = new FilterExpressionBuilder();
         for (String query : queries) {
             SearchRequest search = SearchRequest.builder()
                     .query(query)
-                    .similarityThreshold(MEMORY_SIMILARITY_THRESHOLD)
+                    .similarityThreshold(threshold)
                     .topK(limit)
                     // A catch-up's marker is bookkeeping, never something the user saved.
                     .filterExpression(filter.and(
@@ -1163,23 +1207,54 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     /**
      * Last in the message for a question asking for a verdict (see AskedVerdict) that PIM has records on:
      * the advice note's "concrete suggestions" had gemma4 offer ways to go on a hike the user's
-     * physiotherapist had ruled out, and a question about the user's week got the week back. A choice with
-     * something on both sides gets a leaning: told it may say what is missing instead, gemma4 answered
-     * "should I take the job?" with "weigh the four-day week against the pay cut" (2026-12-24). Amounts as written: it once made
-     * $61,000 less $52,000 a "$19,000 pay cut".
+     * physiotherapist had ruled out, and a question about the user's week got the week back. "Should I"
+     * is answered with what to do, not yes or no: "should I skip the hike?" got "No, you should skip it"
+     * (2026-12-25). A choice the records pull both ways on gets closeCallNote instead. Amounts as
+     * written: it once made $61,000 less $52,000 a "$19,000 pay cut".
      */
-    static final String VERDICT_NOTE = "\n\n(This question asks for your verdict. Begin with it, in one plain sentence: "
-            + "yes, no, or what to do. Judge it yourself from what is given above; don't leave it to the user, list "
-            + "options or repeat the records. Then give the two or three things above that decide it. When something "
-            + "above rules it out - a doctor's or therapist's advice, a promise, a clash - the verdict is no. When there "
-            + "is something to say on both sides, still say which way you lean and why, beginning \"I'd lean towards\": "
-            + "weigh most what the user wrote matters to them or worries them, name what it costs them, and end with "
-            + "the one thing to settle first that could change it. When nothing above is about it: a choice anyone "
-            + "could face, such as how to cook or clean something, you answer from general knowledge without "
-            + "mentioning what is saved; for a choice about the user's own life, say in the first sentence that you have "
-            + "nothing saved to judge it by, and what you would need to know. State nothing about the user that isn't "
-            + "given above, and give amounts only as they are written there (\"$300 now, $250 there\"): never work out a "
-            + "sum or a difference yourself.)";
+    static String verdictNote(String question, String ruledOutBy, boolean aboutSomeoneNamed) {
+        return "\n\n(This question asks for your verdict. Begin with it, in one plain sentence: "
+                + (SHOULD.matcher(question).find() ? "say what to do, named in full, without a yes or no (\"Send the letter.\")"
+                        : "yes or no, and why in the same sentence")
+                + ". Judge it yourself from what is given above; don't leave it to the user, list options or repeat the "
+                + "records, and speak to the user as \"you\". "
+                + (ruledOutBy == null || !SHOULD.matcher(question).find() ? ""
+                        : "What they saved settles it: \"" + ruledOutBy + "\". Go by that and give it as the reason. ")
+                + "Then give the two or three things above that decide it. When "
+                + "something above rules it out - a doctor's or therapist's advice, a promise, a clash - that decides it. When "
+                + "the user wrote that something like it was too much for them before, that counts most. "
+                + (ruledOutBy == null && !aboutSomeoneNamed ? NOTHING_ABOUT_IT : "") + AS_GIVEN;
+    }
+
+    /** Left out where PIM knows there is something: gemma4 took the way out four times in five for a card to
+     * someone whose card and coffee were both given (2026-12-25). */
+    private static final String NOTHING_ABOUT_IT = "Only when not one record above has anything to do with it: a choice anyone could face, such as "
+            + "how to cook or clean something, you answer from general knowledge without mentioning what is saved; for a "
+            + "choice about the user's own life, say in the first sentence that you have nothing saved to judge it by, and "
+            + "what you would need to know. ";
+
+    private static final Pattern SHOULD = Pattern.compile("\\bshould", Pattern.CASE_INSENSITIVE);
+
+    private static final String AS_GIVEN = "State nothing about the user that isn't given above, and give amounts only as "
+            + "they are written there (\"$300 now, $250 there\"): never work out a sum or a difference yourself.)";
+
+    /**
+     * In place of verdictNote for a choice what the user saved pulls both ways on (see ChoiceWeigher).
+     * Asked for a leaning, gemma4's changed with the wording of the question: a small preference of the
+     * model's, given as advice (2026-12-24). The pairs are given, since it swapped them for "should I
+     * turn the job down?".
+     */
+    static String closeCallNote(WeighedChoice close) {
+        return "\n\n(This question asks for your verdict, and it is a close call. Speak to the user as \"you\". Begin "
+                + "\"It's a close call\", and say what draws them - they wrote \"" + close.wish() + "\" - and what holds "
+                + "them back - they wrote \"" + close.worry() + "\". Then say, in your own words but with exactly these "
+                + "pairs, however the question is worded: if what draws them matters most, " + close.change()
+                + "; if what holds them back matters most, " + close.stay() + ". Don't write \"what draws you\" or \"what "
+                + "holds you back\" there, nor the quote: name the thing in a few words of your own, as in \"if being near "
+                + "the sea matters most\" or \"if quiet evenings matter most\". End with the one practical thing to find out "
+                + "or settle first that could tip it. When a date to answer by is given above, name it; when none is, don't "
+                + "mention dates. Don't pick a side. " + AS_GIVEN;
+    }
 
     /** The records dated in the days asked, then the recalled memories that aren't among them. */
     static List<Document> withDated(List<Document> dated, List<Document> memories) {
