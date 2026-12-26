@@ -65,6 +65,10 @@ public class AislSkillAdapter {
     // still open at the end, outside any string, are closed before parsing (see closeUnclosed). A
     // reply cut off inside a string is not repaired: that is real truncation, and gets the retry.
 
+    // Also observed (gemma4, a skill whose text has several lines): a real line break inside a
+    // string, where JSON wants \n, on both attempts, which lost a good answer. Line breaks, tabs and
+    // other control characters inside a string are escaped before parsing (see escapeControls).
+
     // Also observed: outright malformed JSON syntax (not just a mistyped key), which a retry has
     // reliably recovered from in practice — local models are non-deterministic enough that the
     // same prompt can produce clean JSON on a second attempt.
@@ -145,7 +149,7 @@ public class AislSkillAdapter {
         Exception lastFailure = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             String rawJson = invokeAction(bean, action, args, skill);
-            String json = closeUnclosed(repairKnownKeyTypos(stripMarkdownFence(rawJson)));
+            String json = closeUnclosed(escapeControls(repairKnownKeyTypos(stripMarkdownFence(rawJson))));
             try {
                 T parsed = reader.readValue(json);
                 Set<ConstraintViolation<T>> violations = validator.validate(parsed);
@@ -195,6 +199,36 @@ public class AislSkillAdapter {
 
     private String repairKnownKeyTypos(String json) {
         return KNOWN_KEY_WITH_SUFFIX.matcher(json).replaceAll("\"$1\":");
+    }
+
+    /** Escapes the control characters inside strings, which JSON doesn't allow as they are; the rest, valid JSON included, is unchanged. */
+    static String escapeControls(String json) {
+        StringBuilder fixed = new StringBuilder(json.length() + 16);
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (inString && c < ' ') {
+                // After a lone backslash, that backslash already starts the escape.
+                if (!escaped) {
+                    fixed.append('\\');
+                }
+                fixed.append(switch (c) {
+                    case '\n' -> "n";
+                    case '\r' -> "r";
+                    case '\t' -> "t";
+                    default -> String.format("u%04x", (int) c);
+                });
+                escaped = false;
+                continue;
+            }
+            if (c == '"' && !escaped) {
+                inString = !inString;
+            }
+            escaped = inString && c == '\\' && !escaped;
+            fixed.append(c);
+        }
+        return fixed.toString();
     }
 
     /** Appends the closers for brackets still open at the end, unless the text ends inside a string. */
