@@ -126,6 +126,13 @@ public final class FormViewRenderer {
      */
     private static final class HtmlControl implements FormFieldVisitor<String> {
 
+        private static final int ROWS_MIN = 3;
+        private static final int ROWS_MAX = 15;
+        /** About what fits on one line of the box at its usual width. */
+        private static final int ROW_CHARACTERS = 65;
+        /** Adds rows until the text fits; never takes any away, so the page doesn't jump while typing. */
+        private static final String GROW = "while(this.rows&lt;" + ROWS_MAX + "&amp;&amp;this.scrollHeight&gt;this.clientHeight)this.rows++";
+
         private String value = "";
         private List<String> suggestions = List.of();
 
@@ -167,10 +174,12 @@ public final class FormViewRenderer {
         @Override public String visitDateTime(DateTimeFormField field) { return input("text", field, "YYYY-MM-DD HH:mm"); }
 
         /** The value's line breaks go in as {@code &#10;}: the output area turns a raw newline into
-         * {@code <br>}, which inside a textarea is shown, and saved, as literal text. */
+         * {@code <br>}, which inside a textarea is shown, and saved, as literal text.
+         * The box opens as tall as its text, within limits, and grows as more is typed; where a
+         * client blocks inline scripts it only scrolls. */
         @Override
         public String visitMultilineText(MultilineTextFormField field) {
-            return "<textarea class=\"pf-in\" rows=\"3\" data-k=\"" + OutputAreaHtml.escape(field.key()) + "\">"
+            return "<textarea class=\"pf-in\" rows=\"" + rows(value) + "\" oninput=\"" + GROW + "\" data-k=\"" + OutputAreaHtml.escape(field.key()) + "\">"
                     + lineBreaksAsReferences(OutputAreaHtml.escape(value)) + "</textarea>";
         }
 
@@ -205,6 +214,12 @@ public final class FormViewRenderer {
                 sb.append("<div class=\"pf-combo-opt\" data-v=\"").append(safe).append("\">").append(safe).append("</div>");
             }
             return sb.append("</div></div>").toString();
+        }
+
+        /** The lines the text takes, long ones wrapped, from {@link #ROWS_MIN} to {@link #ROWS_MAX}. */
+        private static int rows(String text) {
+            int lines = text.lines().mapToInt(line -> Math.max(1, Math.ceilDiv(line.length(), ROW_CHARACTERS))).sum();
+            return Math.clamp(lines, ROWS_MIN, ROWS_MAX);
         }
 
         private static String lineBreaksAsReferences(String html) {
