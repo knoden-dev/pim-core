@@ -33,7 +33,7 @@ class FormViewRendererTest {
                 .contains("data-k=\"date\"")
                 .contains("data-k=\"startTime\"")
                 .contains("<select class=\"pf-in\" data-k=\"priority\"")
-                .contains("<textarea class=\"pf-in\" rows=\"3\" data-k=\"note\"");
+                .contains("<textarea class=\"pf-in\" rows=\"3\" oninput=\"");
         // the form is just fields - the client's persistent SUBMIT button acts on it
         assertThat(html).doesNotContain("pf-submit").doesNotContain("<button").doesNotContain("onclick")
                 .doesNotContain("<script");
@@ -49,6 +49,19 @@ class FormViewRendererTest {
 
         assertThat(html).doesNotContain("\n").doesNotContain("\r")
                 .contains(">first line&#10;second &lt;line&gt;&#10;third&#10;fourth</textarea>");
+    }
+
+    @Test
+    void render_AMultilineBoxOpensAsTallAsItsText_WithinLimits() {
+        assertThat(rowsFor("")).isEqualTo("3");
+        assertThat(rowsFor("one\ntwo\r\nthree\n\nfive")).isEqualTo("5");
+        assertThat(rowsFor("word ".repeat(60))).as("one long line, wrapped").isEqualTo("5");
+        assertThat(rowsFor("price: 1\n".repeat(200))).isEqualTo("15");
+    }
+
+    private static String rowsFor(String text) {
+        String html = FormViewRenderer.render("Prices", List.of(new MultilineTextFormField("prices", "Prices", true)), Map.of("prices", text), null);
+        return html.replaceFirst(".*<textarea class=\"pf-in\" rows=\"(\\d+)\".*", "$1");
     }
 
     // A re-shown form (after a validation error) must not put a passcode back into the page.
