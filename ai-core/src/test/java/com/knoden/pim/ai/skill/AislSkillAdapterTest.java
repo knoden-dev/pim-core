@@ -189,6 +189,30 @@ class AislSkillAdapterTest {
     }
 
     @Test
+    void invokeWithJson_readsAReplyWithRealLineBreaksInItsText_withoutARetry() throws Exception {
+        FakeGeneratedSkill bean = new FakeGeneratedSkill("```json\n{\n  \"editedMarkdown\": \"Situation: \\\"short\\\" of breath.\nBackground:\tasthma.\r\nDone\",\n"
+                + "  \"followUpQuestions\": [\"One\ntwo?\"],\n  \"skillFinished\": true\n}\n```");
+        when(context.getBean("callSkill")).thenReturn(bean);
+
+        AislSkillAdapter.SkillOutput output = adapter.invokeWithJson("callSkill", List.of(
+                new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")), java.util.Map.of());
+
+        assertThat(output.response()).isEqualTo(new ConversationResponse(
+                "Situation: \"short\" of breath.\nBackground:\tasthma.\r\nDone", List.of("One\ntwo?"), true, null));
+        // An app reads its own fields from this JSON, so it must be readable too.
+        assertThat(objectMapper.readTree(output.json()).get("editedMarkdown").asText()).isEqualTo(output.response().editedMarkdown());
+        assertThat(bean.callCount).isEqualTo(1);
+    }
+
+    @Test
+    void escapeControls_changesOnlyControlCharactersInsideStrings() {
+        String valid = "{\n\t\"a\": \"x\\ny \\\\\",\r\n \"b\": [\"\\\"\", 1]\n}";
+        assertThat(AislSkillAdapter.escapeControls(valid)).isEqualTo(valid);
+        assertThat(AislSkillAdapter.escapeControls("{\"a\":\"x\\\ny\u0001\"}")).isEqualTo("{\"a\":\"x\\ny\\u0001\"}");
+        assertThat(AislSkillAdapter.escapeControls("not json\n")).isEqualTo("not json\n");
+    }
+
+    @Test
     void closeUnclosed_leavesBalancedJsonAndATruncatedStringAlone() {
         assertThat(AislSkillAdapter.closeUnclosed("{\"a\":[1,{\"b\":2}]}")).isEqualTo("{\"a\":[1,{\"b\":2}]}");
         assertThat(AislSkillAdapter.closeUnclosed("{\"a\":[1,{\"b\":2")).isEqualTo("{\"a\":[1,{\"b\":2}]}");
