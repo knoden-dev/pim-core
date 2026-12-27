@@ -148,6 +148,7 @@ public class AiConfiguration {
                                AiUsageCounter usage) {
         ChatModel local = new ChosenModelChatModel(OllamaChatModel.builder()
                 .ollamaApi(ollamaApi)
+                .retryTemplate(new OllamaRetry())
                 .options(OllamaChatOptions.builder().model(model).numPredict(numPredict)
                         .temperature(temperature).numCtx(numCtx).build())
                 .build(), chatModelChoice);
