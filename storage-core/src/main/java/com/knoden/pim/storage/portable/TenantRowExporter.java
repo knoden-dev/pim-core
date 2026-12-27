@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManager;
 import org.hibernate.Hibernate;
+import org.hibernate.Session;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -14,8 +16,10 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -24,7 +28,7 @@ import java.util.TreeMap;
  * listing them with their row counts. Element collections (tags, phone numbers) go with their row.
  * The tenant and the version stay behind; ids go along so references between rows can be put back
  * together ({@link TenantRowImporter}). File locations inside the person's storage folder are
- * written relative to it ({@link PortableFileLocation}).
+ * written relative to it ({@link PortableFileLocation}). A table marked {@link NotBackedUp} is left out.
  */
 @Component
 public class TenantRowExporter {
@@ -51,7 +55,12 @@ public class TenantRowExporter {
         int total = 0;
         try {
             Files.createDirectories(folder);
+            Session session = entityManager.unwrap(Session.class);
+            Set<String> notBackedUp = session.doReturningWork(NotBackedUp::tables);
             for (PortableTable table : PortableTable.of(entityManager.getMetamodel())) {
+                if (notBackedUp.contains(tableName(session, table))) {
+                    continue;
+                }
                 int count = 0;
                 try (BufferedWriter out = Files.newBufferedWriter(folder.resolve(table.name() + PortableRows.ROWS_SUFFIX),
                         StandardCharsets.UTF_8)) {
@@ -75,6 +84,12 @@ public class TenantRowExporter {
             throw new UncheckedIOException(e);
         }
         return total;
+    }
+
+    private static String tableName(Session session, PortableTable table) {
+        String name = session.getSessionFactory().unwrap(SessionFactoryImplementor.class).getMappingMetamodel()
+                .getEntityDescriptor(table.javaType()).getMappedTableDetails().getTableName();
+        return name.substring(name.lastIndexOf('.') + 1).replace("\"", "").toLowerCase(Locale.ROOT);
     }
 
     private ObjectNode toJson(PortableTable table, Object row, Optional<Path> ownerFolder) {

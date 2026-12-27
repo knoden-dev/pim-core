@@ -143,6 +143,24 @@ class ProfileDataPorterIntegrationTest {
     }
 
     @Test
+    void aTableMarkedNotBackedUp_staysOutOfAnExport_andTheRestComes() throws IOException {
+        aliceKeeps();
+        jdbc.execute("comment on table port_link is 'Not backed up: only for today'");
+        try {
+            Path export = exportOf(alice);
+            try (java.util.stream.Stream<Path> all = Files.walk(export)) {
+                assertThat(all.map(p -> p.getFileName().toString())).contains("PortNoteRecord.jsonl", "PortPhotoRecord.jsonl")
+                        .doesNotContain("PortLinkRecord.jsonl");
+            }
+            assertThat(porter.importFrom(bob, export).leftOut()).isEmpty();
+            assertThat(jdbc.queryForObject("select count(*) from port_note where profile_id = ?", Integer.class, bob)).isEqualTo(2);
+            assertThat(jdbc.queryForObject("select count(*) from port_link where profile_id = ?", Integer.class, bob)).isZero();
+        } finally {
+            jdbc.execute("comment on table port_link is null");
+        }
+    }
+
+    @Test
     void everythingComesAcross_withNewIds_linksIntact_andTimestampsKept() {
         aliceKeeps();
         List<Map<String, Object>> aliceBefore = notesOf(alice);
