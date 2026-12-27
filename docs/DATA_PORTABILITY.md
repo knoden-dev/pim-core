@@ -71,6 +71,11 @@ and the AI each write their subfolder and answer `Exported` with their part (`st
 every part it expects has answered without a failure, the edition adds its own folder and packs the
 file. Audited on a server (who, when, size; never content).
 
+A table can stay out of every copy: its migration puts a comment on it that begins with "Not backed up"
+(`COMMENT ON TABLE shift_note IS 'Not backed up: ...'`; `NotBackedUp`). The export leaves its rows out, and
+so do the editions' own backups. For what must be gone once it's deleted, not come back from an old copy.
+Rows that stay may not refer to rows left out. A restore starts with such tables empty.
+
 On a server the file is built in the background, offered as a download to the signed-in person and
 deleted after a day. On Desktop it is saved in a folder the person picks.
 
