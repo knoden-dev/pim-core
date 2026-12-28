@@ -17,10 +17,11 @@ val aislDtoCompiler = configurations.create("aislDtoCompiler")
 dependencies {
     aislCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
     aislDtoCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
-    // The build-time compiler's Jackson and Netty too (see the root build's notes).
+    // The build-time compiler doesn't get Spring Boot's BOM: the Jackson and Netty that carries, as
+    // the compiler's own have known vulnerabilities.
     listOf(aislCompiler, aislDtoCompiler).forEach {
-        it(platform("tools.jackson:jackson-bom:3.1.7"))
-        it(platform("io.netty:netty-bom:4.2.20.Final"))
+        it(platform("tools.jackson:jackson-bom:3.1.9"))
+        it(platform("io.netty:netty-bom:4.2.22.Final"))
     }
     // The AISL runtime: skill classes and the generated DTOs (which implement its
     // SkillRefinementResponse and carry @NotNull on required schema fields).
