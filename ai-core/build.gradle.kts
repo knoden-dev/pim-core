@@ -2,6 +2,8 @@
 // pgvector-backed memory. It ships no domain tools; later editions contribute ToolCallbackProvider
 // beans from their own modules. Nothing here reaches outside the network except the configured
 // Ollama endpoint.
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
 plugins {
     `java-library`
 }
@@ -17,12 +19,8 @@ val aislDtoCompiler = configurations.create("aislDtoCompiler")
 dependencies {
     aislCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
     aislDtoCompiler("com.knoden.aisl:aisl-compiler:$aislVersion")
-    // The build-time compiler doesn't get Spring Boot's BOM: the Jackson and Netty that carries, as
-    // the compiler's own have known vulnerabilities.
-    listOf(aislCompiler, aislDtoCompiler).forEach {
-        it(platform("tools.jackson:jackson-bom:3.1.9"))
-        it(platform("io.netty:netty-bom:4.2.22.Final"))
-    }
+    // The build-time compiler on Spring Boot's versions too: its own Jackson and Netty have known vulnerabilities.
+    listOf(aislCompiler, aislDtoCompiler).forEach { it(platform(SpringBootPlugin.BOM_COORDINATES)) }
     // The AISL runtime: skill classes and the generated DTOs (which implement its
     // SkillRefinementResponse and carry @NotNull on required schema fields).
     api("com.knoden.aisl:aisl-runtime:$aislVersion")
