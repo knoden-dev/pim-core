@@ -184,8 +184,8 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
         // Each class name the pimis loaded so far carry, and the name of the pimi that brought it.
         Map<String, String> classOwners = new HashMap<>();
         for (String pimiId : manifest.get().pimiIds()) {
-            if (descriptors.size() >= WorkspaceManifest.MAX_PIMIS) {
-                // A workspace holds MAX_PIMIS; one listing more opens the first that load and names the rest.
+            if (descriptors.size() >= properties.getMaxPimis()) {
+                // A workspace holds so many (max-pimis); one listing more opens the first that load and names the rest.
                 leftOut.add(pimiId);
                 continue;
             }
@@ -255,7 +255,7 @@ public class WorkspaceClasspathEnvironmentPostProcessor implements EnvironmentPo
 
         if (!leftOut.isEmpty()) {
             log.warn("[pimi] Workspace '{}' lists {} pimis; a workspace holds {}: left out {}.", workspaceId,
-                    manifest.get().pimiIds().size(), WorkspaceManifest.MAX_PIMIS, leftOut);
+                    manifest.get().pimiIds().size(), properties.getMaxPimis(), leftOut);
         }
         if (!descriptors.isEmpty() || !refused.isEmpty() || !incompatible.isEmpty()) {
             environment.getPropertySources().addFirst(new MapPropertySource(LOADED_PROPERTY_SOURCE, Map.of(LOADED_KEY,

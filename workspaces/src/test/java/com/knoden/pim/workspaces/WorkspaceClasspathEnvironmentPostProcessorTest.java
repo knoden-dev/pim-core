@@ -102,6 +102,31 @@ class WorkspaceClasspathEnvironmentPostProcessorTest {
         assertThat(onClassPath("h")).isFalse();
     }
 
+    private WorkspaceLoadResult loadNineWith(String maxPimis) throws IOException {
+        List<String> ids = List.of("a", "b", "c", "d", "e", "f", "g", "h", "i");
+        new WorkspaceManifest("home", ids).writeTo(workspacesDir.resolve("home.properties"));
+        for (String id : ids) {
+            environment.setProperty("pim.workspaces.trusted." + id, PimiTestPackages.sha256Hex(PimiTestPackages.write(pimisDir, id)));
+        }
+        environment.setProperty("pim.workspaces.max-pimis", maxPimis);
+        run();
+        return loadResult();
+    }
+
+    /** A server that shows each person only some of its apps holds more than one nav bar does. */
+    @Test
+    void anApplicationThatSetsMore_opensThatMany() throws IOException {
+        WorkspaceLoadResult result = loadNineWith("8");
+
+        assertThat(result.descriptors()).hasSize(8);
+        assertThat(result.leftOutPimiIds()).containsExactly("i");
+    }
+
+    @Test
+    void settingFewer_stillOpensSeven() throws IOException {
+        assertThat(loadNineWith("2").descriptors()).hasSize(7);
+    }
+
     @Test
     void aWorkspaceWithinTheLimit_leavesNothingOut() throws IOException {
         new WorkspaceManifest("home", List.of("notes")).writeTo(workspacesDir.resolve("home.properties"));

@@ -55,9 +55,11 @@ public class WorkspaceStartupNarrator extends BaseEventService {
 
         List<String> leftOut = result.leftOutPimiIds();
         if (!leftOut.isEmpty()) {
+            // It left some out, so it loaded all it holds: that count is the limit in force.
+            int holds = Math.max(WorkspaceManifest.MAX_PIMIS, descriptors.size());
             narrate("pimi", "Your \"" + result.workspaceName() + "\" workspace lists more apps than the "
-                    + WorkspaceManifest.MAX_PIMIS + " a workspace holds, so " + String.join(", ", leftOut)
-                    + " didn't open. Remove apps from the workspace to choose which " + WorkspaceManifest.MAX_PIMIS + " open.");
+                    + holds + " a workspace holds, so " + String.join(", ", leftOut)
+                    + " didn't open. Remove apps from the workspace to choose which " + holds + " open.");
         }
     }
 

@@ -27,6 +27,9 @@ import java.util.Map;
  *     to pass the trust check, wherever it was found.</li>
  *     <li>{@code selection-file} - optional; the saved choice of workspace
  *     ({@link WorkspaceSelectionPreferences}).</li>
+ *     <li>{@code max-pimis} - optional; how many of a workspace's pimis load, {@value
+ *     WorkspaceManifest#MAX_PIMIS} unless set, and never fewer: for a server that shows each person
+ *     only some of its apps, so what it holds isn't what one nav bar must fit.</li>
  *     <li>{@code trusted.<pimi id>} - the SHA-256 (hex) of the one {@code .pimi} build allowed to
  *     load under that id. A pimi without an entry, or whose file doesn't match, is refused.</li>
  *     <li>{@code installed-trust-file} - optional; the checksums of pimis installed from a verified
@@ -52,6 +55,7 @@ public class WorkspaceProperties {
     private List<String> additionalPimisDirs = new ArrayList<>();
     private String selectionFile;
     private String installedTrustFile;
+    private int maxPimis = WorkspaceManifest.MAX_PIMIS;
     private Map<String, String> trusted = new LinkedHashMap<>();
     private final Catalog catalog = new Catalog();
     private final Licence licence = new Licence();
@@ -164,6 +168,15 @@ public class WorkspaceProperties {
 
     public void setInstalledTrustFile(String installedTrustFile) {
         this.installedTrustFile = installedTrustFile;
+    }
+
+    /** How many pimis load; at least {@value WorkspaceManifest#MAX_PIMIS}, whatever is set. */
+    public int getMaxPimis() {
+        return Math.max(WorkspaceManifest.MAX_PIMIS, maxPimis);
+    }
+
+    public void setMaxPimis(int maxPimis) {
+        this.maxPimis = maxPimis;
     }
 
     public Map<String, String> getTrusted() {
