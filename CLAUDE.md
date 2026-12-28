@@ -86,7 +86,8 @@ rules marked *our practice* are ours, not the government's.
   toolchain auto-download resolver. The one exception is the development-only
   `-PpimDevCheckouts=../pim-core,...` switch in the consuming repos' `settings.gradle.kts`: it
   builds against sibling checkouts on a workstation so a change can be tried across repos before
-  release, refuses to run in CI, and never feeds a release. It stays strictly verified: if it
+  release, refuses to run in CI, and never feeds a release. Only there do lock files tolerate other
+  versions (`LockMode.LENIENT`; owner, 2026-12-28). It stays strictly verified: if it
   needs an artifact only a sibling's own build uses, copy that sibling's pinned entry into the
   consumer's `gradle/verification-metadata.xml`.
 - **Every dependency change updates the pins.** *(SP 800-218 PW.4; SP 800-53 SR-11)* After adding or bumping a dependency or plugin,
