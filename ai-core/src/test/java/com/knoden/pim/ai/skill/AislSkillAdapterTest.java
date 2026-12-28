@@ -204,6 +204,52 @@ class AislSkillAdapterTest {
         assertThat(bean.callCount).isEqualTo(1);
     }
 
+    // Observed with gpt-oss:120b (a skill whose text is several lines): the lines as a JSON array,
+    // on both attempts, which lost a good answer.
+    @Test
+    void invokeWithJson_joinsATextSentAsAListOfLines_withoutARetry() throws Exception {
+        FakeGeneratedSkill bean = new FakeGeneratedSkill("```json\n{\"editedMarkdown\":[\"Monday: \\\"halves\\\", [a] {b}\",\"Tuesday: thirds\"],"
+                + "\"followUpQuestions\":[\"One?\",\"Two?\"],\"skillFinished\":true,"
+                + "\"items\":[\"kept\",\"a list\"],\"amount\":12345678901234567.89}\n```");
+        when(context.getBean("weekSkill")).thenReturn(bean);
+
+        AislSkillAdapter.SkillOutput output = adapter.invokeWithJson("weekSkill", List.of(
+                new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi")), java.util.Map.of());
+
+        assertThat(output.response()).isEqualTo(new ConversationResponse(
+                "Monday: \"halves\", [a] {b}\nTuesday: thirds", List.of("One?", "Two?"), true, null));
+        // An app reads the same text from the JSON, and its own fields as the model sent them.
+        assertThat(objectMapper.readTree(output.json()).get("editedMarkdown").asText()).isEqualTo(output.response().editedMarkdown());
+        assertThat(output.json()).contains("\"items\":[\"kept\",\"a list\"]").contains("12345678901234567.89");
+        assertThat(bean.callCount).isEqualTo(1);
+    }
+
+    @Test
+    void invoke_joinsATextSentAsAListOfLines() {
+        FakeGeneratedSkill bean = new FakeGeneratedSkill(
+                "{\"editedMarkdown\":[\"one\",\"two\"],\"followUpQuestions\":[],\"skillFinished\":false}");
+        when(context.getBean("diaristSkill")).thenReturn(bean);
+
+        assertThat(adapter.invoke("diaristSkill", List.of(
+                new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi"))))
+                .isEqualTo(new ConversationResponse("one\ntwo", List.of(), false, null));
+        assertThat(bean.callCount).isEqualTo(1);
+    }
+
+    // What a list of anything but text means isn't known, and an empty one says nothing: both get the retry.
+    @Test
+    void invoke_retriesWhenTheListIsEmptyOrHoldsMoreThanText() {
+        FakeGeneratedSkill bean = new FakeGeneratedSkill(List.of(
+                "{\"editedMarkdown\":[\"one\",{\"day\":\"two\"}],\"followUpQuestions\":[],\"skillFinished\":false}",
+                "{\"editedMarkdown\":[],\"followUpQuestions\":[],\"skillFinished\":false}"));
+        when(context.getBean("diaristSkill")).thenReturn(bean);
+
+        assertThatThrownBy(() -> adapter.invoke("diaristSkill", List.of(
+                new com.knoden.pim.events.data.ConversationTurn(com.knoden.pim.events.data.ConversationTurn.Role.USER, "hi"))))
+                .isInstanceOf(SkillOutputException.class);
+        assertThat(bean.callCount).isEqualTo(2);
+    }
+
     @Test
     void escapeControls_changesOnlyControlCharactersInsideStrings() {
         String valid = "{\n\t\"a\": \"x\\ny \\\\\",\r\n \"b\": [\"\\\"\", 1]\n}";

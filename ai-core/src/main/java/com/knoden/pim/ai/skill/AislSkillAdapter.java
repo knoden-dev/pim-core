@@ -2,8 +2,11 @@ package com.knoden.pim.ai.skill;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.knoden.aisl.annotation.AislParam;
 import com.knoden.pim.events.data.ConversationResponse;
 import com.knoden.aisl.runtime.dto.SkillRefinementResponse;
@@ -69,10 +72,16 @@ public class AislSkillAdapter {
     // string, where JSON wants \n, on both attempts, which lost a good answer. Line breaks, tabs and
     // other control characters inside a string are escaped before parsing (see escapeControls).
 
+    // Also observed (gpt-oss:120b, a skill whose text has several lines): the text as a JSON array of
+    // its lines, on both attempts, which lost a good answer. The lines are joined into the one text
+    // the envelope asks for (see joinTextList).
+
     // Also observed: outright malformed JSON syntax (not just a mistyped key), which a retry has
     // reliably recovered from in practice — local models are non-deterministic enough that the
     // same prompt can produce clean JSON on a second attempt.
     private static final int MAX_ATTEMPTS = 2;
+
+    private static final String TEXT_FIELD = "editedMarkdown";
 
     private final ApplicationContext context;
     private final ObjectMapper objectMapper;
@@ -149,8 +158,8 @@ public class AislSkillAdapter {
         Exception lastFailure = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             String rawJson = invokeAction(bean, action, args, skill);
-            String json = closeUnclosed(escapeControls(repairKnownKeyTypos(stripMarkdownFence(rawJson))));
             try {
+                String json = joinTextList(closeUnclosed(escapeControls(repairKnownKeyTypos(stripMarkdownFence(rawJson)))));
                 T parsed = reader.readValue(json);
                 Set<ConstraintViolation<T>> violations = validator.validate(parsed);
                 if (violations.isEmpty()) {
@@ -262,6 +271,27 @@ public class AislSkillAdapter {
         StringBuilder closed = new StringBuilder(json);
         closers.forEach(closed::append);
         return closed.toString();
+    }
+
+    /**
+     * An editedMarkdown sent as a list of texts becomes one text, a line for each; any other JSON comes
+     * back unchanged, as does a list that is empty or holds anything but text, which gets the retry.
+     */
+    private String joinTextList(String json) throws JsonProcessingException {
+        // Decimals as written: an app reads its own fields from this JSON.
+        JsonNode root = objectMapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(json);
+        if (!(root instanceof ObjectNode envelope) || !(envelope.get(TEXT_FIELD) instanceof ArrayNode lines) || lines.isEmpty()) {
+            return json;
+        }
+        List<String> texts = new ArrayList<>();
+        for (JsonNode line : lines) {
+            if (!line.isTextual()) {
+                return json;
+            }
+            texts.add(line.textValue());
+        }
+        envelope.put(TEXT_FIELD, String.join("\n", texts));
+        return objectMapper.writeValueAsString(envelope);
     }
 
     /** Whether {@code skill}'s action declares the param {@code name} (false for an unknown skill). */
