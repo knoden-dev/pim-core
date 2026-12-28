@@ -11,7 +11,7 @@ import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
     base
-    id("org.springframework.boot") version "4.1.1" apply false
+    id("org.springframework.boot") version "4.1.4" apply false
     id("org.cyclonedx.bom") version "3.4.1"
     id("org.owasp.dependencycheck") version "13.0.0"
     id("com.knoden.pim.api-compatibility") apply false
@@ -87,17 +87,6 @@ subprojects {
 
     dependencies {
         val bom = platform(SpringBootPlugin.BOM_COORDINATES)
-        // Jackson above Spring Boot 4.1.1's pins: 2.21.5 and 3.1.5 have GHSA-q4xh-88c3-wmh7 (High,
-        // number-parsing DoS) and GHSA-wjgm-6hv5-3cvf, fixed in 2.21.6 and 3.1.6; those in turn have
-        // GHSA-cxp5-3px4-pw24 and GHSA-wv8q-qhhj-9h54 (High), fixed in 2.21.7 and 3.1.7. Drop these
-        // once Spring Boot's BOM carries the fixed versions.
-        listOf("implementation", "testImplementation").forEach { configuration ->
-            configuration(platform("com.fasterxml.jackson:jackson-bom:2.21.7"))
-            configuration(platform("tools.jackson:jackson-bom:3.1.7"))
-            // Netty above Spring Boot 4.1.1's 4.2.17, which has CVE-2026-89044 (fixed in 4.2.18).
-            // Drop this once Spring Boot's BOM carries a fixed Netty.
-            configuration(platform("io.netty:netty-bom:4.2.20.Final"))
-        }
         "implementation"(bom)
         "annotationProcessor"(bom)
         "testImplementation"(bom)
