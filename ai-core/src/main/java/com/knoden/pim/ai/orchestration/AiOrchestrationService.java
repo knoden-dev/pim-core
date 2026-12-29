@@ -21,6 +21,10 @@ public interface AiOrchestrationService {
     /** Commits the conversation to long-term memory.
      * @return false when there was nothing to save (no completed turn) */
     boolean save(UUID conversationId);
+    /** Whether what {@link #save} commits is recalled in later conversations: only with a vector store. */
+    default boolean learnsFromSaved() {
+        return false;
+    }
     void close(UUID conversationId);
     String summarize(UUID conversationId);
     String extractConversationHistory(UUID conversationId);

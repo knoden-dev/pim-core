@@ -1736,6 +1736,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
     }
 
     @Override
+    public boolean learnsFromSaved() {
+        return hasVectorStoreService() && vectorStoreService != null && vectorStoreService.getVectorStore() != null;
+    }
+
+    @Override
     public void close(UUID conversationId) {
         log.info("Evicting volatile local memory store context frames for ID: {}", conversationId);
         unanswered.remove(scoped(conversationId));

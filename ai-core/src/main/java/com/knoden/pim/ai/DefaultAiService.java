@@ -125,6 +125,11 @@ public class DefaultAiService extends BaseAiService {
         return orchestration().save(conversationId);
     }
 
+    @Override
+    public boolean learnsFromSaved() {
+        return orchestrationService != null && orchestrationService.learnsFromSaved();
+    }
+
     private AiOrchestrationService orchestration() {
         if (orchestrationService == null) {
             // Not "nothing to save": the user would believe there was nothing worth keeping.

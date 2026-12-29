@@ -1,6 +1,7 @@
 package com.knoden.pim.storage.database.repository;
 
 import com.knoden.pim.storage.database.entity.ConversationRecord;
+import org.springframework.data.domain.Example;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -14,4 +15,9 @@ public interface ConversationRepository extends JpaRepository<ConversationRecord
      * the oldest, should an earlier version have stored it more than once. */
     Optional<ConversationRecord> findFirstByConversationIdAndContextOrderByCreatedAtAsc(UUID conversationId,
                                                                                         String context);
+
+    /** How many conversations of one context the current profile has stored. */
+    default long countByContext(String context) {
+        return count(Example.of(ConversationRecord.builder().context(context).build()));
+    }
 }

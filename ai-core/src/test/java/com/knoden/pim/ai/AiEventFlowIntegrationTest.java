@@ -300,6 +300,22 @@ class AiEventFlowIntegrationTest {
         assertThat(narrations()).containsExactly("Remembering this conversation...", "Remembered.");
     }
 
+    @Test
+    void theFirstSaveAndEveryTenthAfter_sayThatItIsLearnedFrom() {
+        when(aiService.learnsFromSaved()).thenReturn(true);
+        for (long nowSaved : new long[]{1, 2, 10, 11, 0}) {
+            aiEventService.onAiConversationSaved(new StorageMessage.AiConversationSaved(conversationId, "ai_chat", nowSaved));
+        }
+        String learns = "Remembered. I'll learn from this conversation to help you better.";
+        assertThat(narrations()).containsExactly(learns, "Remembered.", "Remembered.", learns, "Remembered.");
+    }
+
+    @Test
+    void withoutLongTermMemory_aSaveNeverClaimsToTeach() {
+        aiEventService.onAiConversationSaved(new StorageMessage.AiConversationSaved(conversationId, "ai_chat", 1));
+        assertThat(narrations()).containsExactly("Remembered.");
+    }
+
     // An app's own conversation saved the same way (a Worklog review) isn't the AI chat's to announce.
     @Test
     void anotherAppsSave_isNotAnnounced() {
