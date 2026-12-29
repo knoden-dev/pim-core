@@ -16,6 +16,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.event.EventListener;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,11 +44,15 @@ class ConversationSaveTransactionTest {
     @Autowired
     private RecordingObserver observer;
 
+    private static volatile String profile;
+
     @BeforeEach
     void setUp() {
+        profile = "alice";
         conversations.deleteAll();
         observer.failing = false;
         observer.seen.clear();
+        observer.counted.clear();
     }
 
     @Test
@@ -87,9 +92,30 @@ class ConversationSaveTransactionTest {
         assertThat(conversations.findAll()).isEmpty();
     }
 
+    // What the reminder that saving teaches is timed by: each person's own, of one context, and a
+    // conversation saved again isn't one more.
+    @Test
+    void aSaveSaysHowManyOfThatKindThePersonHasSaved() {
+        UUID first = UUID.randomUUID();
+        for (UUID id : List.of(first, UUID.randomUUID(), first)) {
+            storage.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(id, "ai_chat", "[]"));
+        }
+        storage.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(UUID.randomUUID(), "worklog", "[]"));
+        profile = "bob";
+        storage.onAiConversationSave(new StorageMessage.AiConversationSaveCommand(UUID.randomUUID(), "ai_chat", "[]"));
+        conversations.deleteAll();
+        assertThat(observer.counted).containsExactly(1L, 2L, 0L, 1L, 1L);
+    }
+
     static final class RecordingObserver implements ConversationSaveObserver {
         private volatile boolean failing;
         private final List<UUID> seen = new ArrayList<>();
+        private final List<Long> counted = new ArrayList<>();
+
+        @EventListener
+        public void onSaved(StorageMessage.AiConversationSaved saved) {
+            counted.add(saved.nowSaved());
+        }
 
         @Override
         public void saved(UUID recordId, UUID conversationId, String context) {
@@ -108,7 +134,7 @@ class ConversationSaveTransactionTest {
 
         @Bean
         CurrentProfile currentProfile() {
-            return () -> "alice";
+            return () -> profile;
         }
 
         @Bean

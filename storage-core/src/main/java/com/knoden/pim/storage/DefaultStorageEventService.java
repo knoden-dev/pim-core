@@ -88,8 +88,10 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
     @EventListener
     public void onAiConversationSave(StorageMessage.AiConversationSaveCommand command) {
         if (!isActive()) return;
+        long nowSaved;
         try {
-            transaction.executeWithoutResult(status -> write(command));
+            Long counted = transaction.execute(status -> write(command));
+            nowSaved = counted == null ? 0 : counted;
         } catch (ConversationSaveObserver.SaveFailure e) {
             // An observer's own condition (e.g. the AI engine down), not a storage bug: one line.
             log.warn("AI conversation [{}] not written: {}", command.conversationId(), e.reason());
@@ -100,10 +102,11 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
             send(new StorageMessage.AiConversationSaveFailed(command.conversationId(), command.context(), null));
             return;
         }
-        send(new StorageMessage.AiConversationSaved(command.conversationId(), command.context()));
+        send(new StorageMessage.AiConversationSaved(command.conversationId(), command.context(), nowSaved));
     }
 
-    private void write(StorageMessage.AiConversationSaveCommand command) {
+    /** @return how many conversations of its context there are now, or 0 when it replaced its earlier copy */
+    private long write(StorageMessage.AiConversationSaveCommand command) {
         log.info("Storage engine persisting AI conversation [{}] context='{}' to relational database",
                 command.conversationId(), command.context());
 
@@ -121,6 +124,7 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
                         .conversationId(command.conversationId())
                         .context(command.context())
                         .build());
+        boolean added = record.getId() == null;
         record.setMessages(command.messagesJson());
         record.setJournalMarkdown(markdown);
         if (!command.metadata().isEmpty()) {
@@ -130,6 +134,7 @@ public class DefaultStorageEventService extends BaseEventService implements Stor
         ConversationRecord stored = conversationRepository.save(record);
         saveObservers.orderedStream().forEach(observer -> observer.saved(stored.getId(), command.conversationId(), command.context()));
         log.info("AI conversation [{}] successfully written to conversations table", command.conversationId());
+        return added ? conversationRepository.countByContext(command.context()) : 0;
     }
 
     // ── App usage ────────────────────────────────────────────────────────────

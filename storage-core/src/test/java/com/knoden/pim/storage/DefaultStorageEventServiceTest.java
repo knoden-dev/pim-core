@@ -155,6 +155,7 @@ class DefaultStorageEventServiceTest {
         UUID recordId = UUID.randomUUID();
         when(environment.getProperty("pim.storage.active", Boolean.class, true)).thenReturn(true);
         when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
+        when(conversationRepository.countByContext("ai_chat")).thenReturn(3L);
         when(conversationRepository.save(any())).thenAnswer(invocation -> {
             ConversationRecord record = invocation.getArgument(0);
             record.setId(recordId);
@@ -165,7 +166,7 @@ class DefaultStorageEventServiceTest {
 
         verify(observer).saved(recordId, conversationId, "ai_chat");
         verify(transactionManager).commit(transactionStatus);
-        verify(publisher).publishEvent(new StorageMessage.AiConversationSaved(conversationId, "ai_chat"));
+        verify(publisher).publishEvent(new StorageMessage.AiConversationSaved(conversationId, "ai_chat", 3));
     }
 
     @Test

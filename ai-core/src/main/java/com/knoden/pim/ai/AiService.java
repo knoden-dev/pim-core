@@ -39,6 +39,11 @@ public interface AiService {
      */
     boolean persistMemoryProfile(UUID conversationId);
 
+    /** Whether a saved conversation is recalled in later ones: only where long-term memory is running. */
+    default boolean learnsFromSaved() {
+        return false;
+    }
+
     /**
      * Compiles a summarized narrative text block from volatile memory segments.
      */

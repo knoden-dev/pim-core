@@ -38,8 +38,17 @@ public interface StorageMessage extends EventMessage {
         @Override public String getContext() { return context; }
     }
 
-    /** {@link AiConversationSaveCommand}'s follow-up: the conversation is written and committed. */
-    record AiConversationSaved(UUID conversationId, String context) implements StorageMessage {
+    /**
+     * {@link AiConversationSaveCommand}'s follow-up: the conversation is written and committed.
+     *
+     * @param nowSaved how many conversations of this context the person has saved, this new one
+     *                 included; 0 when it replaced its earlier copy, or when not known
+     */
+    record AiConversationSaved(UUID conversationId, String context, long nowSaved) implements StorageMessage {
+        public AiConversationSaved(UUID conversationId, String context) {
+            this(conversationId, context, 0);
+        }
+
         @Override public String getContext() { return context; }
     }
 

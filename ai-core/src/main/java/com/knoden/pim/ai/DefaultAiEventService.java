@@ -51,6 +51,10 @@ public class DefaultAiEventService extends BaseEventService {
 
     /** The storage context of an assistant conversation. */
     static final String AI_CHAT_CONTEXT = "ai_chat";
+    private static final String REMEMBERED = "Remembered.";
+    private static final String LEARNS = " I'll learn from this conversation to help you better.";
+    /** After the first saved conversation, how many more until the person is told again that it is learned from. */
+    private static final int REMIND_EVERY = 10;
     private static final String COULD_NOT_REMEMBER = "I couldn't remember this conversation. ";
     private static final String TRY_AGAIN = "Sorry, something went wrong — could you try saving again?";
     private static final String RETRY_REPLY = "Sorry, I ran into a problem with that — could you try again?";
@@ -172,7 +176,13 @@ public class DefaultAiEventService extends BaseEventService {
     @EventListener
     public void onAiConversationSaved(StorageMessage.AiConversationSaved saved) {
         if (!isActive() || !AI_CHAT_CONTEXT.equals(saved.context())) return;
-        narrate("ai", "Remembered.");
+        narrate("ai", REMEMBERED + (remind(saved.nowSaved()) ? LEARNS : ""));
+    }
+
+    /** Saving is how a person says what matters, so they should know that it teaches the assistant, without
+     * hearing it every time: at the first saved conversation and every tenth after. */
+    private boolean remind(long nowSaved) {
+        return nowSaved % REMIND_EVERY == 1 && aiService.learnsFromSaved();
     }
 
     @EventListener
