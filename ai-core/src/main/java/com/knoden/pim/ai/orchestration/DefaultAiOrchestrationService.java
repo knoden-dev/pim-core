@@ -2,6 +2,7 @@ package com.knoden.pim.ai.orchestration;
 
 import com.knoden.pim.ai.routing.AppContextSource;
 import com.knoden.pim.ai.routing.AskedDays;
+import com.knoden.pim.ai.routing.AskedMessages;
 import com.knoden.pim.ai.routing.AskedPeople;
 import com.knoden.pim.ai.routing.AskedVerdict;
 import com.knoden.pim.events.AppDirectory;
@@ -376,6 +377,11 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
         if (sorted != null && sorted.kind() == QuestionKind.WORLD && AskedPeople.asksWhoWorksThere(input)) {
             sorted = new SortedQuestion(QuestionKind.PERSONAL, null, null);
         }
+        // What someone wrote or told the user is the user's own, whoever the name also belongs to.
+        // See AskedMessages#asksWhatWasWritten.
+        if (sorted != null && sorted.kind() == QuestionKind.WORLD && AskedMessages.asksWhatWasWritten(input)) {
+            sorted = new SortedQuestion(QuestionKind.PERSONAL, null, null);
+        }
         boolean outward = !insideOnly && goesOutside(sorted, input);
         if (sorted != null) {
             log.info("Conversation {}'s question sorted as {}{}", conversationId, sorted.kind(),
@@ -655,6 +661,9 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
                 withSaved += "\n\n" + WorldClock.note(memories.stream().map(Document::getText)
                         .collect(Collectors.joining("\n")), ZonedDateTime.now()).strip();
             }
+            if (context == null && !outward && AskedMessages.asksWhatWasWritten(input)) {
+                withSaved += MESSAGE_NOTE;
+            }
             requestSpec.user(withSaved);
         } else {
             log.warn("VectorStore unavailable. Proceeding with volatile local chat memory only.");
@@ -855,7 +864,8 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
      * a web search.
      */
     static boolean goesOutside(SortedQuestion sorted, String question) {
-        return sorted != null && sorted.kind().answeredFromTheWorld() && !ABOUT_THE_USER.matcher(question).find();
+        return sorted != null && sorted.kind().answeredFromTheWorld() && !ABOUT_THE_USER.matcher(question).find()
+                && !AskedMessages.asksWhatWasWritten(question);
     }
 
     /** The passages for the question of every world source that is (or isn't) a last resort, in source order. */
@@ -1192,6 +1202,16 @@ public class DefaultAiOrchestrationService extends BaseAiOrchestrationService {
             return List.of();
         }
     }
+
+    /**
+     * For a question about a message (see AskedMessages): with nothing saved from an Albert, "what did albert
+     * im me?" was answered with who Albert Einstein was, though it was given that IM has nobody of that name
+     * (gemma4, 2026-12-30).
+     */
+    static final String MESSAGE_NOTE = "\n\nThis question is about a message someone sent the user, or the user sent "
+            + "(\"im\", \"dm\" and \"text\" mean such a message). Whoever it names is someone the user knows, never a famous "
+            + "person of that name. If nothing above shows that message, say only that you can't find it, and why if "
+            + "that is said above; add nothing about who the name might be.";
 
     /**
      * Last in the message for a question sorted as advice, ideas, a how-to or writing. The rules above
