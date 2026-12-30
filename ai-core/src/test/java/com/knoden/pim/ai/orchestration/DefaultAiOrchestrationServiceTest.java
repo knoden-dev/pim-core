@@ -1572,6 +1572,8 @@ class DefaultAiOrchestrationServiceTest {
         assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did the article I saved say about tariffs?")).isFalse();
         assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did Sam tell me? the one he sent me last week")).isFalse();
         assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did I send Noor about the contract?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "what did albert im me?")).isFalse();
+        assertThat(DefaultAiOrchestrationService.goesOutside(world, "who was Albert Einstein?")).isTrue();
         assertThat(DefaultAiOrchestrationService.goesOutside(world, "how do I get to Boston from Dover?")).isTrue();
         assertThat(DefaultAiOrchestrationService.goesOutside(world, "who won the election in Ireland?")).isTrue();
         assertThat(DefaultAiOrchestrationService.goesOutside(world, "what does the Associated Press report on tariffs?")).isTrue();
@@ -2280,6 +2282,25 @@ class DefaultAiOrchestrationServiceTest {
                 .isEqualTo("It is due on Friday.");
         assertThat(suggestedChat(UUID.randomUUID(), personal, "what's my budget?", FINANCE, "I don't have your budget saved."))
                 .contains("Finance app");
+    }
+
+    @Test
+    void testChat_whatSomeoneMessagedTheUser_staysInside_andIsSaidToBeAboutAMessage() {
+        when(vectorStoreService.getVectorStore()).thenReturn(mock(org.springframework.ai.vectorstore.VectorStore.class));
+        for (String question : java.util.List.of("what did albert im me?", "when is Albert's birthday?")) {
+            UUID conversationId = UUID.randomUUID();
+            when(conversationStore.get(conversationId)).thenReturn(Collections.emptyList());
+            var requestSpec = mockedRequestSpec();
+            var kind = question.contains("im me") ? com.knoden.pim.ai.routing.QuestionKind.WORLD : com.knoden.pim.ai.routing.QuestionKind.PERSONAL;
+            orchestrationService.setQuestionSorter((asked, previous) -> java.util.Optional.of(
+                    new com.knoden.pim.ai.routing.SortedQuestion(kind, "Albert Einstein", "Albert Einstein")));
+
+            orchestrationService.chat(conversationId, question, null);
+
+            var asked = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(requestSpec).user(asked.capture());
+            assertThat(asked.getValue().endsWith(DefaultAiOrchestrationService.MESSAGE_NOTE)).as(question).isEqualTo(question.contains("im me"));
+        }
     }
 
     @Test
