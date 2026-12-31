@@ -1,7 +1,8 @@
 # Paid pimi licences - design
 
-> **Status: pim-core's part built 2026-12-11** (`workspaces`, package `catalog`); the editions'
-> part (catalog fields, the Import licence page, audit) isn't yet. The owner decided how paid pimi are
+> **Status: built.** pim-core's part 2026-12-11 (`workspaces`, package `catalog`); the Licences page
+> and Import a licence 2026-12-31, in pim-apps' Apps page, for PIM Desktop and PIM Multiuser (with
+> its audit); in their next releases. The owner decided how paid pimi are
 > sold: annual subscriptions, and the customer keeps what they received if they stop paying. This
 > document says how an edition checks that, offline. Prices are not part of it.
 
